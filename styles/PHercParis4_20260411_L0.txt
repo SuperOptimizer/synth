@@ -1,0 +1,15 @@
+# fitted by tools/styles.py to 6 boxes measured at 2.40 um; misfit 0.56 (1: as near as the figures are known)
+um 2.4
+air 41.12
+sheet 160.3
+blur 1.538
+fringe 0.5091
+fringe_wide 2.128
+noise 3.151
+noise_sheet 7.905
+noise_wide 2.629
+hollow 0.4945
+fuzz 0.3218
+fibre_dense 1.039
+grain_rate 8.901
+rough 11.96

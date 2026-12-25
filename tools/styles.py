@@ -19,7 +19,7 @@ FIGS = {"air": ("n", 2), "pap": ("n", 4), "in_10": ("n", 5), "in_90": ("n", 5), 
 ORG = {9.6: ("256,256,256", ("3,-2.9,-1.2", "5,-5.3,-1.2", "6,.9,-1.2")), 2.4: ("256,384,384", ("3,-2.5,-.4", "5,-3.9,-.4", "6,1.6,-.4"))}
 def fwd(k, v): c = DIALS[k][4]; return v if c == "n" else np.log(v) if c == "l" else np.log(v / (1 - v))
 def inv(k, x): c = DIALS[k][4]; return float(x if c == "n" else np.exp(x) if c == "l" else 1 / (1 + np.exp(-x)))
-def figs(r): return np.array([NAN if not np.isfinite(r.get(k, NAN)) else r[k] if h == "n" else np.log(r[k] + .1) if h == "b" else np.log(max(r[k], 1e-7)) for k, (h, _) in FIGS.items()])
+def figs(r): return np.array([NAN if not np.isfinite(r.get(k, NAN)) or h == "l" and r[k] <= 0 else r[k] if h == "n" else np.log(r[k] + .1) if h == "b" else np.log(r[k]) for k, (h, _) in FIGS.items()])
 def text(x, um, note=""): return f"# {note}\n" * bool(note) + f"um {um}\n" + "".join(f"{k} {inv(k, v):.4g}\n" for k, v in zip(DIALS, x))
 def middle(L): return {k: float(np.median(v)) for k in FIGS for v in [[r[k] for r in L if np.isfinite(r.get(k, NAN))]] if v}
 def one(d): return measure.measure(d, 256, 12000, True)
