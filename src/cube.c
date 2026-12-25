@@ -30,6 +30,7 @@
 #include <unistd.h>
 #include "nt_data.h"
 #include "nt.h"
+#include "scroll.h"
 
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec + (double)t.tv_nsec * 1e-9; }
 static _Noreturn void die(const char *m, const char *a) { fflush(stdout), fprintf(stderr, "cube: %s %s\n", m, a ? a : ""); exit(1); }
@@ -86,9 +87,9 @@ static void load_list(const char *list, int q)
             b->scr = 1, b->um = 9.6;
             if (sscanf(l + 4, "%899s %lf %255[^\n]", b->path, &b->um, b->opt) < 1) die("LIST:", l);
             FILE *g = fopen(b->path, "rb");
-            char h[256];
-            if (!g || fread(h, 1, 256, g) != 256 || memcmp(h, "synscr1", 8)) die("not a synthetic scroll:", b->path);
-            memcpy(b->lo, h + 56, 24), memcpy(b->hi, h + 80, 24), fclose(g);   /* (scroll.h's header) */
+            scr_head h;
+            if (!g || fread(&h, sizeof h, 1, g) != 1 || memcmp(h.magic, "synscr1", 8)) die("not a synthetic scroll:", b->path);
+            memcpy(b->lo, h.lo, 24), memcpy(b->hi, h.hi, 24), fclose(g);
         } else {
             snprintf(b->path, sizeof b->path, "%s", l);
             const char *why = boxtxt(b);
