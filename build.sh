@@ -6,9 +6,9 @@ case $(uname -s) in Linux) H=linux-x64 X= L=build ;; *) H=windows-x64 X=.exe L=o
 cd "$(dirname "$0")"; mkdir -p out
 [ $# -gt 0 ] || set -- $(ls src | sed -n 's/\.cu*$//p' | sort -u)
 for p; do
-  s=src/$p.c; S=c23; [ -e "$s" ] || { s=src/$p.cu; S=gnu23; }; N=""   # cuda_runtime.h uses asm
+  s=src/$p.c; S=c23 G=-g; [ -e "$s" ] || { s=src/$p.cu; S=gnu23 G=; }; N=""   # cuda_runtime.h uses asm; no -g for .cu: with it mcc 7882bd4's own code for the GPU reads every kernel's parameters as zeros (MCUDA_SASS=driver does not)
   [ -z "${NWC:-}" ] || N="-I$NWC/include $NWC/$L/libnwc.a"
   # shellcheck disable=SC2086
-  "$MCCDIR/mcc$X" -std=$S -Wall -Wextra -O2 -march=native -ffp-contract=off -g -D_GNU_SOURCE -Iinclude -isystem "$MCCDIR/$H/ext/include" -o "out/$p$X" "$s" $N \
+  "$MCCDIR/mcc$X" -std=$S -Wall -Wextra -O2 -march=native -ffp-contract=off $G -D_GNU_SOURCE -Iinclude -isystem "$MCCDIR/$H/ext/include" -o "out/$p$X" "$s" $N \
     -L"$MCCDIR/cuda/lib64" -L"$MCCDIR/$H/ext/lib" -lcudart -lblosc -lzstd -llz4 -lz -lm -lpthread
 done
