@@ -184,7 +184,9 @@ static int64_t build(double air, int64_t *jend)   /* the table for this much air
                 const double c = (p[k + d * nk] + p[k - d * nk]) / 2 - p[k] - p[k] * (double)(d * d) * h * h / 2;
                 b = c > b ? c : b;
             }
-            r[k] = p[k] + (half[k] + a) * nf + .5 * b;
+            /* the second turn starts on the first one's rise, so that nothing jumps where the first ends */
+            const double now = smooth(T - 1), g = (half[k] + a) * nf + .5 * b;
+            r[k] = p[k] + (now < 1 ? fmax(now * g + (1 - now) * (D.thick + air), (half[k] + least) * nf) : g);
         }
         /* mr: how much wider this height is than the mean, over the last turn */
         const int64_t j0 = j - N > 0 ? j - N : 0;
@@ -302,7 +304,7 @@ int main(int argc, char **argv)
         || (D.radius > 0 && D.radius < D.core + 2 * D.pitch) || D.radius > 100 || D.turns > 400 || (D.turns > 0 && D.turns < 1.5)) die("a dial is out of its range", "");
     if (D.step * D.step / (8 * D.core) > .35 * D.pitch) fprintf(stderr, "roll: warning: a step of %g mm is too coarse for a core of %g mm: the first turns' straight pieces may touch\n", D.step, D.core);
 
-    for (double u = between(D.seed, K_JOIN, 40, 200); njoin < 4096; njoin++) {
+    for (double u = TAU * 1.1 * (D.core + D.pitch) + between(D.seed, K_JOIN, 20, 200); njoin < 4096; njoin++) {
         joinu[njoin] = u, joinw[njoin] = 8 + 12 * uni(D.seed + K_JOIN, njoin, 1), joins[njoin] = .012 * gau(D.seed + K_JOIN, njoin, 2);
         u += 150 + 100 * uni(D.seed + K_JOIN, njoin, 3);
     }

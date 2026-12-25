@@ -1,7 +1,8 @@
-"""roll_check.py FILE.scr [--exact] [--broken]: what roll and breakup promise, measured on the points by code of its own. Exit 1 if anything fails.
+"""roll_check.py FILE.scr [--exact] [--broken BEFORE.scr]: what roll and breakup promise, measured on the points by code of its own. Exit 1 if anything fails.
 
---exact: every edge against every triangle near it (small scrolls: a million points take minutes). --broken: after breakup: only the exact test, on what papyrus is left."""
+--exact: every edge against every triangle near it (small scrolls: a million points take minutes). --broken: FILE is what breakup made of BEFORE."""
 import os, sys
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "2")
 import numpy as np
 from scipy.spatial import cKDTree
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools'))
@@ -49,9 +50,27 @@ if '--broken' not in sys.argv:
         m = (jj >= 0) & (jj <= nv - 1.001); i, f, k, jj = i[m], f[m], k[m], jj[m]; f = f + k; c = jj.astype(int); g = jj - c
         A = lambda F: sum(wa * wb * F[k + a_, c + b_].T for a_, wa in ((0, 1 - (f - k)), (1, f - k)) for b_, wb in ((0, 1 - g), (1, g))).T
         d = A(x) - x[i, j]; room.append((d * n[i, j]).sum(1) - (A(s['t']) + s['t'][i, j]) / 2); rise.append(A(T) - T[i, j])
+    sag = st * st / (8 * np.linalg.norm(x[:one, :, 1:] - cen, axis=2).min())   # a straight piece cuts this much off the round: coarse grids only
     room = np.concatenate(room); rise = np.concatenate(rise)
     say('verso_faces_out', (n[:, :, 1:] * (x[..., 1:] - cen)).sum(2).min(), ((n[:, :, 1:] * (x[..., 1:] - cen)).sum(2) > 0).mean() > .999)
     say('T_step_between_turns', rise.mean(), abs(rise - 1).max() < .06)
     print('air between faces, mm: least %.4f, 1 %% %.4f, half %.4f, 99 %% %.4f; less than none at %.4f %%' % (room.min(), *np.percentile(room, (1, 50, 99)), 100 * (room < 0).mean()))
-    say('faces_overlap_worst', room.min(), room.min() > -.012); say('faces_overlap_share', (room < 0).mean(), (room < 0).mean() < .002)
+    say('faces_overlap_worst', room.min(), room.min() > -.012 - sag); say('faces_overlap_share', (room < -sag).mean(), (room < -sag).mean() < .002)
+else:
+    b = load(sys.argv[sys.argv.index('--broken') + 1]); q = s['q'][:-1, :-1]; here = (q & 1) == 0; flake = here & ((q & 8) > 0)
+    say('T_t_press_kept', 0, all((s[k] == b[k]).all() for k in ('T', 't', 'press'))); say('grid_kept', 0, (s['nu'], s['nv'], s['step']) == (b['nu'], b['nv'], b['step']))
+    say('marks_kept', 0, ((b['q'] & ~s['q']) == 0).all())
+    def stretch(ax):   # edges of papyrus that is there, against before
+        l0, l1 = (np.linalg.norm(np.diff(f['x'].astype(np.float64), axis=ax), axis=2) for f in (b, s)); r = abs(l1 / l0 - 1)
+        h = np.zeros(r.shape, bool)
+        if ax == 0: h[:, :-1] |= here; h[:, 1:] |= here
+        else: h[:-1] |= here; h[1:] |= here
+        return r[h]
+    r = np.concatenate([stretch(0), stretch(1)]); say('edges_stretched_worst', r.max(), r.max() < .15); say('edges_stretched_rms', np.sqrt((r ** 2).mean()), np.sqrt((r ** 2).mean()) < .01)
+    # no papyrus that is there shares a point with a flake that has moved
+    v = np.zeros((nu, nv), bool); w = v.copy()
+    for a in (0, 1):
+        for c in (0, 1): v[a:nu - 1 + a, c:nv - 1 + c] |= flake; w[a:nu - 1 + a, c:nv - 1 + c] |= here & ~flake
+    say('flakes_hang_on', (v & w).sum(), not (v & w).any()); say('flake_quads', flake.sum(), True)
+    say('fused_share', ((q & 48) > 0).mean(), True); say('parted_share', (s['ply'] > 0).mean(), True); say('missing_share', (~here).mean(), True)
 sys.exit(bool(bad))
