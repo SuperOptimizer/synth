@@ -40,6 +40,20 @@ Each of these has broken unwraps of real scrolls:
 | a bent, off-centre or crushed core | the same in rolling and crushing |
 | crinkled sheets with air between | uneven shrinking of the two layers |
 
+### Where real unrolls fail, measured
+
+Faults a centimetre of sheet followed, against the average place; unrolls made with WSM v3 (24 December 2026). The judges lean on networks themselves, and this says where faults are, not why.
+
+| place | PHerc0332 | PHerc0841, two ordinary boxes |
+|---|---|---|
+| sheets under 9 voxels (of 9.6 um) apart | 1.5 | 2.7 |
+| 9 to 11 voxels apart | 1.5 | 1.7 |
+| tilt over 60 degrees | 1.6 | 1.5 |
+| hardly any air between sheets | 1.3 | 1.3 - 1.4 |
+
+A crushed box of PHerc0841 has 4.5 faults a centimetre, the two others 1.1 and 1.2, and they are spread evenly over it, whatever the spacing or tilt nearby. **So whole crushed regions are needed, not tight spots in good
+papyrus.** Of 40 faults of another scroll looked at, 35 % lay in papyrus pressed or fused beyond telling even at 2.4 um, 18 % where it is torn or crumbled. Folds are rare (.7 % of PHerc0332's papyrus).
+
 ## The networks
 
 - **Slice net:** whole cross-sections, 8 to 32 slices thick. It sees every turn, so it can count them.
