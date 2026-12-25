@@ -21,12 +21,12 @@
 #define DEV static __device__ __forceinline__
 typedef unsigned long long u64;
 enum { KP = 4, KV = KP + 1, KV2 = KV * KV, NATT = 4 };   /* the rays start from a KV x KV grid on each quad */
-enum { Q_CUT_U0 = 256, Q_CUT_V0 = 512, Q_RAGGED = 1024, Q_GHOST_BAD = 2048 };   /* besides SQ_*: torn at the quad's first edges; not whole; missing and too stretched to have a place */
+enum { Q_CUT_U0 = 256, Q_CUT_V0 = 512, Q_RAGGED = 1024, Q_BAD = 2048 };   /* besides SQ_*: torn at the quad's first edges; not whole; stretched between pieces that have come apart: no sheet there */
 #define TOUCH .015f     /* mm: sheets nearer than this touch */
 #define FUSE_FILL .012f /* mm: how far a fused face grows into the gap */
 
 /* ---- small vectors, order z y x ---- */
-typedef struct { float z, y, x; } f3;
+typedef struct __attribute__((aligned(8))) { float z, y, x; } f3;   /* aligned: mcc passes the first two by one 8-byte load, which a GPU faults on at an odd multiple of 4 (error 716) */
 HD f3 F3(float z, float y, float x) { f3 r = {z, y, x}; return r; }
 HD f3 add(f3 a, f3 b) { return F3(a.z + b.z, a.y + b.y, a.x + b.x); }
 HD f3 sub(f3 a, f3 b) { return F3(a.z - b.z, a.y - b.y, a.x - b.x); }
@@ -208,7 +208,7 @@ __global__ void k_cull(geo g, lat L, int nq, unsigned *out, unsigned *cnt, unsig
     const int k = blockIdx.x * blockDim.x + threadIdx.x;
     if (k >= nq) return;
     const quad *q = g.q + k;
-    if (!q->near || (!g.label && q->q & SQ_MISSING && !(q->q & Q_RAGGED)) || q->q & Q_GHOST_BAD) return;
+    if (!q->near || (!g.label && q->q & SQ_MISSING && !(q->q & Q_RAGGED)) || q->q & Q_BAD) return;
     float r = 0;
     for (int c = 0; c < 4; c++) r = maxf(r, .5f * (q->t[c] + q->ply[c]));
     r += FUSE_FILL;
@@ -376,7 +376,7 @@ __global__ void k_rays(geo g, grid G, const f3 *pt, int nq, float reach, float T
     int have[2] = {0, 0};
     for (int w = 0; w < 2; w++) {
         r[w].q = def, r[w].g = -1, r[w].E = 0, r[w].dph = 0;
-        if (!q->near || q->q & (SQ_FLAKE | Q_GHOST_BAD)) continue;
+        if (!q->near || q->q & (SQ_FLAKE | Q_BAD)) continue;
         const f3 dir = mul(normal(q, a, b, g.hand), w ? 1.f : -1.f), org = mad(pt[k], dir, .5f * h);
         if (dot(dir, dir) < .5f) continue;
         const float od[3] = {org.z + (q->o[0] - G.lo[0]), org.y + (q->o[1] - G.lo[1]), org.x + (q->o[2] - G.lo[2])}, dd[3] = {dir.z, dir.y, dir.x};
@@ -801,7 +801,7 @@ static quad make(int64_t i, int64_t j)
     }
     if (torn) q.q |= Q_RAGGED;
     const float far2 = 6.25f * (float)(S.h.step * S.h.step);
-    if (q.q & SQ_MISSING && (dot(ru[0], ru[0]) > far2 || dot(ru[1], ru[1]) > far2 || dot(rv[0], rv[0]) > far2 || dot(rv[1], rv[1]) > far2)) q.q |= Q_GHOST_BAD;
+    if ((dot(ru[0], ru[0]) > far2 || dot(ru[1], ru[1]) > far2 || dot(rv[0], rv[0]) > far2 || dot(rv[1], rv[1]) > far2)) { q.q |= Q_BAD; for (int d = 0; d < 3; d++) q.lo[d] = q.hi[d] = 0; }
     return q;
 }
 
@@ -838,6 +838,7 @@ static void coarse_make(void)
         const int64_t k = i * S.h.nv + j;
         if (S.q[k] & (SQ_MISSING | SQ_FLAKE)) continue;
         const f3 a = pt(i, j), b = pt(i + 1, j), e = pt(i + 1, j + 1), f = pt(i, j + 1), nn = mul(cross(sub(b, a), sub(f, a)), (float)S.h.hand);
+        if (!span(sub(b, a)) || !span(sub(f, a)) || !span(sub(e, b)) || !span(sub(e, f))) continue;
         const float l = sqrtf(nn.y * nn.y + nn.x * nn.x + nn.z * nn.z) + 1e-12f;
         for (int s = 0; s < 4; s++) {
             const float p = s & 1 ? .75f : .25f, r = s & 2 ? .75f : .25f;
@@ -891,10 +892,14 @@ static void coarse_part(void *v, int64_t a, int64_t b)   /* 32 rays in the slice
 }
 static float *outline_make(scan *s)   /* for the mask: the farthest sheet in 512 directions, a row a mm */
 {
-    s->na = 512, s->dz = 1, s->z0 = S.h.lo[0], s->nz = (int)ceil(S.h.hi[0] - S.h.lo[0]) + 1;
-    s->my = .5 * (S.h.lo[1] + S.h.hi[1]), s->mx = .5 * (S.h.lo[2] + S.h.hi[2]);
+    double lo[3] = {1e30, 1e30, 1e30}, hi[3] = {-1e30, -1e30, -1e30};
+    for (int64_t k = 0; k < scr_n(&S); k++) if (!(S.q[k] & (SQ_MISSING | SQ_FLAKE))) for (int d = 0; d < 3; d++) lo[d] = fmin(lo[d], S.x[3 * k + d]), hi[d] = fmax(hi[d], S.x[3 * k + d]);
+    if (!(lo[0] <= hi[0])) die("a scroll without papyrus");
+    s->na = 512, s->dz = 1, s->z0 = lo[0], s->nz = (int)ceil(hi[0] - lo[0]) + 1;
+    s->my = .5 * (lo[1] + hi[1]), s->mx = .5 * (lo[2] + hi[2]);
     float *r = xalloc((size_t)4 * s->nz * s->na), *o = xalloc((size_t)4 * s->nz * s->na);
     for (int64_t k = 0; k < scr_n(&S); k++) {
+        if (S.q[k] & (SQ_MISSING | SQ_FLAKE)) continue;   /* pieces that have come off lie outside it or not, they do not make it */
         const double y = S.x[3 * k + 1] - s->my, x = S.x[3 * k + 2] - s->mx, d = sqrt(y * y + x * x);
         const int z = (int)(S.x[3 * k] - s->z0), a = (int)((atan2(y, x) / 6.283185307179586 + 1) * s->na) % s->na;
         float *p = r + (size_t)z * s->na + a;
@@ -916,7 +921,7 @@ static float *outline_make(scan *s)   /* for the mask: the farthest sheet in 512
 /* a region's quads, in the scroll's order */
 typedef struct { quad *q; int n, room; } quads;
 static struct { int64_t *id; int64_t n, room; } want;
-typedef struct { quad *q; double lo[3], hi[3], r; } mk;
+typedef struct { quad *q; double lo[3], hi[3], r, all; } mk;
 static void make_part(void *v, int64_t a, int64_t b)
 {
     mk *m = v;
@@ -924,7 +929,7 @@ static void make_part(void *v, int64_t a, int64_t b)
         quad q = make(want.id[k] / S.h.nv, want.id[k] % S.h.nv);
         float x[6];
         for (int d = 0; d < 3; d++) x[d] = q.o[d] + q.lo[d], x[3 + d] = q.o[d] + q.hi[d];
-        q.near = !apart(x, m->lo, m->hi, m->r);
+        q.near = q.q & Q_BAD || apart(x, m->lo, m->hi, m->all) ? -1 : !apart(x, m->lo, m->hi, m->r);
         m->q[k] = q;
     }
 }
@@ -944,10 +949,11 @@ static void gather(quads *o, const double lo[3], const double hi[3], double r_ne
     free(hit_b);
     if (want.n > (int64_t)1 << 27) die("too many quads in one piece: use a smaller --tile");
     if (want.n > o->room) { free(o->q); o->room = (int)(want.n + want.n / 8); o->q = xalloc(sizeof(quad) * (size_t)o->room); }
-    o->n = (int)want.n;
-    mk m = {.q = o->q, .r = r_near};
+    mk m = {.q = o->q, .r = r_near, .all = r_all};
     memcpy(m.lo, lo, 24), memcpy(m.hi, hi, 24);
     par(make_part, &m, want.n, 4096);
+    o->n = 0;
+    for (int64_t k = 0; k < want.n; k++) if (o->q[k].near >= 0) { if (o->n != k) o->q[o->n] = o->q[k]; o->n++; }
 }
 static void grid_make(const quads *Q, grid *G, unsigned **start, unsigned **idx, size_t *nc, size_t *ni)
 {
@@ -960,7 +966,7 @@ static void grid_make(const quads *Q, grid *G, unsigned **start, unsigned **idx,
     for (int pass = 0; pass < 2; pass++) {
         for (int k = 0; k < Q->n; k++) {
             const quad *q = Q->q + k;
-            if (q->q & (SQ_FLAKE | Q_GHOST_BAD)) continue;
+            if (q->q & (SQ_FLAKE | Q_BAD)) continue;
             int a[3], b[3];
             for (int d = 0; d < 3; d++) a[d] = maxi((int)floorf((q->o[d] + q->lo[d] - G->lo[d] - 1e-3f) / G->cell), 0), b[d] = mini((int)floorf((q->o[d] + q->hi[d] - G->lo[d] + 1e-3f) / G->cell), G->n[d] - 1);
             for (int z = a[0]; z <= b[0]; z++) for (int y = a[1]; y <= b[1]; y++) for (int x = a[2]; x <= b[2]; x++) {
