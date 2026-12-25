@@ -16,3 +16,24 @@ m stack $O/a.scr spike=.3;               want 1 6 "a point that just touches the
 m stack $O/a.scr spike=.29999;           want 0 0 "a point that just does not" $O/a.scr
 m stack $O/a.scr gap=0 shift=0 n=9 nv=9; want 1 - "two sheets in one place" $O/a.scr
 [ "${1:-}" != cross ] || exit 0
+
+# crush: every run has to leave no crossing, the area within 2 %, no edge over 5 % longer, the turns as they were
+sh build.sh crush
+export MCUDA_BACKEND="${MCUDA_BACKEND-cpu}" MCUDA_THREADS="${MCUDA_THREADS:-6}"
+c() {   # c NAME IN LOADS ARGS..
+  what=$1 in=$2 l=$3; shift 3
+  out/crush $in $O/b.scr --seed 1 --loads "$l" "$@" > $O/said && out/cross $O/b.scr >> $O/said && "${PYTHON:-python3}" tests/crushstat.py $in $O/b.scr --ok >> $O/said || { echo "FAILED: $what"; cat $O/said; exit 1; }
+  echo "ok: $what: $(grep -o 'area [0-9.]*' $O/said), $(grep -o 'least part of the two half thicknesses [0-9.]*' $O/said), $(grep -o 'after [0-9]* rounds' $O/said)"
+}
+F=tilt=0:ra=0:rb=0:crinkle=0
+m stack $O/s.scr sheets=2 gap=.3 n=24 nv=24;         c "two sheets pushed together" $O/s.scr end=.8:steps=4:$F --rest 40
+m stack $O/s.scr sheets=8 gap=.25 n=24 nv=24;        c "a flat stack" $O/s.scr end=.5:steps=8:$F --rest 40
+m spiral $O/s.scr turns=4 r0=1.2 pitch=.24 high=6;   c "four turns from the side" $O/s.scr side=.5:angle=30:$F --rest 60
+cp $O/b.scr $O/once.scr;                             c "the same again" $O/s.scr side=.5:angle=30:$F --rest 60
+cmp $O/b.scr $O/once.scr && echo "ok: the same seed gives the same bytes"
+out/crush $O/s.scr $O/b.scr --seed 1 --loads side=.5:angle=30:$F --rest 60 --ckpt $O/ck --stop 3 > /dev/null; out/crush $O/s.scr $O/b.scr --resume $O/ck > /dev/null
+cmp $O/b.scr $O/once.scr && echo "ok: stopped after three steps and gone on: the same bytes"
+c "crinkled, then leaning" $O/s.scr side=.3:angle=0:crinkle=.3,lean=50:angle=0:z=.5 --rest 60
+c "pressed from the ends" $O/s.scr end=.1:$F --rest 60
+[ -n "${SHORT:-}" ] && exit 0
+m spiral $O/s.scr turns=10 r0=2.5 pitch=.24 high=20; c "ten turns, 20 mm high, pressed flat" $O/s.scr side=.6:angle=30:$F --rest 60

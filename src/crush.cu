@@ -67,7 +67,7 @@ HD float gap(const plate *p, v3 x)
 
 typedef struct {
     int nu, nv, n;
-    float h, rq, hd;                 /* point distance; how far neighbours are looked for; the furthest corner from a quad's middle */
+    float h, tmid, rmin, hd;         /* point distance; the middle thickness; the least reach of any point; the furthest corner from a quad's middle */
     float kc, ks, kv, kg, kb, ktw, kd, kp, mu, p0, yield, floor, tau;
     float *x, *xp, *x0, *xs, *nn, *b, *t, *t0, *kap, *press;
     long long *f;                    /* [n][10]: force, its derivative (6), pressure */
@@ -79,6 +79,7 @@ typedef struct {
     float *work;                     /* for the lines: SEG x KEEP a line */
     float *lt;                       /* [3][NT]: the leaning map */
     unsigned *cnt;                   /* counters */
+    loads L;                         /* what presses now */
 } dev;
 enum { C_SAT, C_MAX, C_HD, C_MEET, C_WARP, C_STRETCH, C_CONTACT, C_NEAR, C_BOX, NCNT = 16 };
 
@@ -117,13 +118,16 @@ HD v3 seg_near(v3 p1, v3 q1, v3 p2, v3 q2, float *s_, float *t_)   /* Ericson 5.
     *s_ = s, *t_ = t;
     return sub(mad(p2, d2, t), mad(p1, d1, s));
 }
+/* how far a point looks for neighbours: further than it can touch */
+HD float reach(const dev *D, float t) { return 1.25f * t + .35f * D->tmid + .1f * D->h; }
 /* the edges that belong to point i: 0 to (i+1, j), 1 to (i, j+1), 2 the diagonal */
 HD int e_end(const dev *D, int i, int e) { return e == 0 ? i + D->nv : e == 1 ? i + 1 : i + D->nv + 1; }
 HD int e_has(int fl, int e) { return fl >> e & 1; }
 
 /* ---- the search ---- */
-__global__ void k_mid(dev D)   /* half the size of the largest quad */
+__global__ void k_mid(const dev *G)   /* half the size of the largest quad */
 {
+    const dev &D = *G;
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= D.n) return;
     const int fl = D.fl[i];
@@ -137,8 +141,9 @@ __global__ void k_mid(dev D)   /* half the size of the largest quad */
     atomicMax(&D.cnt[C_HD], f2u(r));
 }
 HD int cell1(float v, float o, float ic, int n) { const int c = (int)floorf((v - o) * ic); return c < 0 ? 0 : c >= n ? n - 1 : c; }
-__global__ void k_key(dev D)
+__global__ void k_key(const dev *G)
 {
+    const dev &D = *G;
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= D.n) return;
     const int fl = D.fl[i];
@@ -163,8 +168,9 @@ __global__ void k_run(unsigned *a, const unsigned *s, int n)
     unsigned c = t ? s[t - 1] : 0;
     for (int k = 64 * t; k < 64 * t + 64 && k < n; k++) c += a[k], a[k] = c;
 }
-__global__ void k_place(dev D)   /* the middles by cell, in any order within one: what is found does not depend on it. cs[k + 1], the start of cell k, becomes its end */
+__global__ void k_place(const dev *G)   /* the middles by cell, in any order within one: what is found does not depend on it. cs[k + 1], the start of cell k, becomes its end */
 {
+    const dev &D = *G;
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= D.n) return;
     const unsigned m = atomicAdd(&D.cs[D.key[i] + 1], 1u);
@@ -172,8 +178,9 @@ __global__ void k_place(dev D)   /* the middles by cell, in any order within one
     const v3 a = ld(D.x, i), c = fl & HAS_Q ? mul(add(a, ld(D.x, i + D.nv + 1)), .5f) : fl & HAS_U ? mul(add(a, ld(D.x, i + D.nv)), .5f) : fl & HAS_V ? mul(add(a, ld(D.x, i + 1)), .5f) : a;
     D.sc[m].x = c.x, D.sc[m].y = c.y, D.sc[m].z = c.z, D.sc[m].w = u2f(i);
 }
-__global__ void k_box(dev D)   /* least and greatest coordinate, + 4096 so that they compare as whole numbers */
+__global__ void k_box(const dev *G)   /* least and greatest coordinate, + 4096 so that they compare as whole numbers */
 {
+    const dev &D = *G;
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= D.n) return;
     for (int d = 0; d < 3; d++) { const unsigned u = f2u(D.x[3 * i + d] + 4096.f); atomicMin(&D.cnt[C_BOX + d], u), atomicMax(&D.cnt[C_BOX + 3 + d], u); }
@@ -185,13 +192,14 @@ __global__ void k_box(dev D)   /* least and greatest coordinate, + 4096 so that 
         for (unsigned m_ = D.cs[((unsigned)z_ * D.dy + y_) * D.dz + x0_], e_ = D.cs[((unsigned)z_ * D.dy + y_) * D.dz + x1_ + 1]; m_ < e_; m_++)
 
 /* points against triangles: bounds of both, and the nearest quad on either side */
-__global__ void k_find_v(dev D)
+__global__ void k_find_v(const dev *G)
 {
+    const dev &D = *G;
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= D.n) return;
     const v3 p = ld(D.x, i), n = ld(D.nn, i);
-    const float R = D.rq + D.hd, R2 = R * R;
-    float least = D.rq * D.rq, best[2] = {least, least};
+    const float rq = reach(&D, D.t[i]), R = rq + D.hd, R2 = R * R;
+    float least = rq * rq, best[2] = {least, least};
     unsigned slot[2] = {NONE, NONE};
     NEAR_LOOP(p, R) {
         const float4 c = D.sc[m_];
@@ -207,7 +215,7 @@ __global__ void k_find_v(dev D)
             float w[3];
             const v3 d = sub(tri_near(p, x0, x1, x2, w), p);
             const float d2 = dot(d, d);
-            if (d2 >= D.rq * D.rq) continue;
+            if (d2 >= rq * rq) continue;
             const unsigned u = f2u(d2);
             atomicMin((unsigned *)&D.b[q], u), atomicMin((unsigned *)&D.b[o], u), atomicMin((unsigned *)&D.b[q + D.nv + 1], u);
             if (d2 < least) least = d2;
@@ -222,19 +230,21 @@ __global__ void k_find_v(dev D)
     D.vf[2 * i] = slot[0], D.vf[2 * i + 1] = slot[1];
 }
 /* edges against edges */
-__global__ void k_find_e(dev D)
+__global__ void k_find_e(const dev *G)
 {
+    const dev &D = *G;
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= D.n) return;
     const int fl = D.fl[i];
+    const float rq = reach(&D, D.t[i]);
     const v3 p = ld(D.x, i), n = ld(D.nn, i);
     v3 end[3];
     float least[3], best[6];
     unsigned slot[6];
-    for (int e = 0; e < 3; e++) end[e] = e_has(fl, e) ? ld(D.x, e_end(&D, i, e)) : p, least[e] = best[2 * e] = best[2 * e + 1] = D.rq * D.rq, slot[2 * e] = slot[2 * e + 1] = NONE;
+    for (int e = 0; e < 3; e++) end[e] = e_has(fl, e) ? ld(D.x, e_end(&D, i, e)) : p, least[e] = best[2 * e] = best[2 * e + 1] = rq * rq, slot[2 * e] = slot[2 * e + 1] = NONE;
     if (fl) {
         const v3 mid = fl & HAS_Q ? mul(add(p, end[2]), .5f) : fl & HAS_U ? mul(add(p, end[0]), .5f) : mul(add(p, end[1]), .5f);
-        const float R = D.rq + 2 * D.hd, R2 = R * R;
+        const float R = rq + 2 * D.hd, R2 = R * R;
         NEAR_LOOP(mid, R) {
             const float4 c = D.sc[m_];
             const v3 dc = V(c.x - mid.x, c.y - mid.y, c.z - mid.z);
@@ -266,18 +276,20 @@ __global__ void k_find_e(dev D)
     }
     for (int k = 0; k < 6; k++) D.ee[6 * i + k] = slot[k];
 }
-__global__ void k_bound(dev D)   /* least distances to bounds; where the points are now is where the bounds are counted from */
+__global__ void k_bound(const dev *G)   /* least distances to bounds; where the points are now is where the bounds are counted from */
 {
+    const dev &D = *G;
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= D.n) return;
-    const float d = sqrtf(u2f(((unsigned *)D.b)[i]));
+    const float d = fmin2(sqrtf(u2f(((unsigned *)D.b)[i])), D.rmin);   /* what was not looked for is at least that far */
     atomicMin(&D.cnt[C_NEAR], f2u(d));
     D.b[i] = fmax2(GAMMA * d - 2e-5f, 0);   /* 2e-5: rounding of places up to 100 mm */
     st(D.xp, i, ld(D.x, i));
 }
 /* does any edge pass through a triangle? In f64; not the judge (that is cross), but tells whether a start is sound */
-__global__ void k_meet(dev D)
+__global__ void k_meet(const dev *G)
 {
+    const dev &D = *G;
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= D.n || !D.fl[i]) return;
     const v3 p = ld(D.x, i);
@@ -309,8 +321,9 @@ __global__ void k_meet(dev D)
 }
 
 /* ---- forces that are summed ---- */
-__global__ void k_normal(dev D)
+__global__ void k_normal(const dev *G)
 {
+    const dev &D = *G;
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= D.n) return;
     const int nv = D.nv, j = i % nv, u = i / nv;
@@ -357,13 +370,16 @@ __device__ static __forceinline__ void contact(const dev *D, const int *id, cons
         if (wa > 1e-4f) put(D->f + 10 * (long long)id[a], g, w[a], 2 * wa * k, 2 * wa * kt, n, wa * fn);
     }
 }
-__global__ void k_zero(dev D)
+__global__ void k_zero(const dev *G)
 {
+    const dev &D = *G;
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < D.n) for (int k = 0; k < 10; k++) D.f[10 * (long long)i + k] = 0;
 }
-__global__ void k_contact(dev D, loads L)
+__global__ void k_contact(const dev *G)
 {
+    const dev &D = *G;
+    const loads &L = G->L;
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= D.n) return;
     const v3 p = ld(D.x, i);
@@ -482,8 +498,9 @@ __device__ static __forceinline__ void point(const dev *D, int i, int a, v3 *g_,
     for (int k = 0; k < 3; k++) H[k] += hb, E[k] += eb;
     *g_ = g;
 }
-__global__ void k_line(dev D, int a, int colour, int odd, int off)
+__global__ void k_line(const dev *G, int a, int colour, int odd, int off)
 {
+    const dev &D = *G;
     const int T = blockDim.x * gridDim.x, me = blockIdx.x * blockDim.x + threadIdx.x;
     const int nl = ((a ? D.nu : D.nv) - colour + 2) / 3, L = a ? D.nv : D.nu, st_ = a ? 1 : D.nv;
     const int line = me % nl * 3 + colour, piece = 2 * (me / nl) + odd;
@@ -554,8 +571,9 @@ HD float noise(float x, float y, unsigned s)   /* smooth, about -1..1, one swing
     const int i = (int)fx, j = (int)fy;
     return (rnd2(i, j, s) * (1 - u) + rnd2(i + 1, j, s) * u) * (1 - v) + (rnd2(i, j + 1, s) * (1 - u) + rnd2(i + 1, j + 1, s) * u) * v;
 }
-__global__ void k_yield(dev D, unsigned seed, float crinkle, float wave)
+__global__ void k_yield(const dev *G, unsigned seed, float crinkle, float wave)
 {
+    const dev &D = *G;
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= D.n) return;
     const int nv = D.nv, j = i % nv, u = i / nv;
@@ -593,8 +611,10 @@ __device__ static __forceinline__ v3 warp(const dev *D, const loads *L, v3 x)
     }
     return u;
 }
-__global__ void k_warp(dev D, loads L, float part, int go)   /* go 0: how much of the step the bounds allow; 1: move */
+__global__ void k_warp(const dev *G, float part, int go)   /* go 0: how much of the step the bounds allow; 1: move */
 {
+    const dev &D = *G;
+    const loads &L = G->L;
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= D.n) return;
     const v3 p = ld(D.x, i), u = warp(&D, &L, p);
@@ -605,8 +625,8 @@ __global__ void k_warp(dev D, loads L, float part, int go)   /* go 0: how much o
         const v3 d = a == 0 ? V(e, 0, 0) : a == 1 ? V(0, e, 0) : a == 2 ? V(0, 0, e) : a == 3 ? V(e * .7f, e * .7f, 0) : a == 4 ? V(e * .7f, 0, e * .7f) : V(0, e * .7f, e * .7f);
         m = fmax2(m, len(sub(add(warp(&D, &L, add(p, d)), warp(&D, &L, sub(p, d))), mul(u, 2))));
     }
-    const float ro = 2 * D.hd + .5f * D.rq;   /* two parts that are near lie within this of the middle between them */
-    m = 1.5f * m / (e * e) * ro * ro;
+    /* the map itself keeps sheets apart; a flat triangle between moved corners is off it by at most half the second derivative x the triangle's radius squared, on either side */
+    m = 1.5f * m / (e * e) * D.hd * D.hd;
     atomicMax(&D.cnt[C_WARP], f2u(m / fmax2(.33f * D.b[i], 1e-7f)));
 }
 __global__ void k_copy(float *to, const float *from, int n)
@@ -614,17 +634,24 @@ __global__ void k_copy(float *to, const float *from, int n)
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < n) to[i] = from[i];
 }
-__global__ void k_stretch(dev D)
+__global__ void k_stretch(const dev *G)
 {
+    const dev &D = *G;
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= D.n) return;
     for (int e = 0; e < 2; e++) if (e_has(D.fl[i], e)) atomicMax(&D.cnt[C_STRETCH], f2u(len(sub(ld(D.x, e_end(&D, i, e)), ld(D.x, i))) / D.h));
 }
 
 /* ================ host ================ */
-#define RUN(K, N, ...) do { K<<<(unsigned)(((N) + 255) / 256), 256>>>(__VA_ARGS__); CK(cudaGetLastError()); if (each) { const cudaError_t w_ = cudaDeviceSynchronize(); if (w_ != cudaSuccess) { fprintf(stderr, "crush: %s: %s\n", #K, cudaGetErrorString(w_)); exit(1); } } } while (0)
+static dev D, *G, sent;   /* here, on the device (kernels get its address: given by value, mcc 7882bd4's own GPU code reads zeros), and what is there */
+static void send(void)
+{
+    if (!G) CK(cudaMalloc((void **)&G, sizeof D)); else if (!memcmp(&D, &sent, sizeof D)) return;
+    sent = D;
+    CK(cudaMemcpy(G, &sent, sizeof D, cudaMemcpyHostToDevice));
+}
+#define RUN(K, N, ...) do { send(); K<<<(unsigned)(((N) + 255) / 256), 256>>>(__VA_ARGS__); CK(cudaGetLastError()); if (each) { const cudaError_t w_ = cudaDeviceSynchronize(); if (w_ != cudaSuccess) { fprintf(stderr, "crush: %s: %s\n", #K, cudaGetErrorString(w_)); exit(1); } } } while (0)
 static int each;   /* wait for every kernel: names the one that fails (CRUSH_EACH=1) */
-static dev D;
 static size_t held, cells_held;
 static long n_find, n_iter;
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec + 1e-9 * (double)t.tv_nsec; }
@@ -645,6 +672,8 @@ typedef struct {
     double z;                  /* where along the height, 0..1 */
     double crinkle;
 } event;
+typedef struct { double ks, kv, kg, kb, ktw, kd, mu, p0, yield, floor, tau, push, wave; int iters, rest; } options;
+static options opt = {15, 12, 1, .3, .1, .002, .4, .01, .15, .38, .5, .15, 2.5, 8, 150};
 typedef struct {   /* all that changes and is not a point; saved with the points */
     int64_t version, level, ev, step, done, nev, total;
     uint64_t seed;
@@ -652,8 +681,9 @@ typedef struct {   /* all that changes and is not a point; saved with the points
     plate pl[NPL];
     double travel[NPL], wide, over, zlo, zhi;
     float shift[3];
+    options o;
+    int64_t rounds;
 } state;
-static struct { double ks, kv, kg, kb, ktw, kd, mu, p0, yield, floor, tau, push, wave; int iters, rest; } opt = {15, 12, 1, .3, .1, .002, .4, .01, .15, .38, .5, .15, 2.5, 8, 150};
 
 /* host copies of the grid at the present level */
 typedef struct { int nu, nv; double h; float *x, *t, *t0, *kap, *press; unsigned char *fl; } grid;
@@ -698,6 +728,13 @@ static void finer(grid *g)   /* new points on the middles of edges: the same sur
     flags(&f, 0);
     gfree(g), *g = f;
 }
+static void mark(grid *g, const scr *s, int level)   /* what is missing is left out at the finest level only */
+{
+    if (level) { flags(g, 0); return; }
+    uint8_t *q = (uint8_t *)malloc((size_t)g->nu * g->nv);
+    for (int i = 0; i < g->nu; i++) for (int j = 0; j < g->nv; j++) q[(size_t)i * g->nv + j] = i < s->h.nu - 1 && j < s->h.nv - 1 ? s->q[i * s->h.nv + j] : 0;
+    flags(g, q), free(q);
+}
 static void put_grid(const grid *g)
 {
     const size_t n = (size_t)g->nu * g->nv;
@@ -725,9 +762,10 @@ static void device_for(const grid *g)
     const float s = (float)(g->h * g->h / .09);
     D.kc = s, D.kp = 2 * s, D.kd = (float)opt.kd * s, D.p0 = (float)opt.p0 * s, D.ks = (float)opt.ks, D.kv = (float)opt.kv, D.kg = (float)opt.kg, D.kb = (float)opt.kb / s, D.ktw = (float)opt.ktw / s;
     D.mu = (float)opt.mu, D.yield = (float)opt.yield, D.floor = (float)opt.floor, D.tau = (float)opt.tau;
-    float tm = 0;
-    for (size_t i = 0; i < n; i++) tm = fmax2(tm, g->t0[i]);
-    D.rq = 1.7f * tm + .1f * D.h;
+    double tm = 0;
+    float least = 1e9f;
+    for (size_t i = 0; i < n; i++) tm += g->t0[i], least = fmin2(least, g->t0[i]);
+    D.tmid = (float)(tm / (double)n), D.rmin = reach(&D, D.floor * least);
     put_grid(g);
 }
 
@@ -752,7 +790,7 @@ static void cells(float cell)
     const unsigned big = f2u(8192.f), z[6] = {big, big, big, 0, 0, 0};
     unsigned c[NCNT];
     up(D.cnt + C_BOX, z, 6);
-    RUN(k_box, D.n, D);
+    RUN(k_box, D.n, G);
     down(c, D.cnt, NCNT);
     float lo[3], hi[3];
     for (int d = 0; d < 3; d++) lo[d] = u2f(c[C_BOX + d]) - 4096, hi[d] = u2f(c[C_BOX + 3 + d]) - 4096;
@@ -782,40 +820,41 @@ static void find(int meet)
 {
     n_find++;
     zero(C_HD, 0);
-    RUN(k_mid, D.n, D);
+    RUN(k_mid, D.n, G);
     D.hd = u2f(cnt(C_HD)) * 1.0001f + 1e-5f;
     static int age;
-    if (!D.ic || age++ % 16 == 0 || meet) cells(.5f * (D.rq + 2 * D.hd));
+    if (!D.ic || age++ % 16 == 0 || meet) cells(.5f * (reach(&D, D.tmid) + 2 * D.hd));
     const size_t nc = (size_t)D.dx * D.dy * D.dz + 2;
     if (nc > cells_held) { drop(&D.cs); cells_held = nc + nc / 4; CK(cudaMalloc((void **)&D.cs, cells_held * 4)); }
     CK(cudaMemset(D.cs, 0, nc * 4));
-    RUN(k_key, D.n, D);
+    RUN(k_key, D.n, G);
     running(D.cs, (int)nc, 0);
-    RUN(k_place, D.n, D);
+    RUN(k_place, D.n, G);
     probe("placed");
-    RUN(k_normal, D.n, D);
+    RUN(k_normal, D.n, G);
     CK(cudaMemset(D.b, 0x7f, (size_t)D.n * 4));
-    RUN(k_find_v, D.n, D);
+    RUN(k_find_v, D.n, G);
     probe("found v");
-    RUN(k_find_e, D.n, D);
+    RUN(k_find_e, D.n, G);
     probe("found e");
     zero(C_NEAR, f2u(1e9f));
-    RUN(k_bound, D.n, D);
+    RUN(k_bound, D.n, G);
     probe("bounds");
-    if (meet) { zero(C_MEET, 0); RUN(k_meet, D.n, D); }
+    if (meet) { zero(C_MEET, 0); RUN(k_meet, D.n, G); }
 }
 static int stale;   /* the bounds are used up somewhere */
 static float iterate(const loads *L)   /* one round over all points; returns the longest wish to move */
 {
     if (stale) find(0);
-    RUN(k_normal, D.n, D);
-    RUN(k_zero, D.n, D);
+    RUN(k_normal, D.n, G);
+    RUN(k_zero, D.n, G);
     const unsigned z[3] = {0, 0, 0};
     up(D.cnt, z, 2), zero(C_CONTACT, 0);
-    RUN(k_contact, D.n, D, *L);
+    D.L = *L;
+    RUN(k_contact, D.n, G);
     RUN(k_copy, 3 * D.n, D.xs, D.x, 3 * D.n);
     const int off = n_iter % 4 * 16;   /* where the pieces end changes from round to round */
-    for (int a = 0; a < 2; a++) for (int odd = 0; odd < 2; odd++) for (int c = 0; c < 3; c++) RUN(k_line, lines_n(a, c), D, a, c, odd, off);
+    for (int a = 0; a < 2; a++) for (int odd = 0; odd < 2; odd++) for (int c = 0; c < 3; c++) RUN(k_line, lines_n(a, c), G, a, c, odd, off);
     unsigned r[NCNT];
     down(r, D.cnt, NCNT);
     stale = r[C_SAT] > 0;
@@ -949,15 +988,16 @@ static double wider(double r0, double b)   /* the a that goes with b when a = b 
     return lo;
 }
 static const char *ckpt;
-static void save(const state *s, grid *g)
+static void save(state *s, grid *g)
 {
+    s->o = opt, s->rounds = n_iter;
     get_grid(g);
     char p[1024];
     snprintf(p, sizeof p, "%s.part", ckpt);
     FILE *f = fopen(p, "wb");
     const size_t n = (size_t)g->nu * g->nv;
     const int64_t dim[2] = {g->nu, g->nv};
-    int ok = f && fwrite("crushck1", 8, 1, f) == 1 && fwrite(s, sizeof *s, 1, f) == 1 && fwrite(dim, 16, 1, f) == 1 && fwrite(&g->h, 8, 1, f) == 1 && fwrite(g->x, 12, n, f) == n && fwrite(g->t, 4, n, f) == n
+    int ok = f && fwrite("crushck2", 8, 1, f) == 1 && fwrite(s, sizeof *s, 1, f) == 1 && fwrite(dim, 16, 1, f) == 1 && fwrite(&g->h, 8, 1, f) == 1 && fwrite(g->x, 12, n, f) == n && fwrite(g->t, 4, n, f) == n
         && fwrite(g->t0, 4, n, f) == n && fwrite(g->kap, 8, n, f) == n && fwrite(g->press, 4, n, f) == n && fwrite(g->fl, 1, n, f) == n;
     if (f) ok &= !fclose(f);
     remove(ckpt);
@@ -969,7 +1009,7 @@ static int load(const char *path, state *s, grid *g)
     char m[8];
     int64_t dim[2];
     double h;
-    if (!f || fread(m, 8, 1, f) != 1 || memcmp(m, "crushck1", 8) || fread(s, sizeof *s, 1, f) != 1 || s->version != 1 || fread(dim, 16, 1, f) != 1 || fread(&h, 8, 1, f) != 1) return 1;
+    if (!f || fread(m, 8, 1, f) != 1 || memcmp(m, "crushck2", 8) || fread(s, sizeof *s, 1, f) != 1 || s->version != 1 || fread(dim, 16, 1, f) != 1 || fread(&h, 8, 1, f) != 1) return 1;
     galloc(g, (int)dim[0], (int)dim[1], h);
     const size_t n = (size_t)g->nu * g->nv;
     const int ok = fread(g->x, 12, n, f) == n && fread(g->t, 4, n, f) == n && fread(g->t0, 4, n, f) == n && fread(g->kap, 8, n, f) == n && fread(g->press, 4, n, f) == n && fread(g->fl, 1, n, f) == n;
@@ -1012,10 +1052,9 @@ int main(int argc, char **argv)
     grid g = {};
     int miss = 0;
     for (int64_t i = 0; i < scr_n(&s); i++) miss |= s.q[i] & SQ_MISSING;
-    if (miss) levels = 1;
     if (resume) {
         if (load(resume, &S, &g)) { fprintf(stderr, "crush: cannot read %s\n", resume); return 1; }
-        device_for(&g);
+        opt = S.o, n_iter = S.rounds, device_for(&g);
         printf("going on from step %lld of %lld\n", (long long)S.done, (long long)S.total);
     } else {
         for (int d = 0; d < 3; d++) S.shift[d] = (float)(.5 * (s.h.lo[d] + s.h.hi[d]));
@@ -1029,7 +1068,7 @@ int main(int argc, char **argv)
                 for (int d = 0; d < 3; d++) g.x[3 * o + d] = s.x[3 * k + d] - S.shift[d] + (float)(a - a1) * (s.x[3 * k + d] - s.x[3 * ku + d]) + (float)(b - b1) * (s.x[3 * k + d] - s.x[3 * kv + d]);
                 g.t[o] = g.t0[o] = s.t[k], g.press[o] = s.press[k];
             }
-            flags(&g, miss ? s.q : 0), bends(&g), device_for(&g), D.ic = 0, find(1);
+            mark(&g, &s, (int)S.level), bends(&g), device_for(&g), D.ic = 0, find(1);
             const unsigned bad = cnt(C_MEET);
             printf("level %d: %d x %d points %.2f mm apart, %.2f GB, nearest %.4f mm, %u crossings\n", (int)S.level, g.nu, g.nv, g.h, (double)held / 1e9, u2f(cnt(C_NEAR)), bad);
             if (!bad) break;
@@ -1050,14 +1089,14 @@ int main(int argc, char **argv)
     fflush(stdout);
     const unsigned seed = (unsigned)(S.seed * 2654435761u + 12345u);
     double t0 = now(), tl = t0;
-    int64_t it0 = 0, fi0 = 0;
+    int64_t it0 = n_iter, fi0 = 0;
     for (; S.ev < S.nev; S.ev++, S.step = 0) {
         event *e = &S.e[S.ev];
         if (!S.step) get_grid(&g), begin(&S, &g);
         for (; S.step < e->steps; ) {
             /* refine: two levels up at 0, one at 60 %, the finest from 80 % of the steps on */
             while (S.level > 0 && (double)S.done >= (double)S.total * (S.level == 1 ? .8 : S.level == 2 ? .6 : .4)) {
-                get_grid(&g), finer(&g), S.level--, device_for(&g), find(1);
+                get_grid(&g), finer(&g), S.level--, mark(&g, &s, (int)S.level), device_for(&g), find(1);
                 printf("level %d: %d x %d points %.2f mm apart, %.2f GB, nearest %.4f mm, %u crossings\n", (int)S.level, g.nu, g.nv, g.h, (double)held / 1e9, u2f(cnt(C_NEAR)), cnt(C_MEET));
             }
             loads L = {};
@@ -1078,10 +1117,11 @@ int main(int argc, char **argv)
             find(0);
             if (e->kind <= LEAN) {
                 zero(C_WARP, 0);
-                RUN(k_warp, D.n, D, L, 1, 0);
+                D.L = L;
+                RUN(k_warp, D.n, G, 1, 0);
                 const float r = u2f(cnt(C_WARP));
                 if (r > 1) want = 1 / r;
-                RUN(k_warp, D.n, D, L, want, 1);
+                RUN(k_warp, D.n, G, want, 1);
                 find(0);
             }
             for (int k = 0; k < NPL; k++) if (S.pl[k].on) S.pl[k].p = L.pl[k].p = mad(S.pl[k].p, S.pl[k].n, L.pl[k].push), L.pl[k].push = 0;
@@ -1092,11 +1132,11 @@ int main(int argc, char **argv)
             for (int m = 0; m < 6; m++) {   /* until no edge is much too long */
                 for (int k = 0; k < opt.iters; k++) mv = iterate(&L);
                 zero(C_STRETCH, 0);
-                RUN(k_stretch, D.n, D);
+                RUN(k_stretch, D.n, G);
                 longest = u2f(cnt(C_STRETCH));
                 if (longest < 1.02f) break;
             }
-            RUN(k_yield, D.n, D, seed, (float)(e->crinkle / e->steps), (float)opt.wave);
+            RUN(k_yield, D.n, G, seed, (float)(e->crinkle / e->steps), (float)opt.wave);
             S.step++, S.done++;
             if (S.done % 10 == 0 || check || S.step == e->steps) {
                 if (check) find(1);
@@ -1112,7 +1152,7 @@ int main(int argc, char **argv)
             if (stop && S.done >= stop) { if (ckpt) save(&S, &g); printf("stopped at step %lld\n", (long long)S.done); return 0; }
         }
     }
-    while (S.level > 0) get_grid(&g), finer(&g), S.level--, device_for(&g);
+    while (S.level > 0) get_grid(&g), finer(&g), S.level--, mark(&g, &s, (int)S.level), device_for(&g);
     /* nothing presses any more: to rest */
     loads L = {};
     find(0), stale = 0;
@@ -1121,7 +1161,7 @@ int main(int argc, char **argv)
         if (k % 10 == 0) RUN(k_copy, 3 * D.n, D.x0, D.x, 3 * D.n);
         mv = iterate(&L);
         if (!k) first = mv;
-        if (k % 10 == 9) RUN(k_yield, D.n, D, seed, 0, (float)opt.wave);
+        if (k % 10 == 9) RUN(k_yield, D.n, G, seed, 0, (float)opt.wave);
     }
     printf("rest: longest move %.5f mm at first, %.5f mm after %d rounds\n", first, mv, opt.rest);
     get_grid(&g);
