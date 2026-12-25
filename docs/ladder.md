@@ -1,0 +1,48 @@
+# The ladder: five real boxes
+
+Every unrolling net is judged on the same five boxes of real CT, easy to hard. They were chosen from pictures of the CT and fixed (24 December 2026) before any net was trained here, without looking at a net's result on them.
+They judge only: no net learns from them, neither the unroller nor the painter, and no style is fitted to rungs 2 to 5. PHerc0332 is not among them; it is the last test. Nothing comes from the thirteen Grand Prize scrolls.
+
+| rung | scroll | voxel um | what makes it hard | proof |
+|---|---|---|---|---|
+| `r1-0139` | PHerc0139 | 9.362 | little: loose upright sheets | fibres; windings 24 - 59 followed by people |
+| `r2-1667` | PHerc1667 | 9.596 (its 2.4 um scan averaged) | wide gaps between clusters of touching sheets | fibres; windings 11, 12, 28 - 41 followed by people |
+| `r3-0009B` | PHerc0009B | 8.640 | a slab of tightly pressed sheets | fibres |
+| `r4-0814` | PHerc0814 | 9.362 | folded and crushed | fibres |
+| `r5-0841` | PHerc0841 | 9.366 | the sheets lie flat, the roll pressed to a band | fibres |
+
+Places and scan names: `data/ladder.tsv`. Each box is 384 x 768 x 768 voxels, 3.6 x 7.2 x 7.2 mm.
+
+**Kept out of all fitting:** PHerc0841, PHerc0814, PHerc0009B, PHerc1667. PHerc0139 has a style fitted, and is never painted from. Which scan may be used for what: `data/real.tsv`; the painter's boxes: `data/painter.tsv`.
+
+## What is known of them
+
+- **Traced fibres.** Two points of one papyrus fibre lie on one sheet, whatever lies between. The traces are Qual's AFV V2 as run and published by SharpMeow (huggingface.co, `SCROLL-afv-fibers`, CC BY-NC 4.0). They are
+  a network's work, not a person's: some jump from sheet to sheet, so no net can reach 0, and differences between nets count for more than the figures themselves. That network did not see ours, nor ours it.
+- **Windings.** The published segments of PHerc0139 and PHerc1667 (Vesuvius Challenge open data), traced and mended by people, give two points on *different* sheets their true number of turns apart. That is the only
+  proof against a phase that is right on each sheet and wrong between them. Three segments of PHerc1667 (w013, w018, w023) go round several times under one number and are left out.
+
+Neither is in this repo. `tools/ladder.py prep` fetches them; `tools/realbox.py ladder` fetches the CT through `tools/vcbox.py`, which refuses every reserved scan.
+
+## The rule
+
+A net gives each tile of 192 voxels (overlap 38, from the box's corner, the same tiles for all) its phase, a turn from one sheet to the next (max's `wsm tiles` files; `cube tiles` writes the same). Inside each tile:
+
+1. **One sheet.** Two points of one fibre, 60 and 120 voxels apart along it. *Wrong* when their phases differ by more than half a turn. Fibres round the scroll (H) and along it (V) are counted apart.
+2. **Two sheets** (rungs 1 and 2). Points on two windings 1 to 6 turns apart and 20 to 110 voxels from each other. *Wrong* when the phase's difference is not within half a turn of the true one; one sign a tile, the better one, since a phase has no outside.
+3. **Turns kept.** The phase's own turns over the true ones (rungs 1, 2), or its step a voxel times the usual spacing in the CT (`spacing` of `data/ladder.tsv`; rungs 3 to 5). A phase pressed flat is right on every fibre: **a net below .8 of WSM v3's figure on a rung has lost that rung,** whatever its share of wrong pairs.
+
+**Errors** come from drawing blocks of 2 x 2 neighbouring tiles anew, 1000 times, 27 blocks a box; tiles overlap and a sheet runs through many, so single pairs would make them far too small. A difference between two nets is resampled as a pair.
+One net beats another on a rung when the difference is more than twice its own error in the 120-voxel lines of H and V, and it is not worse by that much in any other line. The ladder is won with more rungs won than lost, and none lost by more than a quarter of v3's figure.
+
+**Yardsticks,** always beside the net: WSM v3 (it learned from real scrolls, whose labels may include some of these: a yardstick, no even match); the same net trained as long on the old generator's scrolls; and *distance*: the way along the CT's own normal over the box's usual spacing, which any useful phase must beat.
+
+**After the whole box is made one** (max's `uw`): faults a centimetre, max's `tools/bench/faults.py`: how far a sheet can be followed before its surface has a gap, jumps to another number or ends in a dislocation. Errors by the same blocks. It judges the unroller's rounding along
+with the net, so it comes second, for nets that did not lose the rule above.
+
+    sh build.sh ctbox
+    python tools/realbox.py ladder DIR            # 1.1 GB
+    python tools/ladder.py prep DIR
+    python tools/ladder.py score DIR v3=TILES/v3 new=TILES/new old=TILES/old --json out.json
+    sh tools/canary.sh OUT LIST                   # all of it, training included
+

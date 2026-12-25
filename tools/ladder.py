@@ -4,7 +4,8 @@ ladder.py test                                the score on made-up fibres and ph
 
 fib.npz (the format of max's tools/wsmintile.py): pts z y x in the box's level, off, fam H or V, a point every 6 voxels, fibres of 120 voxels and longer: Qual's AFV V2 as run and published by SharpMeow
 (huggingface.co/datasets/SharpMeow/SCROLL-afv-fibers, CC BY-NC 4.0): a net's traces. They judge only: never shown to a net of ours, never kept in this repo.
-sheets.npz: pts z y x, w: the winding each point lies on: the published segments of PHerc0139 and PHerc1667, traced and mended by people (Vesuvius Challenge open data)."""
+sheets.npz: pts z y x, w: the winding each point lies on: the published segments of PHerc0139 and PHerc1667, traced and mended by people (Vesuvius Challenge open data); not those that go round more than once under one number.
+Tiles: side 192, overlap 38, from the box's corner, the same for every net: they are compared tile by tile."""
 import glob, json, os, re, shutil, sqlite3, struct, sys, urllib.error, urllib.parse, urllib.request, xml.etree.ElementTree as ET, numpy as np
 from concurrent.futures import ThreadPoolExecutor
 from scipy.ndimage import map_coordinates
@@ -59,7 +60,7 @@ def tif(b):   # a tifxyz coordinate: plain float32 strips
 def sheets(r, out):
     k = 2 ** int(r["level"]); o = np.array([int(r[c]) for c in "zyx"]); n = np.array([int(r[c]) for c in ("nz", "ny", "nx")]); P, W = [], []; scan = r["volume"][:14]
     def one(p):
-        m = re.search(r"-w(\d+)_", p); q = [a for a in ls(p + "mesh/")[1] if f"-on-{scan}-" in a and a.endswith("um.tifxyz/")] if m and "straightened" not in p else []
+        m = re.search(r"-w(\d+)_", p); q = [a for a in ls(p + "mesh/")[1] if f"-on-{scan}-" in a and a.endswith("um.tifxyz/")] if m and "straightened" not in p and int(m[1]) not in MANY.get(r["scroll"], ()) else []
         if not q: return
         X = np.stack([tif(get(S3 + urllib.parse.quote(q[0]) + c + ".tif")) for c in "zyx"], -1) / k; ok = (X > 0).all(-1); st = 0
         if ok.sum() < 100: return
@@ -73,13 +74,12 @@ def sheets(r, out):
     P, W = np.concatenate(P), np.concatenate(W); np.savez(out + "/sheets.npz", pts=P, w=W); print(r["name"], "windings", dict(zip(*[v.tolist() for v in np.unique(W, return_counts=True)])), flush=True)
 def tiles(d): return np.concatenate([np.loadtxt(f, comments=("i", "#"), dtype=float, ndmin=2) for f in sorted(glob.glob(d + "/tiles*.tsv"))]).astype(int)
 def phase(d, i): b = np.fromfile(f"{d}/t{i:07d}.bin", np.uint8); h = round((len(b) / 4) ** (1 / 3)); return b[:2 * h ** 3].view("<i2").reshape(h, h, h).astype(np.float32) / 2048
-def near(org, h):   # tiles in blocks: what is resampled for the errors. Tiles overlap, so a block is two tiles wide
-    return tuple((np.asarray(org) // (4 * h)).tolist())
+MANY = {"PHerc1667": (13, 18, 23)}   # published segments that go round five times under one number: which turn a point is on is not known
 def judge(d, org, it, sp, dirs):   # one rung. d: fib.npz (and sheets.npz); org: the box's first voxel; it: (name, tiles); sp: the sheets' spacing, voxels; dirs(p): the CT's own normal at box voxels p
     F = np.load(d + "/fib.npz"); P, O, fam = F["pts"] - org, F["off"], F["fam"]; fid = np.repeat(np.arange(len(O) - 1), np.diff(O)); G = np.load(d + "/sheets.npz") if os.path.exists(d + "/sheets.npz") else None; rng = np.random.default_rng(1); names = [n for n, _ in it] + ["distance"]; R = {}
     T = [t for t in tiles(it[0][1]) if all(os.path.exists(f"{p}/t{t[0]:07d}.bin") for _, p in it)]; miss = sum(len(tiles(p)) != len(T) for _, p in it); grad = [[] for _ in it]
     for t in T:
-        V = [phase(p, t[0]) for _, p in it]; h = V[0].shape[0]; o = t[4:7]; at = lambda q: [map_coordinates(x, ((q - o) / 2 - .25).T, order=1, mode="nearest") for x in V]; inn = lambda q: ((q >= o + 1) & (q < o + 2 * h - 2)).all(1); blk = near(o, h)
+        V = [phase(p, t[0]) for _, p in it]; h = V[0].shape[0]; o = t[4:7]; at = lambda q: [map_coordinates(x, ((q - o) / 2 - .25).T, order=1, mode="nearest") for x in V]; inn = lambda q: ((q >= o + 1) & (q < o + 2 * h - 2)).all(1); blk = (t[1], t[2] // 2, t[3] // 2)   # what is resampled for the errors: 2 x 2 neighbouring tiles
         j = np.flatnonzero(inn(P))
         for L in (10, 20):   # on one sheet: two points of one fibre, 60 and 120 voxels apart along it
             k = np.searchsorted(j, j + L); a = np.flatnonzero(k < len(j)); a = a[j[k[a]] == j[a] + L]; a = a[fid[j[a]] == fid[j[k[a]]]]
