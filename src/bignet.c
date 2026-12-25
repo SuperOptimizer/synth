@@ -2,9 +2,10 @@
    it is asked for, and the test of whether it needs what it sees. docs/bignet.md.
 
      bignet train LIST OUT [--val LIST] [--side 512] [--batch 1] [--steps 20000] [--lr 4e-4] [--warmup 200] [--minutes M] [--w 16,64,128,192,320] [--enc 0,1,2,2,2] [--dec 0,1,1,1] [--att 8] [--attw 384] [--rb 0]
-        [--hot .08] [--hotw 2] [--cut .2] [--far 1] [--scale .9,1.25] [--hard 0] [--touch 2] [--gap .2] [--circ .2] [--perm 1] [--grey 1] [--val-n 4] [--val-every 1000] [--save 500] [--workers 6] [--seed 1] [--fixed N]
+        [--hot .08] [--hotw 2] [--cut .2] [--far 1] [--scale .9,1.25] [--hard 0] [--touch 2] [--gap .2] [--circ .2] [--perm 1] [--grey 1] [--val-n 4] [--val-every 1000] [--save 500] [--workers 6] [--serve 1] [--seed 1] [--fixed N]
         w: channels at 1/2, 1/4 ..; enc, dec: residual blocks a level on the way in and out; att: attention blocks over all of the coarsest cells; rb: plain residual blocks in their place
         hot: the share of a window made unreadable in blobs (blanked, blurred, fused) where only the surroundings give the turn, hotw: what such a cell counts; cut: windows with a side cut off; far: what pairs over 80 voxels apart count
+        serve: each window drawn is used in so many steps, 8 steps apart, turned and mirrored another way each time (where drawing is slower than the card)
         LIST, OUT as cube train; --pool, --fresh, --round too
      bignet check CKPT LIST [--side 512] [--val-n 4]        the figures of a net
      bignet window CKPT LIST OUT.tsv [--sides 128,192,256,384,512] [--outer 512] [--empty 1] [--n 16] [--rad 32,64]      does the window help? the same middle 96^3 voxels scored in windows of growing side round them: as they are, made unreadable in
@@ -77,14 +78,20 @@ static outs anet(const uint8_t *u, const float *ms, int64_t B, nt *fg) { return 
 
 /* ---- windows: cube.c's, their weights and marks in bytes (a window of 768^3 would else take 4 GB), and the blobs where nothing can be read ---- */
 enum { L_W, L_TB, L_TS, L_WB, L_WQ, L_Q, NLAB = L_Q + 6 };   /* w in 1/40, the rest in 1/255, q (-1 .. 1) as 1 + 127 (q + 1) */
-typedef struct { uint8_t *u, *lab, *pap, *tch, *crk, *hot; int8_t *n; float *ms, *t, *pen; } bwin;   /* lab [NLAB][B][H^3]; crk: crushed; hot: 1 blank 2 blurred 3 fused */
+typedef struct { uint8_t *u, *lab, *pap, *tch, *crk, *hot; int8_t *n; float *ms, *t, *pen; double dir[3]; } bwin;   /* lab [NLAB][B][H^3]; crk: crushed; hot: 1 blank 2 blurred 3 fused; dir: the normals' mean, for pen */
 static double HOT = .08, HOTW = 2, CUT = .2, FAR = 1;
 static bwin bwalloc(int64_t B)
 {
     const size_t h = (size_t)(B * H3);
-    return (bwin){nt_host_alloc((size_t)(B * S3)), nt_host_alloc(NLAB * h), xm(h), xm(h), xm(h), xm(h), xm(3 * h), calloc((size_t)B, 8), nt_host_alloc(4 * h), calloc((size_t)B, 8)};
+    return (bwin){nt_host_alloc((size_t)(B * S3)), nt_host_alloc(NLAB * h), xm(h), xm(h), xm(h), xm(h), xm(3 * h), calloc((size_t)B, 8), nt_host_alloc(4 * h), calloc((size_t)B, 8), {0}};
 }
 static void bwfree(bwin *w) { nt_host_free(w->u), nt_host_free(w->lab), free(w->pap), free(w->tch), free(w->crk), free(w->hot), free(w->n), free(w->ms), nt_host_free(w->t), free(w->pen); }
+/* the price on the sign along which the turns fall, while the net has not settled on one (cube.c) */
+static void signpen(bwin *w, double conv_)
+{
+    const double al = .33 * w->dir[0] + .56 * w->dir[1] + .76 * w->dir[2], pr = conv_ * 4 * fmin(2 * fabs(al), 1);
+    w->pen[0] = (float)(al < 0 ? pr : 0), w->pen[1] = (float)(al < 0 ? 0 : pr);
+}
 #define NGA 65536
 static float GA[NGA];
 static void noise_init(void) { uint64_t s = 77; for (int i = 0; i < NGA; i++) GA[i] = (float)(sqrt(-2 * log(1 - ru(&s))) * cos(2 * M_PI * ru(&s))); }
@@ -284,8 +291,8 @@ static int bmake(bwin *w, int q, uint64_t seed, int aug, double conv_, const box
     }
     mt /= sw > 0 ? sw : 1;
     for (int64_t i = 0; i < H3; i++) if (lab[L_W * B3 + i] || w->pap[i]) w->t[i] -= (float)mt; else w->t[i] = 0;
-    const double al = (.33 * gr[0] + .56 * gr[1] + .76 * gr[2]) / (double)(np ? np : 1), pr = conv_ * 4 * fmin(2 * fabs(al), 1);
-    w->pen[0] = (float)(al < 0 ? pr : 0), w->pen[1] = (float)(al < 0 ? 0 : pr);
+    for (int a = 0; a < 3; a++) w->dir[a] = gr[a] / (double)(np ? np : 1);
+    signpen(w, conv_);
     stats(w->u, S3, w->ms);
     /* the blobs: so many a volume whatever the window's side, their middles anywhere in it */
     if (aug && HOT > 0 && np) {
@@ -306,6 +313,50 @@ static int bmake(bwin *w, int q, uint64_t seed, int aug, double conv_, const box
     }
     free(mk), free(see), free(nv), free(ph);
     return np < H3 / 20;
+}
+
+/* a cube turned about: cube.c's orientation k, in blocks (along the wrong axis every voxel would miss the cache) */
+#define TURN(NAME, TYPE)                                                                                                            \
+static void NAME(const TYPE *src, TYPE *dst, int64_t N, int k)                                                                      \
+{                                                                                                                                   \
+    if (!k) { memcpy(dst, src, sizeof *src * (size_t)(N * N * N)); return; }                                                        \
+    const int64_t st[3] = {N * N, N, 1}, L = 64;                                                                                    \
+    int64_t o = 0, d[3];                                                                                                            \
+    for (int i = 0; i < 3; i++) { const int a = PERM6[k / 8][i], fl = k >> a & 1; d[i] = fl ? -st[a] : st[a]; if (fl) o += st[a] * (N - 1); } \
+    for (int64_t A = 0; A < N; A += L) for (int64_t B = 0; B < N; B += L) for (int64_t C = 0; C < N; C += L)                         \
+        for (int64_t a = A; a < A + L && a < N; a++) for (int64_t b = B; b < B + L && b < N; b++) {                                 \
+            const TYPE *p = src + o + a * d[0] + b * d[1];                                                                          \
+            TYPE *q = dst + (a * N + b) * N;                                                                                        \
+            for (int64_t c = C; c < C + L && c < N; c++) q[c] = p[c * d[2]];                                                        \
+        }                                                                                                                           \
+}
+TURN(turn_u8, uint8_t)
+TURN(turn_f, float)
+/* window w turned by k as number b of a batch of B: what training reads of it */
+static void bturn(const bwin *w, bwin *o, int64_t b, int64_t B, int k, double conv_)
+{
+    static const int QA[6][2] = {{0, 0}, {1, 1}, {2, 2}, {0, 1}, {0, 2}, {1, 2}}, QI[3][3] = {{0, 3, 4}, {3, 1, 5}, {4, 5, 2}};
+    const int *pm = PERM6[k / 8];
+    turn_u8(w->u, o->u + b * S3, S, k), turn_f(w->t, o->t + b * H3, H, k);
+    for (int l = 0; l < L_Q; l++) turn_u8(w->lab + l * H3, o->lab + (l * B + b) * H3, H, k);
+    for (int q = 0; q < 6; q++) {
+        const int a = pm[QA[q][0]], c = pm[QA[q][1]];
+        uint8_t *d = o->lab + (L_Q * B + 6 * b + q) * H3;
+        turn_u8(w->lab + (L_Q + QI[a][c]) * H3, d, H, k);
+        if ((k >> a ^ k >> c) & 1) for (int64_t i = 0; i < H3; i++) d[i] = (uint8_t)(256 - d[i]);   /* (-q; a byte of q is never 0) */
+    }
+    bwin p = {.pen = o->pen + 2 * b};
+    for (int i = 0; i < 3; i++) p.dir[i] = k >> pm[i] & 1 ? -w->dir[pm[i]] : w->dir[pm[i]];
+    signpen(&p, conv_), memcpy(o->ms + 2 * b, w->ms, 8);
+}
+static int SERVE = 1;
+/* the way its c-th use turns window id: none the first time, never one twice */
+static int bway(int64_t id, int c)
+{
+    if (!c) return 0;
+    uint64_t r = SEED * 7368787 + (uint64_t)id * 104729;
+    const uint64_t m = PERM ? 47 : 7, a = rn(&r) % m, g = 1 + rn(&r) % (m - 1);
+    return 1 + (int)((a + (uint64_t)(c - 1) * g) % m);
 }
 
 /* ---- the loss: cube.c's, and pairs from one side of the window to the other ---- */
@@ -437,7 +488,7 @@ static void bopts(int argc, char **argv, int i0)
         if (!v) die("no value for", a);
         const struct { const char *n; double *d; int64_t *l; int *i; } Q[] = {{"--steps", .l = &STEPS}, {"--lr", .d = &O.lr}, {"--batch", .l = &BATCH}, {"--side", .l = &O.side}, {"--att", .i = &ATT}, {"--attw", .i = &ATW}, {"--rb", .i = &RB},
             {"--minutes", .d = &O.mins}, {"--warmup", .l = &O.warm}, {"--hard", .d = &HARD}, {"--touch", .d = &TOUCH}, {"--gap", .d = &GAP}, {"--circ", .d = &CIRC}, {"--perm", .i = &PERM}, {"--grey", .i = &GREY}, {"--val-n", .i = &VN},
-            {"--val-every", .l = &O.ve}, {"--save", .l = &O.save}, {"--workers", .i = &O.nw}, {"--fixed", .i = &FIXED}, {"--pool", .i = &NPOOL}, {"--fresh", .i = &FRESH}, {"--round", .i = &ROUND}, {"--wd", .d = &O.wd}, {"--ema", .d = &O.ema},
+            {"--val-every", .l = &O.ve}, {"--save", .l = &O.save}, {"--workers", .i = &O.nw}, {"--fixed", .i = &FIXED}, {"--serve", .i = &SERVE}, {"--pool", .i = &NPOOL}, {"--fresh", .i = &FRESH}, {"--round", .i = &ROUND}, {"--wd", .d = &O.wd}, {"--ema", .d = &O.ema},
             {"--hot", .d = &HOT}, {"--hotw", .d = &HOTW}, {"--cut", .d = &CUT}, {"--far", .d = &FAR}, {"--infer", .i = &O.infer}};
         size_t k = 0;
         for (; k < sizeof Q / sizeof *Q && strcmp(a, Q[k].n); k++) ;
@@ -449,7 +500,7 @@ static void bopts(int argc, char **argv, int i0)
         else if (!strcmp(a, "--seed")) SEED = strtoull(v, nullptr, 10);
         else if (strcmp(a, "--scale") || sscanf(v, "%lf,%lf", &SLO, &SHI) != 2 || SLO <= 0 || SHI < SLO) die("option", a);
     }
-    if (LV < 2 || BATCH < 1 || BATCH > 64 || O.nw < 1 || O.nw > 64 || STEPS < 1 || O.save < 1 || O.ve < 1 || (ATT && ATW % 48)) die("bad settings", nullptr);
+    if (LV < 2 || BATCH < 1 || BATCH > 64 || O.nw < 1 || O.nw > 64 || STEPS < 1 || O.save < 1 || O.ve < 1 || (ATT && ATW % 48) || SERVE < 1 || SERVE > (PERM ? 48 : 8)) die("bad settings", nullptr);
     bside(O.side);
 }
 static void bconf(const char *ckpt, int write)
@@ -505,6 +556,39 @@ static void *bworker(void *)
         if (atomic_fetch_sub(&Q[s % BQ].left, 1) == 1) atomic_store(&Q[s % BQ].full, 1);
     }
 }
+/* --serve K: windows drawn ahead into a store of two blocks; a block is SM K steps, whose first SM steps' windows come round K times. Drawers fill the store, servers turn its windows into the steps' batches */
+enum { SM = 8 };
+static struct { bwin w; _Atomic int64_t id; _Atomic int left; } *ST;   /* id: the window in it + 1; left: uses to come, 0: free */
+static _Atomic int64_t DRAWN;
+static int64_t SFROM;
+static void *bdrawer(void *)
+{
+    bwin one = bwalloc(1);
+    const int64_t M = SM * BATCH, n = 2 * M;
+    for (;;) {
+        const int64_t i = atomic_fetch_add(&DRAWN, 1), s0 = i / M * SM * SERVE + i % M / BATCH;
+        int uses = 0;
+        for (int c = 0; c < SERVE; c++) uses += s0 + c * SM >= SFROM;
+        if (!uses) { atomic_store(&ST[i % n].id, i + 1); continue; }   /* (a run that goes on: used up before) */
+        while ((i - n >= SFROM / (SM * SERVE) * M && atomic_load(&ST[i % n].id) != i - n + 1) || atomic_load(&ST[i % n].left)) { if (atomic_load(&STOP)) return bwfree(&one), nullptr; usleep(2000); }
+        uint64_t r = SEED * 1000003 + (uint64_t)(FIXED ? i % FIXED : i) * 7919;
+        for (int k = 0; bmake(&one, 0, rn(&r), 1, 0, nullptr, nullptr); k++) if (atomic_load(&STOP)) return bwfree(&one), nullptr; else if (k > 200) die("no windows with papyrus", nullptr);
+        bwin *w = &ST[i % n].w;
+        memcpy(w->u, one.u, (size_t)S3), memcpy(w->t, one.t, 4 * (size_t)H3), memcpy(w->lab, one.lab, (size_t)(NLAB * H3)), memcpy(w->ms, one.ms, 8), memcpy(w->dir, one.dir, sizeof one.dir);
+        atomic_store(&ST[i % n].left, uses), atomic_store(&ST[i % n].id, i + 1);
+    }
+}
+static void *bserver(void *)
+{
+    const int64_t M = SM * BATCH;
+    for (;;) {
+        const int64_t i = atomic_fetch_add(&NEXT, 1), s = i / BATCH, b = i % BATCH, in = s % (SM * SERVE), id = s / (SM * SERVE) * M + in % SM * BATCH + b, sl = id % (2 * M);
+        while (s >= atomic_load(&DONE) + BQ || atomic_load(&ST[sl].id) != id + 1) { if (atomic_load(&STOP)) return nullptr; usleep(500); }
+        const int c = (int)(in / SM);
+        bturn(&ST[sl].w, &Q[s % BQ].w, b, BATCH, bway(id, c), settle(s)), atomic_fetch_sub(&ST[sl].left, 1);
+        if (atomic_fetch_sub(&Q[s % BQ].left, 1) == 1) atomic_store(&Q[s % BQ].full, 1);
+    }
+}
 static void memline(double t)
 {
     const nt_mem_info m = nt_mem_last();
@@ -553,11 +637,19 @@ static int cmd_btrain(int argc, char **argv, int plan)
     else for (int i = 0; i < n; i++) nt_param_get(P[i], hv[i]), nt_param_set(A[i], hv[i]);
     printf("bignet: %d boxes or scrolls (%d to check on), net of %.2f M parameters, side %lld, batch %lld; from step %lld of %lld\n", NB[0], NB[1], (double)np / 1e6, (long long)S, (long long)BATCH, (long long)s0, (long long)STEPS), fflush(stdout);
     atomic_store(&NEXT, s0 * BATCH), atomic_store(&DONE, s0);
-    pthread_t th[64];
+    pthread_t th[64 + 4];
+    int nth = 0;
     FILE *lf = nullptr, *vf = nullptr;
     if (!plan) {
         pool_start();
-        for (int i = 0; i < O.nw; i++) pthread_create(&th[i], nullptr, bworker, nullptr);
+        if (SERVE > 1) {
+            const int64_t n = 2 * SM * BATCH;
+            if (!(ST = calloc((size_t)n, sizeof *ST))) die("no memory", nullptr);
+            for (int64_t i = 0; i < n; i++) ST[i].w = (bwin){.u = xm((size_t)S3), .lab = xm((size_t)(NLAB * H3)), .t = xm(4 * (size_t)H3), .ms = calloc(2, 4)};
+            SFROM = s0, atomic_store(&DRAWN, s0 / (SM * SERVE) * SM * BATCH), printf("bignet: each window serves %d steps, turned about; a store of %.1f GB\n", SERVE, (double)n * ((double)S3 + (NLAB + 4) * (double)H3) / 1e9);
+            for (int i = 0; i < 4; i++) pthread_create(&th[nth++], nullptr, bserver, nullptr);
+        }
+        for (int i = 0; i < O.nw; i++) pthread_create(&th[nth++], nullptr, SERVE > 1 ? bdrawer : bworker, nullptr);
         snprintf(tmp, sizeof tmp, "%s/train.tsv", out), lf = fopen(tmp, "a");
         snprintf(tmp, sizeof tmp, "%s/val.tsv", out), vf = fopen(tmp, "a");
         if (!lf || !vf) die("cannot write", tmp);
@@ -614,7 +706,7 @@ static int cmd_btrain(int argc, char **argv, int plan)
         if (end) break;
     }
     atomic_store(&STOP, 1);
-    for (int i = 0; i < O.nw; i++) pthread_join(th[i], nullptr);
+    for (int i = 0; i < nth; i++) pthread_join(th[i], nullptr);
     pool_stop(), fclose(vf);
     return fclose(lf) != 0;
 }
@@ -902,7 +994,7 @@ static int cmd_bdump(int argc, char **argv)   /* windows as training sees them *
 {
     if (argc < 5) return fprintf(stderr, "usage: bignet dump LIST OUT N [options]\n"), 2;
     HARD = 0, SLO = .9, noise_init(), bopts(argc, argv, 5), load_list(argv[2], 0), mkdir(argv[3], 0755);
-    bwin w = bwalloc(1);
+    bwin w = bwalloc(1), tw_ = SERVE > 1 ? bwalloc(1) : (bwin){0};
     for (int i = 0; i < atoi(argv[4]); i++) {
         uint64_t r = SEED * 1000003 + (uint64_t)i * 7919;
         int k = 0;
@@ -914,6 +1006,10 @@ static int cmd_bdump(int argc, char **argv)   /* windows as training sees them *
         printf("window %d: papyrus %.3f, crushed %.3f of it, turns %.1f, unreadable %.3f, %d draws thrown away, %.2f s\n", i, pa / (double)H3, cr / fmax(pa, 1), hi - lo, ho / (double)H3, k, t1 - t0);
         char p[64];
         DU("ct.u8", u, S3), DU("t.f32", t, 4 * H3), DU("lab.u8", lab, NLAB * H3), DU("n.i8", n, 3 * H3), DU("pap.u8", pap, H3), DU("hot.u8", hot, H3);
+        for (int c = 1; c < SERVE; c++) {   /* and as its later uses see it */
+            bturn(&w, &tw_, 0, 1, bway(i, c), 1);
+            snprintf(p, sizeof p, "w%02d.ct%d.u8", i, c), wr(argv[3], p, tw_.u, (size_t)S3), snprintf(p, sizeof p, "w%02d.t%d.f32", i, c), wr(argv[3], p, tw_.t, 4 * (size_t)H3), snprintf(p, sizeof p, "w%02d.lab%d.u8", i, c), wr(argv[3], p, tw_.lab, (size_t)(NLAB * H3));
+        }
     }
     return 0;
 }

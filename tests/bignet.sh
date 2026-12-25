@@ -29,9 +29,31 @@ for i in range(8):
 print(f"windows: the turn grows along the normal to within {np.degrees(np.arccos(1 - w)):.1f} degrees, at most {b:.2f} a cell; papyrus over gaps: {np.min(C[0]):.0f} greys, in unreadable places {np.max(np.abs(C[1])):.0f} at most ({len(C[1])} of them)")
 assert w < .02 and b < .3 and min(C[0]) > 50 and len(C[1]) > 3 and max(map(abs, C[1])) < 25 and kinds == {0, 1, 2, 3}
 EOF
+# 2b. a window that serves several steps: each use another turn of the same one, its turns and normals turned along
+out/bignet dump $T/l $T/d3 2 --side 96 --serve 9 > /dev/null
+"$P" - $T/d3 << 'EOF'
+import sys, itertools, numpy as np
+D = sys.argv[1]; H = 48; E = [(0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2)]
+def rd(i, c):
+    c = str(c) if c else ""; return np.fromfile(f"{D}/w{i:02d}.ct{c}.u8", "u1").reshape((2 * H,) * 3), np.fromfile(f"{D}/w{i:02d}.t{c}.f32", "f4").reshape((H,) * 3), np.fromfile(f"{D}/w{i:02d}.lab{c}.u8", "u1").reshape((11,) + (H,) * 3)
+for i in range(2):
+    u, t, L = rd(i, 0); seen = set()
+    for c in range(1, 9):
+        U, T, M = rd(i, c); hit = []
+        for p in itertools.permutations(range(3)):
+            for f in itertools.product((0, 1), repeat=3):
+                turn = lambda x: np.flip(x.transpose(p), [a for a in range(3) if f[a]])
+                if (turn(u) == U).all():
+                    hit.append((p, f)); assert (turn(t) == T).all() and all((turn(L[k]) == M[k]).all() for k in range(5)), "the labels are not turned as the scan is"
+                    for k, (a, b) in enumerate(E):
+                        q = turn(L[5 + E.index(tuple(sorted((p[a], p[b]))))]).astype(int); assert ((256 - q if f[a] != f[b] else q) == M[5 + k]).all(), "Q is not turned as the scan is"
+        assert len(hit) == 1, "not a turn of the window"; seen.add(hit[0])
+    assert len(seen) == 8 and ((0, 1, 2), (0, 0, 0)) not in seen, "a turn twice"
+print("windows that serve again: 16 uses, each another turn, scan, turns and normals alike")
+EOF
 # 3. from random weights: learns wound sheets, and one it has not seen; both kinds of bottom
 N="--w 8,16,24,32 --enc 0,1,1,1 --dec 0,1,1 --lr 2e-3 --warmup 20 --workers 2"
-for k in "att --side 96 --att 2 --attw 48" "rb --side 64 --att 0 --rb 2"; do
+for k in "att --side 96 --att 2 --attw 48" "rb --side 64 --att 0 --rb 2 --serve 4"; do
   n=${k%% *}
   # shellcheck disable=SC2086
   out/bignet train $T/l $T/$n $N ${k#* } --steps 600 --val $T/vl --val-n 2 --val-every 600 > $T/$n.log 2>&1 || { tail -5 $T/$n.log; fail "train $n"; }
@@ -39,6 +61,8 @@ for k in "att --side 96 --att 2 --attw 48" "rb --side 64 --att 0 --rb 2"; do
 done
 # shellcheck disable=SC2086
 out/bignet train $T/l $T/att $N --side 96 --att 2 --attw 48 --steps 602 > $T/on.log 2>&1; grep -q "from step 600 of 602" $T/on.log || fail "does not go on from last.nwc"
+# shellcheck disable=SC2086
+out/bignet train $T/l $T/rb $N --side 64 --att 0 --rb 2 --serve 4 --steps 650 > $T/on2.log 2>&1; grep -q "^step 650" $T/on2.log || fail "does not go on in the middle of a block of served windows"
 # 4. tiles as cube tiles writes them, from windows that hold several, one that reaches past the box, and turned about
 out/bignet tiles $T/att/net.nwc $T/v/ct.u8 136 136 136 $T/vt --tile 64 --overlap 16 --margin 16 | tee $T/tiles.log
 [ "$(wc -c < $T/vt/t0000000.bin)" = 131072 ] || fail "a tile's size"; [ "$(ls $T/vt/*.bin | wc -l)" = 27 ] || fail "not all tiles"; "$P" tools/score.py tiles $T/v net=$T/vt | tee $T/score.txt
