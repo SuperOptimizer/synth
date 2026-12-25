@@ -2,7 +2,8 @@
 
      cube train LIST OUT [--val LIST] [--steps 20000] [--lr 4e-4] [--batch 1] [--side 192] [--w 32] [--att 6] [--minutes M: stop and save after so long; the same command goes on] [--warmup 200]
         [--scale .8,1.25] [--hard .5] [--touch 2] [--gap .2] [--circ .2] [--perm 1] [--grey 1] [--val-n 16] [--val-every 1000] [--save 1000] [--workers 4] [--seed 1] [--fixed N: the same N windows for ever]
-        LIST: a box folder a line; or "scr FILE.scr [um [render's options]]": boxes of that scroll, drawn by render (CUBE_RENDER, default out/render) at random places while training
+        LIST: a box folder a line; or "scr FILE.scr [um [render's options]]": boxes of that scroll at random places, drawn by render (CUBE_RENDER, default out/render) while training:
+        [--pool 64] boxes are kept (in CUBE_TMP, 90 MB each), and a new one drawn for every [--fresh 24] windows taken
         OUT/net.nwc: the weights' running mean, for everything below; last.nwc: to go on from; net.txt: the net's sizes; train.tsv, val.tsv
      cube check CKPT LIST [--val-n 16]            the figures of a net, beside plain distance
      cube field CKPT LIST [--val-n 4]             how far it sees: what changes in the middle when all beyond a distance is another box's
@@ -193,38 +194,121 @@ static double touching(const boxf *b, const double o[3], double ext)   /* the sh
     free(m);
     return p > h * h ? (double)t / (double)p : 0;
 }
-static void render(boxf *t, const boxf *b, uint64_t *r, double ext)   /* one box of a scroll, drawn now */
-{
-    static _Atomic int id;
-    const char *e = getenv("CUBE_RENDER"), *d = getenv("CUBE_TMP");
-    const int64_t n = ((int64_t)ceil(ext) + 6 + 15) / 16 * 16;
-    char c[3000];
-    *t = *b, t->scr = 0;
-    snprintf(t->path, sizeof t->path, "%s/cube-%d-%d", d ? d : ".", (int)getpid(), atomic_fetch_add(&id, 1));
-    double o[3];
-    for (int a = 0; a < 3; a++) { const double l = (double)n * b->um * 1e-3; o[a] = b->lo[a] + ru(r) * fmax(b->hi[a] - b->lo[a] - l, 0); }
-    snprintf(c, sizeof c, "%s %s %s --um %g --org %.4f,%.4f,%.4f --n %lld,%lld,%lld --labels 1 --seed %llu %s > %s.log 2>&1", e ? e : "out/render", b->path, t->path, b->um, o[0], o[1], o[2], (long long)n, (long long)n, (long long)n,
-             (unsigned long long)(rn(r) >> 40), b->opt, t->path);
-    if (system(c)) die("render failed:", c);
-    const char *why = boxtxt(t);
-    if (why) die(why, t->path);
-}
-static void unrender(const boxf *t)
+/* the pool: boxes of the list's scrolls, drawn by render in the background while the net trains; each is used many times, the oldest replaced as windows are taken */
+enum { ROUND = 8, MAXPOOL = 512 };
+static struct { boxf b; int src, users, state; int64_t born; } POOL[MAXPOOL];   /* state: 0 nothing, 1 there, 2 to go */
+static int NPOOL = 64, FRESH = 24, RCUBE;
+static pthread_mutex_t PMU = PTHREAD_MUTEX_INITIALIZER;
+static _Atomic int64_t TAKEN;
+static _Atomic int STOP;
+static void unbox(const boxf *t)
 {
     static const char *const F[] = {"box.txt", "ct.u8", "T.f32", "ph.f32", "uv.f32", "w.f32", "n.i8", "m.u8", "see.u8"};
     char p[1200];
     for (size_t i = 0; i < sizeof F / sizeof *F; i++) snprintf(p, sizeof p, "%s/%s", t->path, F[i]), remove(p);
-    rmdir(t->path), snprintf(p, sizeof p, "%s.log", t->path), remove(p);
+    rmdir(t->path);
 }
+static double papyrus(const boxf *b)
+{
+    const int64_t n[3] = {b->n[0] / 2, b->n[1] / 2, b->n[2] / 2};
+    uint8_t *m = xm((size_t)(n[1] * n[2]));
+    int64_t p = 0, t = 0;
+    for (int64_t z = n[0] / 8; z < n[0]; z += n[0] / 4) { rdbox(b, "m.u8", 1, n, (int64_t[]){z, 0, 0}, (int64_t[]){1, n[1], n[2]}, m); for (int64_t i = 0; i < n[1] * n[2]; i++) p += m[i] & 1, t++; }
+    free(m);
+    return (double)p / (double)t;
+}
+static void *renderer(void *)
+{
+    const char *e = getenv("CUBE_RENDER"), *d = getenv("CUBE_TMP");
+    uint64_t r = SEED * 31 + (uint64_t)now();
+    int src[4096], ns = 0, bad = 0;
+    int64_t id = 0, asked = 0;
+    for (int i = 0; i < NB[0] && ns < 4096; i++) if (BL[0][i].scr) src[ns++] = i;
+    while (!atomic_load(&STOP)) {
+        int have = 0;
+        pthread_mutex_lock(&PMU);
+        for (int i = 0; i < NPOOL; i++) have += POOL[i].state == 1;
+        pthread_mutex_unlock(&PMU);
+        if (have >= NPOOL && atomic_load(&TAKEN) < asked) { usleep(20000); continue; }
+        const int k = src[id / ROUND % ns < ns && id < (int64_t)ns * ROUND ? (int)(id / ROUND) : (int)(rn(&r) % (uint64_t)ns)];   /* (each scroll once, then at random) */
+        const boxf *b = &BL[0][k];
+        char l[1200], c[3000];
+        boxf t[ROUND];
+        snprintf(l, sizeof l, "%s/cube-%d.list", d ? d : ".", (int)getpid());
+        FILE *f = fopen(l, "w");
+        if (!f) die("cannot write", l);
+        for (int i = 0; i < ROUND; i++) {
+            double o[3];
+            for (int a = 0; a < 3; a++) { const double w = (double)RCUBE * b->um * 1e-3; o[a] = b->lo[a] + ru(&r) * fmax(b->hi[a] - b->lo[a] - w, 0); }
+            t[i] = *b, t[i].scr = 0, snprintf(t[i].path, sizeof t[i].path, "%s/cube-%d-%lld", d ? d : ".", (int)getpid(), (long long)id++);
+            fprintf(f, "%s %.4f,%.4f,%.4f %d,%d,%d\n", t[i].path, o[0], o[1], o[2], RCUBE, RCUBE, RCUBE);
+        }
+        fclose(f);
+        snprintf(c, sizeof c, "%s %s --list %s --um %g --labels 1 %s > %s.log 2>&1", e ? e : "out/render", b->path, l, b->um, b->opt, l);
+        if (system(c)) die("render failed:", c);
+        remove(l), snprintf(c, sizeof c, "%s.log", l), remove(c);
+        int kept = 0;
+        for (int i = 0; i < ROUND; i++) {
+            const char *why = boxtxt(&t[i]);
+            if (why) die(why, t[i].path);
+            if (papyrus(&t[i]) < .15) { unbox(&t[i]); continue; }
+            kept++;
+            boxf old = {0};
+            for (;;) {   /* a free place, or the oldest box's once nobody reads it */
+                pthread_mutex_lock(&PMU);
+                int j = -1;
+                for (int q = 0; q < NPOOL; q++) if (!POOL[q].state) { j = q; break; } else if (!POOL[q].users && (j < 0 || POOL[q].born < POOL[j].born)) j = q;
+                if (j >= 0) { if (POOL[j].state) old = POOL[j].b; POOL[j].b = t[i], POOL[j].src = k, POOL[j].state = 1, POOL[j].born = id; }
+                pthread_mutex_unlock(&PMU);
+                if (j >= 0) break;
+                usleep(1000);
+            }
+            if (*old.path) unbox(&old);
+        }
+        bad = kept ? 0 : bad + 1;
+        if (bad > 20) die("no papyrus in 20 rounds of boxes of", b->path);
+        asked = atomic_load(&TAKEN) + (int64_t)FRESH * kept;
+    }
+    for (int i = 0; i < NPOOL; i++) if (POOL[i].state) unbox(&POOL[i].b);
+    return nullptr;
+}
+static pthread_t RTH;
+static int RON;
+static void pool_start(void)
+{
+    int any = 0;
+    for (int i = 0; i < NB[0]; i++) any |= BL[0][i].scr;
+    if (!any || RON) return;
+    if (NPOOL < ROUND || NPOOL > MAXPOOL) die("--pool: 8 to 512", nullptr);
+    RCUBE = ((int)ceil((double)S / SLO) + 4 + 15) / 16 * 16, RON = 1, pthread_create(&RTH, nullptr, renderer, nullptr);
+}
+static void pool_stop(void) { if (RON) pthread_join(RTH, nullptr); }
+static int pool_take(uint64_t *r, int src, boxf *b)   /* a box of that scroll if there is one, else any */
+{
+    atomic_fetch_add(&TAKEN, 1);
+    for (;;) {
+        int c[MAXPOOL], n = 0, m = 0;
+        pthread_mutex_lock(&PMU);
+        for (int i = 0; i < NPOOL; i++) if (POOL[i].state == 1 && POOL[i].src == src) c[n++] = i;
+        if (!n) for (int i = 0; i < NPOOL; i++) if (POOL[i].state == 1) c[n++] = i;
+        if (n) m = c[rn(r) % (uint64_t)n], POOL[m].users++, *b = POOL[m].b;
+        pthread_mutex_unlock(&PMU);
+        if (n) return m;
+        if (atomic_load(&STOP)) return -1;
+        usleep(5000);
+    }
+}
+static void pool_give(int m) { if (m < 0) return; pthread_mutex_lock(&PMU), POOL[m].users--, pthread_mutex_unlock(&PMU); }
 /* a random window of list q; aug: turned about, scaled, its greys changed. 0: made */
 static int make(win *w, int q, uint64_t seed, int aug, double conv)
 {
     uint64_t r = seed;
-    const boxf *b = &BL[q][rn(&r) % (uint64_t)NB[q]];
+    const int line = (int)(rn(&r) % (uint64_t)NB[q]);
+    const boxf *b = &BL[q][line];
     boxf tmp;
+    int held = -1;
     double s = SLO * pow(SHI / SLO, ru(&r));
-    if (b->scr) render(&tmp, b, &r, (double)S / s), b = &tmp;
-    const int drawn = b == &tmp;
+    if (b->scr) { if (q) die("draw the boxes to check on beforehand:", b->path); if ((held = pool_take(&r, line, &tmp)) < 0) return 1; b = &tmp; }
     const int64_t mn = b->n[0] < b->n[1] ? b->n[0] < b->n[2] ? b->n[0] : b->n[2] : b->n[1] < b->n[2] ? b->n[1] : b->n[2];
     if (mn < S + 4) die("a box smaller than the window and 4 voxels:", b->path);
     s = fmax(s, (double)S / (double)(mn - 4));
@@ -252,7 +336,7 @@ static int make(win *w, int q, uint64_t seed, int aug, double conv)
     float *ph = xm(4 * E), *T = xm(4 * E);
     rdbox(b, "ct.u8", 1, b->n, lo, ec, ct), rdbox(b, "ph.f32", 4, nh, lh, eh, ph), rdbox(b, "T.f32", 4, nh, lh, eh, T);
     rdbox(b, "m.u8", 1, nh, lh, eh, mk), rdbox(b, "see.u8", 1, nh, lh, eh, see), rdbox(b, "n.i8", 3, nh, lh, eh, nv);
-    if (drawn) unrender(b);
+    pool_give(held);
     int rc = runon(ph, T, eh);
     int64_t np = 0;
     if (!rc) {
@@ -625,7 +709,6 @@ enum { NQ = 4 };
 static struct { win w; _Atomic int left; _Atomic int full; } WQ[NQ];
 static int64_t BATCH = 1, STEPS = 20000;
 static _Atomic int64_t NEXT, DONE;   /* samples handed out, steps done */
-static _Atomic int STOP;
 static int FIXED;
 static double settle(int64_t s) { return fmax(1 - (double)s / (.15 * (double)STEPS), 0); }   /* the price on the wrong sign, over the run */
 static void *worker(void *)
@@ -635,7 +718,7 @@ static void *worker(void *)
         while (s >= atomic_load(&DONE) + NQ) { if (atomic_load(&STOP)) return nullptr; usleep(500); }
         uint64_t r = SEED * 1000003 + (uint64_t)(FIXED ? i % FIXED : i) * 7919;
         win w = at(&WQ[s % NQ].w, i % BATCH);
-        for (int k = 0; make(&w, 0, rn(&r), 1, settle(s)); k++) if (k > 200) die("no windows with papyrus", nullptr);
+        for (int k = 0; make(&w, 0, rn(&r), 1, settle(s)); k++) if (atomic_load(&STOP)) return nullptr; else if (k > 200) die("no windows with papyrus", nullptr);
         if (atomic_fetch_sub(&WQ[s % NQ].left, 1) == 1) atomic_store(&WQ[s % NQ].full, 1);
     }
 }
@@ -652,7 +735,7 @@ static int cmd_train(int argc, char **argv)
         if (!v) die("no value for", a);
         const struct { const char *n; double *d; int64_t *l; int *i; } O[] = {{"--steps", .l = &STEPS}, {"--lr", .d = &lr}, {"--batch", .l = &BATCH}, {"--side", .l = &sd}, {"--w", .i = &WID}, {"--att", .i = &ATT}, {"--minutes", .d = &mins},
             {"--warmup", .l = &warm}, {"--hard", .d = &HARD}, {"--touch", .d = &TOUCH}, {"--gap", .d = &GAP}, {"--circ", .d = &CIRC}, {"--perm", .i = &PERM}, {"--grey", .i = &GREY}, {"--val-n", .i = &VN}, {"--val-every", .l = &ve},
-            {"--save", .l = &save}, {"--workers", .i = &nw}, {"--fixed", .i = &FIXED}, {"--wd", .d = &wd}, {"--ema", .d = &ema}};
+            {"--save", .l = &save}, {"--workers", .i = &nw}, {"--fixed", .i = &FIXED}, {"--pool", .i = &NPOOL}, {"--fresh", .i = &FRESH}, {"--wd", .d = &wd}, {"--ema", .d = &ema}};
         size_t k = 0;
         for (; k < sizeof O / sizeof *O && strcmp(a, O[k].n); k++) ;
         if (k < sizeof O / sizeof *O) { if (O[k].d) *O[k].d = atof(v); if (O[k].l) *O[k].l = atoll(v); if (O[k].i) *O[k].i = atoi(v); }
@@ -699,6 +782,7 @@ static int cmd_train(int argc, char **argv)
     else for (int i = 0; i < n; i++) nt_param_get(P[i], hv[i]), nt_param_set(A[i], hv[i]);
     printf("cube: %d boxes or scrolls (%d to check on), net of %.2f M parameters, side %lld, batch %lld; from step %lld of %lld\n", NB[0], NB[1], (double)np / 1e6, (long long)S, (long long)BATCH, (long long)s0, (long long)STEPS), fflush(stdout);
     atomic_store(&NEXT, s0 * BATCH), atomic_store(&DONE, s0);
+    pool_start();
     pthread_t th[64];
     if (nw > 64) nw = 64;
     for (int i = 0; i < nw; i++) pthread_create(&th[i], nullptr, worker, nullptr);
@@ -763,7 +847,7 @@ static int cmd_train(int argc, char **argv)
     }
     atomic_store(&STOP, 1);
     for (int i = 0; i < nw; i++) pthread_join(th[i], nullptr);
-    fclose(vf);
+    pool_stop(), fclose(vf);
     return fclose(lf) != 0;
 }
 static void opts(int argc, char **argv, int i0, int *vn)
@@ -847,7 +931,7 @@ static int cmd_dump(int argc, char **argv)
     if (argc < 4) return fprintf(stderr, "usage: cube dump LIST OUT [N] [--side 192]\n"), 2;
     int vn = 0, N = argc > 4 ? atoi(argv[4]) : 4;
     if (argc > 5) opts(argc, argv, 5, &vn);
-    load_list(argv[2], 0), mkdir(argv[3], 0755);
+    load_list(argv[2], 0), mkdir(argv[3], 0755), NPOOL = ROUND, pool_start();
     win w = walloc(1);
     for (int i = 0; i < N; i++) {
         uint64_t r = SEED * 1000003 + (uint64_t)i * 7919;
@@ -861,6 +945,7 @@ static int cmd_dump(int argc, char **argv)
 #define DU(nm, f, sz) snprintf(p, sizeof p, "w%02d.%s", i, nm), wr(argv[3], p, w.f, (size_t)(sz))
         DU("ct.u8", u, S3), DU("t.f32", t, 4 * H3), DU("w.f32", w, 4 * H3), DU("tb.f32", tb, 4 * H3), DU("q.f32", q, 24 * H3), DU("n.i8", n, 3 * H3), DU("pap.u8", pap, H3);
     }
+    atomic_store(&STOP, 1), pool_stop();
     return 0;
 }
 
