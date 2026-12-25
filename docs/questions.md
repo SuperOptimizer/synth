@@ -89,11 +89,11 @@ In this order, each with its own test:
 
 Leaves, bends, pits and crumbled places (docs/design.md, "The papyrus itself") mend much of the list below; the switch is off by default. Beside PHerc1451 again, most telling first:
 
-1. **Rows of small dark pits** along the sheets, too alike. Real openings are long thin gaps of every size.
-2. **Hardly a strand crosses a gap** and joins the next sheet; real boxes at 2.4 um are full of them. Pieces part 10 times a mm, real ones 14 - 28.
-3. **Sheets still run too parallel.**
-4. Our 2.4 um boxes look softer than real ones.
-5. Whole pressed blocks are too few (`fused` .05 against .08 - .16).
+1. **Sheets do not come apart far enough where it is crowded.** Real ones lie as bundles of single strands with thin air between, rolled up or ending in the air; in airy places ours do so too, in packed ones they stay bands. Pieces part 8 times a mm, real ones 14 - 28, and thin stretches run on for 100 um, real ones 44 - 83.
+2. **Sheets still run too parallel** (`coh` .97, real ones .56 - .91) and are too much of one stock side by side.
+3. Whole pressed blocks are too few (`fused` .06 against .08 - .16).
+4. Here and there a loose crumb with square ends.
+5. At 2.4 um papyrus stands out from air by some 95 greys, in the raw scans by 56 - 82: that is the default style's, a fitted one mends it.
 6. The outline and the lengthwise zigzag come from the crush and are as they were.
 
 ## What still looks wrong without it, by eye (25 December 2026)

@@ -92,7 +92,7 @@ typedef struct {
     int label;             /* 1: also the gaps and the places of missing papyrus */
     const f3 *vt;          /* the small triangles' corners, place and normal, (K+1)^2 a quad, of the quads near the block at work */
     const unsigned *slot;  /* where in vt a quad's are */
-    float fray, crumble, dense;   /* the dials of fray.h */
+    float fray, lift, crumble, dense;   /* the dials of fray.h */
     bends B;
     const float *lv;       /* [2 NLEAF a corner of a small triangle, as vt] where each leaf begins and ends, mm from the middle surface; between the corners straight on, so leaves keep their order */
     const float *by;       /* from where a place is to where it was before the scroll was bent, 3 a node; NULL: it was not */
@@ -116,7 +116,7 @@ HD int um64(int i, float a, float step) { return (int)((((double)i + a) * step *
 HD stack leaves_at(const geo *g, const quad *q, const side sd[2], float a, float b)
 {
     const float in = q->q & SQ_FLAKE ? 0 : sd[0].own, out = q->q & SQ_FLAKE ? 0 : sd[1].own;
-    return stack_of(g->fray, sd[0].full, g->seed, bil(q->t, a, b), bil(q->ply, a, b), in, out, sd[0].ruin, um64(q->i, a, g->step), um64(q->j, b, g->step));
+    return stack_of(g->fray, g->lift, sd[0].full, g->seed, bil(q->t, a, b), bil(q->ply, a, b), in, out, sd[0].ruin, um64(q->i, a, g->step), um64(q->j, b, g->step));
 }
 __global__ void k_unbend(geo g, double s, float *by)
 {
@@ -180,7 +180,12 @@ HD int present(const geo *g, const quad *q, float a, float b, float d)   /* is t
     if (!(q->q & Q_RAGGED)) return 1;
     const double u = ((double)q->i + a) * g->step, v = ((double)q->j + b) * g->step;
     const float e = .5f * noise2(u * 14, v * 14, g->seed + 11) + .3f * noise2(u * 40, v * 40, g->seed + 12) + .2f * noise2(u * 110, v * 110, g->seed + 13) - .5f;
-    const float leaf = noise2(u * 5, v * 5, g->seed + 14 + 97u * (unsigned)((int)floorf(d * 40) + 64)) - .5f;   /* leaves of 25 um */
+    const float dl = d * 40, l0 = floorf(dl);
+    float leaf = noise2(u * 5, v * 5, g->seed + 14 + 97u * (unsigned)((int)l0 + 64)) - .5f;   /* leaves of 25 um */
+    if (g->fray > 0) {   /* they end slanting and ragged, not in walls */
+        const float x = dl - l0, next = noise2(u * 5, v * 5, g->seed + 14 + 97u * (unsigned)((int)l0 + 65)) - .5f;
+        leaf = 1.5f * (leaf * (1 - x) + next * x) + .7f * (noise3(u * 22, v * 22, d * 110 + 500, g->seed + 15) - .5f);
+    }
     const float bump = 16 * a * (1 - a) * b * (1 - b), own = q->q & SQ_MISSING ? -.25f : .25f;
     if (bil(q->occ, a, b) + own * bump + .68f * e + .3f * leaf < .5f) return 0;
     const float w = .010f + .03f * (e + .3f) + .02f * leaf;   /* half a crack, mm */
@@ -350,7 +355,7 @@ __global__ void k_rast(geo g, lat L, const item *it, unsigned n, u64 *key)
                 side both[2];
                 both[w] = sa, both[!w] = side_at(sd, qa, qb, !w);
                 const stack k6 = stack_at(&g, e.q, (int)e.m, l1, l2, q, both, qa, qb);
-                const leaf f = leaf_in(&k6, g.fray, g.seed, sa.ruin, bridge_at(g.fray, g.seed, add(p, F3(q->o[0], q->o[1], q->o[2]))), d);
+                const leaf f = leaf_in(&k6, g.fray, g.seed, sa.ruin, d);
                 int st = f.st;
                 if (st == (w ? LF_OUT : LF_IN) && hx > h && welded(g.seed, k6.u, k6.v)) st = LF_ON;   /* fused: it fills its side */
                 const int pr = present(&g, q, qa, qb, f.w * bil(q->t, qa, qb)) && sa.snap + both[!w].snap <= 0;
@@ -391,7 +396,7 @@ DEV int hit_of(const geo *g, const lat *L, u64 key, int z, int y, int x, hit *h)
     h->n = l > 1e-12f ? mul(n, 1 / sqrtf(l)) : t.nc;
     if (g->fray > 0 && !(q->q & SQ_FLAKE)) {
         const side both[2] = {side_at(h->sd, h->a, h->b, 0), side_at(h->sd, h->a, h->b, 1)};
-        h->k = stack_at(g, qi, (int)m, l1, l2, q, both, h->a, h->b), h->f = leaf_in(&h->k, g->fray, g->seed, both[0].ruin, bridge_at(g->fray, g->seed, add(p, F3(q->o[0], q->o[1], q->o[2]))), d);
+        h->k = stack_at(g, qi, (int)m, l1, l2, q, both, h->a, h->b), h->f = leaf_in(&h->k, g->fray, g->seed, both[0].ruin, d);
         if (g->label && (key >> 62 == 0 || key >> 62 == 1)) {   /* a leaf leans from its sheet as its distance to the middle changes: the normal of its own small triangle */
             const stack k0 = stack_at(g, qi, (int)m, 0, 0, q, both, h->a, h->b), k1 = stack_at(g, qi, (int)m, 1, 0, q, both, h->a, h->b), k2 = stack_at(g, qi, (int)m, 0, 1, q, both, h->a, h->b);
             const int i = h->f.i;
@@ -781,11 +786,11 @@ __global__ void k_cut(lat L, int pad, int nz, int ny, int nx, lab a, lab b)   /*
 /* ---- the material: density at a place of the sheet, 1: solid papyrus ---- */
 #define FRAYED opt.frayed   /* render --fray 1 */
 #define STYLE(X) /* the defaults at 9.6 um and at 2.4 um: the middles of the fitted styles of docs/style-measured.md, none of a scroll of the ladder */ \
-    X(um, 0, 0) X(cell_long, 100, 85) X(cell_wide, 30, 25) X(cell_high, 15, 16) X(wall, 3.5, 3.5) X(hollow, .56, .6) X(fuzz, .32, .32) X(fibre_pitch, 260, 260) X(fibre_radius, 34, 34) X(fibre_dense, 1.04, 1) \
+    X(um, 0, 0) X(cell_long, 100, 85) X(cell_wide, 30, 25) X(cell_high, 15, 16) X(wall, 3.5, 3.5) X(hollow, .56, .6) X(fuzz, .32, .32) X(streak, 0, 1.7) X(fibre_pitch, 260, 260) X(fibre_radius, 34, 34) X(fibre_dense, 1.04, 1) \
     X(strip_wide, 14000, 14000) X(slit, .6, .6) X(slit_open, 30, 30) X(rough, 12, 12.8) X(uneven, .12, .12) X(grain_rate, 73, 20) X(grain_size, 14, 14) X(grain_dense, 3, 3) \
-    X(blur, .88, 1.84) X(fringe, .9, .46) X(fringe_wide, 1.45, 2.25) X(noise, 1.6, 3.8) X(noise_sheet, 5.3, 11.6) X(noise_wide, 2, 2.46) X(ring, .7, .7) X(drift, 3, 3) X(drift_mm, 8, 8) \
+    X(blur, .88, 1.84) X(fringe, .9, .46) X(fringe_wide, 1.45, 2.25) X(noise, 1.6, 3.8) X(noise_sheet, 5.3, 11.6) X(noise_wide, 2, 2.46) X(noise_fine, 0, .75) X(noise_fine_wide, 1.3, 1.27) X(ring, .7, .7) X(drift, 3, 3) X(drift_mm, 8, 8) \
     X(air, 58, 42) X(sheet, 170, 172) X(mask_mm, 1.5, 1.5) \
-    X(fray, FRAYED, FRAYED) X(bend, FRAYED, FRAYED) X(bend_mm, .55, .55) X(crumble, .5 * FRAYED, .5 * FRAYED) X(dense, .5, .5)
+    X(fray, FRAYED, FRAYED) X(lift, 1, 1) X(bend, FRAYED, FRAYED) X(bend_mm, .55, .55) X(crumble, .5 * FRAYED, .5 * FRAYED) X(dense, .5, .5)
 #define X(k, d, e) float k;
 typedef struct { STYLE(X) } style;
 #undef X
@@ -861,6 +866,7 @@ DEV float material(const geo *g, const style *y, const hit *h, float fine)   /* 
     }
     if (se < 900) d *= 1.08f;
     d *= 1 + y->fuzz * (wave3(a, 22, b, 9, z / 6, s + 85) + wave3(a, 9, b, 4, z / 3.5f, s + 86) - 1);   /* ash is not smooth */
+    if (y->streak > 0) d *= maxf(1 + y->streak * (.5f * wave3(a, 90, b, 13, z / 11, s + 87) + .5f * wave3(a, 60, b, 8, z / 7, s + 88) - .5f), 0);   /* cell walls run along the fibres */
     if (q->q & SQ_CRUSHED) {   /* broken across: short cracks */
         if (g->fray > 0) {   /* each leaf on its own, so a crack through all of them is rare and never straight */
             const unsigned l = s + (fr6 ? 7u * (unsigned)h->f.i : 0);
@@ -918,6 +924,7 @@ __global__ void k_white(lat C, unsigned seed, float *out)
     if (k >= (size_t)C.n[0] * C.n[1] * C.n[2]) return;
     out[k] = gauss(hash3(C.o[0] + (int)(k / C.n[2] / C.n[1]), C.o[1] + (int)(k / C.n[2] % C.n[1]), C.o[2] + (int)(k % C.n[2]), seed));
 }
+__global__ void k_plus(float *a, const float *b, size_t n, float w) { const size_t k = (size_t)blockIdx.x * blockDim.x + threadIdx.x; if (k < n) a[k] += w * b[k]; }
 __global__ void k_blur(lat C, const float *in, float *out, const float *w, int r, int axis)   /* one axis; what lies beyond the lattice counts as its last voxel (the margin keeps that out of the box) */
 {
     const size_t k = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
@@ -1256,7 +1263,7 @@ static struct {
 } opt = {.um = 0, .ct = 1, .reach = 1};
 typedef struct { float *T, *ph, *uv, *w; int8_t *n; uint8_t *m, *see, *ct; } out;   /* host arrays of a layer of pieces */
 static dbuf B[40];
-enum { B_Q, B_SIDE, B_PT, B_GS, B_GI, B_LIST, B_CNT, B_ITEM, B_KEY, B_D0, B_D1, B_D2, B_D3, B_WT, B_R, B_LT, B_LP, B_LUV, B_LW, B_LN, B_LM, B_LSEE, B_LST, B_T2, B_P2, B_S2, B_CC, B_CT, B_O, B_SLOT, B_VT, B_LG, B_SE2, B_BY, B_LV, B_OWN, B_OWN2, B_MEET };
+enum { B_Q, B_SIDE, B_PT, B_GS, B_GI, B_LIST, B_CNT, B_ITEM, B_KEY, B_D0, B_D1, B_D2, B_D3, B_D4, B_WT, B_R, B_LT, B_LP, B_LUV, B_LW, B_LN, B_LM, B_LSEE, B_LST, B_T2, B_P2, B_S2, B_CC, B_CT, B_O, B_SLOT, B_VT, B_LG, B_SE2, B_BY, B_LV, B_OWN, B_OWN2, B_MEET };
 static struct { int o[3], n[3], fresh; } boxed;   /* the box at work, voxels */
 static double tm[8], tf[4], tw[3];   /* find: bends, quads and corners, items, samples; how many quads, items, samples */
 static void lap(int k, double *t) { if (opt.times) { cudaDeviceSynchronize(); const double n = now(); tm[k] += n - *t, *t = n; } }
@@ -1394,8 +1401,8 @@ static void piece(const int o[3], const int n[3], out H, const int at[2], const 
     const double s = opt.um * 1e-3;
     const int cl = opt.cell, fast = opt.um * cl > 6, spread = fast ? 12 : 24, soft = fast ? 8 : 30, nsoft = fast ? 6 : 11, lp = spread + soft + 3;
     static const int strides[2][11] = {{6, 6, 4, 4, 2, 2, 2, 1, 1, 1, 1}, {2, 2, 1, 1, 1, 1}};
-    float wb[32], wf[32], wn[32];
-    const int rb = weights(wb, opt.y.blur), rf = weights(wf, opt.y.fringe_wide), rn = weights(wn, opt.y.noise_wide), pad = maxi(rb + rf, rn);
+    float wb[32], wf[32], wn[32], wg[32];
+    const int rb = weights(wb, opt.y.blur), rf = weights(wf, opt.y.fringe_wide), rn = weights(wn, opt.y.noise_wide), rg = opt.y.noise_fine > 0 ? weights(wg, opt.y.noise_fine_wide) : 0, pad = maxi(maxi(rb + rf, rn), rg);
     lat C = {.s = s}, L = {.s = cl * s};
     double lo[3], hi[3], tmax = 0;
     for (int d = 0; d < 3; d++) {
@@ -1420,7 +1427,7 @@ static void piece(const int o[3], const int n[3], out H, const int at[2], const 
         }
         const double r_near = opt.reach + tmax + .06 + (bn.on > 0 ? bend_reach(&bn) : 0);
         gather(&Q, lo, hi, r_near, r_near + 6 * S.h.step + opt.reach + tmax);
-        geo g = {.K = 8, .hand = S.h.hand < 0 ? -1.f : 1.f, .step = (float)S.h.step, .thick = (float)S.h.thick, .seed = sd, .fray = minf(maxf(opt.y.fray, 0), 1.5f), .crumble = maxf(opt.y.crumble, 0), .dense = maxf(opt.y.dense, 0), .B = bn};
+        geo g = {.K = 8, .hand = S.h.hand < 0 ? -1.f : 1.f, .step = (float)S.h.step, .thick = (float)S.h.thick, .seed = sd, .fray = minf(maxf(opt.y.fray, 0), 1.5f), .lift = clampf(opt.y.lift, 0, 1.5f), .crumble = maxf(opt.y.crumble, 0), .dense = maxf(opt.y.dense, 0), .B = bn};
         grid G;
         unsigned *gs, *gi;
         size_t nc, ni;
@@ -1521,6 +1528,14 @@ static void piece(const int o[3], const int n[3], out H, const int at[2], const 
         for (int k = -rn; k <= rn; k++) e += (double)wn[abs(k)] * wn[abs(k)];
         float *w2 = room(&B[B_CT], 4 * m);
         blur3(C, x, w2, no, wn, rn);
+        if (opt.y.noise_fine > 0) {   /* a second, finer noise on top, both rising with the papyrus alike */
+            double e2 = 0;
+            for (int k = -rg; k <= rg; k++) e2 += (double)wg[abs(k)] * wg[abs(k)];
+            float *n2 = room(&B[B_D4], 4 * m);
+            k_white RUN(m)(C, opt.seed + 0x5bd1u, x);
+            blur3(C, x, w2, n2, wg, rg);
+            k_plus RUN(m)(no, n2, m, opt.y.noise_fine * (float)pow(e / e2, 1.5));
+        }
         style yy = opt.y;
         const float up = (float)pow(e, -1.5);   /* the blurred noise back to spread 1 */
         yy.noise *= up, yy.noise_sheet *= up;
@@ -1656,8 +1671,15 @@ int main(int argc, char **argv)
     else {
         FILE *f = fopen(list, "rb");
         if (!f) die("cannot read %s", list);
-        char l[4096], d[2048], x[512], y[512];
-        while (fgets(l, sizeof l, f)) if (sscanf(l, "%2047s %511s %511s", d, x, y) == 3) three(x, a), three(y, b), box(d, a, b);
+        char l[8192], d[2048], x[512], y[512], z[2048];
+        const style all = opt.y;
+        while (fgets(l, sizeof l, f)) {
+            const int c = sscanf(l, "%2047s %511s %511s %2047s", d, x, y, z);
+            if (c < 3) continue;
+            opt.y = all;
+            if (c == 4) read_style(z);   /* a box may have a style of its own */
+            three(x, a), three(y, b), box(d, a, b);
+        }
         fclose(f);
     }
     if (opt.times) printf("prepare %.3f, rays %.3f, labels %.3f, find %.3f, material %.3f, scanner %.3f s; of find and labels: bends %.3f, corners %.3f, items %.3f, samples %.3f s; %.3g quads, %.3g items, %.3g samples\n", tm[0], tm[1], tm[2], tm[3], tm[4], tm[5], tf[0], tf[1], tf[2], tf[3], tw[0], tw[1], tw[2]);

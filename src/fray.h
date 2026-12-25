@@ -169,7 +169,7 @@ HD float dense_at(float dense, unsigned seed, f3 p)   /* 0 .. 1: how far the pap
     return clampf(.5f + 3.2f * (.55f * noise3(p.z / 3 + 500, p.y / 1.6f + 500, p.x / 1.6f + 500, seed + 570) + .45f * noise3(p.z / .9f + 500, p.y / .6f + 500, p.x / .6f + 500, seed + 571) - .5f) + 1.2f * (dense - .5f), 0, 1);
 }
 #define SWOLLEN 1.5f   /* times as thick as the .scr says, at most */
-HD stack stack_of(float fray, float full, unsigned seed, float t, float ply, float in, float out, float ruin, int u, int v)   /* ply: air between the layers that the .scr has already */
+HD stack stack_of(float fray, float lift, float full, unsigned seed, float t, float ply, float in, float out, float ruin, int u, int v)   /* ply: air between the layers that the .scr has already */
 {
     stack k;
     const unsigned s = seed + 600;
@@ -186,8 +186,8 @@ HD stack stack_of(float fray, float full, unsigned seed, float t, float ply, flo
         for (int i = 3 * half + 1; i < 3 * half + 3; i++) g[i] = clampf(9 * (.25f * wave2(a, 1200, b, 300, s + 20 + i) + .4f * wave2(a, 300, b, 130, s + 30 + i) + .35f * wave2(a, 120, b, 60, s + 40 + i) - .57f + .05f * ruin), 0, 1);
     }
     g[3] = clampf(9 * (.25f * wave2(u, 700, v, 700, s + 23) + .4f * wave2(u, 200, v, 200, s + 33) + .35f * wave2(u, 85, v, 85, s + 43) - .5f), 0, 2.2f);   /* the bond of the two layers */
-    /* lens-shaped openings stay in a dense mass */
-    const float fill = full > 0 ? clampf(1.9f * full - 2.6f * (.3f * wave2(u, 500, v, 500, s + 60) + .4f * wave2(u, 170, v, 170, s + 61) + .3f * wave2(u, 75, v, 75, s + 62)) + .5f, 0, 1) : 0;
+    /* lens-shaped openings stay in a dense mass, closing over some .1 mm: faster, and they end in walls, slower, and sheets touch for too long */
+    const float fill = full > 0 ? clampf(1.9f * full - 2.6f * (.35f * wave2(u, 560, v, 560, s + 60) + .4f * wave2(u, 230, v, 230, s + 61) + .25f * wave2(u, 120, v, 120, s + 62)) + .5f, 0, 1) : 0;
     S += minf(maxf(2 * h - S + in + out, 0) * fill, maxf(SWOLLEN * t - S, 0));
     const float air = maxf(2 * h - S + in + out, 0), base = air > 1e-6f ? (.5f * (2 * h - S) + in) / air : .5f;
     /* how wide the slots open, mm: short openings stay narrow, else leaves would climb steeper than they are apart and fold over each other */
@@ -198,21 +198,31 @@ HD stack stack_of(float fray, float full, unsigned seed, float t, float ply, flo
     for (int i = 1; i < NLEAF; i++) o[i] = minf(g[i] * air / (1 + sum), i == 3 ? .035f : .024f), all += o[i];
     { const float more3 = minf(ply + wide, .8f * maxf(air - all, 0)); o[3] += more3, all += more3; }
     /* pressed together: no seam is left at the faces */
-    const float more = maxf(air - all, 0) * ruin * (1 - clampf((in + out) * 40, 0, 1)), rest = maxf(air - all - more, 0);
+    const float more = maxf(air - all, 0) * ruin * (1 - clampf((in + out) * 40, 0, 1)), left = maxf(air - all - more, 0);
     const float shift = fray * (.3f * (wave2(u, 900, v, 900, s + 50) - .5f) + .1f * (wave2(u, 320, v, 320, s + 51) - .5f) + .045f * (wave2(u, 130, v, 130, s + 52) - .5f) + .018f * (wave2(u, 60, v, 60, s + 55) - .5f));
     S += more;
     k.S = S, k.own[0] = -h - in, k.own[1] = h + out, k.u = u, k.v = v;
+    /* a strand of a layer, one leaf of it or two, lifts off over a millimetre or more and hangs in the sheet's own air: the first one inwards, the last one outwards */
+    float rest = left;
+    if (lift > 0) for (int half = 0; half < 2; half++) {
+        const int a = half ? v : u, b = half ? u : v;
+        const float up = clampf(4 * (.6f * wave2(a, 2600, b, 700, s + 70 + half) + .4f * wave2(a, 900, b, 340, s + 72 + half) - .62f + .16f * lift), 0, 1) * (1 - ruin), two = clampf(6 * (wave2(a, 3000, b, 900, s + 74 + half) - .5f) + .5f, 0, 1);
+        const float x = minf(.16f, .45f * left) * up;
+        o[half ? 5 : 1] += x * (1 - two), o[half ? 4 : 2] += x * two, rest -= x;
+    }
     float at = k.own[0] + clampf(rest * base + shift, .02f * rest, .98f * rest);
     for (int i = 0; i < NLEAF; i++) { at += o[i]; k.at[i] = at, at += p[i] * S, k.to[i] = at; }
     return k;
 }
 HD int welded(unsigned seed, int u, int v) { return .3f * wave2(u, 700, v, 700, seed + 680) + .4f * wave2(u, 190, v, 190, seed + 681) + .3f * wave2(u, 70, v, 70, seed + 682) < .57f; }   /* of a face that has fused: grown together here? Between such places a thin broken line stays */
-/* loose fibres and crumbs bridge the narrow places of every opening, within the sheet's own air: real gaps run clean for some 50 um only */
-HD float bridge_at(float fray, unsigned seed, f3 p) { return fray > 0 ? .65f * noise3(p.z / .055f + 9000, p.y / .05f + 9000, p.x / .05f + 9000, seed + 560) + .35f * noise3(p.z / .024f + 9000, p.y / .022f + 9000, p.x / .022f + 9000, seed + 561) : 0; }
-HD int bridged(float bridge, float wide) { return bridge > .45f + 4.5f * wide; }
-HD leaf leaf_in(const stack *k, float fray, unsigned seed, float ruin, float bridge, float d)
+/* loose strands and crumbs bridge the narrow places of every opening, within the sheet's own air: real gaps run clean for some 50 um only.
+   They lie along the fibres of the layer they come from (a), so an opening runs out to a point and does not end in a wall */
+HD float bridge_at(float fray, unsigned seed, int a, int b, float d) { return fray > 0 ? .5f * wave3(a, 150, b, 40, d / .045f, seed + 560) + .5f * wave3(a, 45, b, 20, d / .018f, seed + 561) : 0; }
+HD int bridged(float bridge, float wide) { return bridge > .47f + 6 * wide; }
+HD leaf leaf_in(const stack *k, float fray, unsigned seed, float ruin, float d)
 {
     leaf r;
+    const float bridge = bridge_at(fray, seed, d < k->to[2] ? k->u : k->v, d < k->to[2] ? k->v : k->u, d);
     r.S = k->S, r.lo = k->at[0], r.hi = k->to[NLEAF - 1], r.away = 0, r.i = 0;
     if (d < r.lo) { r.st = d > r.lo - .05f && d >= k->own[0] && bridged(bridge, r.lo - k->own[0]) ? LF_ON : LF_IN, r.w = -.5f; return r; }
     if (d > r.hi) { r.st = d < r.hi + .05f && d <= k->own[1] && bridged(bridge, k->own[1] - r.hi) ? LF_ON : LF_OUT, r.w = .5f, r.i = NLEAF - 1; return r; }
@@ -222,8 +232,16 @@ HD leaf leaf_in(const stack *k, float fray, unsigned seed, float ruin, float bri
     r.i = i;
     if (i < 3) for (int j = i; j < 3; j++) r.away = maxf(r.away, k->at[j + 1] - k->to[j]); else for (int j = i; j > 2; j--) r.away = maxf(r.away, k->at[j] - k->to[j - 1]);
     r.st = d < k->at[i] ? LF_BETWEEN : LF_ON, r.w = clampf((z + maxf(d - k->at[i], 0)) / k->S - .5f, -.5f, .5f);
-    /* the sheet's faces and the layers' bond are rough: pits, some 50 um across, so that sheets that touch do so in short stretches */
-    const float pit = fray > 0 ? clampf((.47f - bridge) * .1f, 0, .009f) * minf(fray, 1.5f) * (1 - .7f * ruin) * (i % 5 ? .5f : 1) : 0;
+    /* the faces and the layers' bond part in slits along the fibres, long, thin and seldom, of every size: so sheets that touch do so in stretches. The size of a slit is itself a slow noise */
+    float pit = 0;
+    if (fray > 0 && r.st == LF_ON && i % 3 != 1) {
+        const int a = i < 3 ? k->u : k->v, b = i < 3 ? k->v : k->u;
+        const unsigned s = seed + 580 + 10u * (unsigned)i;
+        const float big = wave2(a, 2600, b, 500, s), n = big > .5f ? .6f * wave2(a, 1500, b, 190, s + 1) + .4f * wave2(a, 420, b, 80, s + 2) : .6f * wave2(a, 480, b, 80, s + 3) + .4f * wave2(a, 150, b, 34, s + 4);
+        pit = clampf((.34f + .12f * fabsf(big - .5f) - n) * .11f, 0, .014f) * minf(fray, 1.5f) * (1 - .7f * ruin) * (i % 5 ? .6f : 1);
+        const float c = clampf(5 * (wave2(k->u, 700, k->v, 700, s + 5) - .45f), 0, 1);
+        if (c > 0) pit = maxf(pit, c * clampf((.45f - .6f * wave2(a, 75, b, 50, s + 6) - .4f * wave2(a, 30, b, 24, s + 7)) * .1f, 0, .009f) * minf(fray, 1.5f) * (1 - .7f * ruin));
+    }
     if (r.st == LF_ON && ((i % 3 == 0 && d - k->at[i] < pit) || (i % 3 == 2 && k->to[i] - d < pit))) { r.st = LF_BETWEEN; return r; }
     if (r.st == LF_BETWEEN) { if (i && bridged(bridge, k->at[i] - k->to[i - 1])) r.st = LF_ON; return r; }
     /* a leaf with air on both sides tears along its fibres into strands, and pieces of them are gone */
@@ -231,7 +249,10 @@ HD leaf leaf_in(const stack *k, float fray, unsigned seed, float ruin, float bri
     if (loose > 0) {
         const int a = i < 3 ? k->u : k->v, b = i < 3 ? k->v : k->u;
         const float f = .6f * wave2(a, 2000, b, 260, seed + 660 + i) + .4f * wave2(a, 450, b, 80, seed + 670 + i);
-        if (k->to[i] - k->at[i] < .011f || f + .1f * ruin + .14f * minf(fray, 1.5f) * loose > .76f) r.st = LF_BETWEEN;
+        /* how much of the leaf is left: it thins to a ragged tip, somewhere in its depth, and does not end in a wall */
+        const float deep = (d - k->at[i]) / maxf(k->to[i] - k->at[i], 1e-4f), tip = .2f + .6f * wave2(a, 300, b, 60, seed + 690 + i);
+        const float left = (.76f - f - .1f * ruin - .14f * minf(fray, 1.5f) * loose + .07f * (wave3(a, 70, b, 14, deep * 2, seed + 700 + i) - .5f)) * 5 + .2f;
+        if (k->to[i] - k->at[i] < .011f || left < 1 && (deep < tip * (1 - left) || deep > 1 - (1 - tip) * (1 - left))) r.st = LF_BETWEEN;
     }
     return r;
 }

@@ -31,12 +31,12 @@ int main(void)
     for (int k = 0; k < 200000; k++) {
         const float t = .06f + .1f * rnd(), ply = rnd() < .2f ? .05f * rnd() : 0, in = rnd() < .2f ? -.4f * t * rnd() : maxf(.25f * rnd() - .05f, 0), ou = rnd() < .2f ? -.4f * t * rnd() : maxf(.25f * rnd() - .05f, 0), ruin = rnd() < .3f ? rnd() : 0, fray = 1.5f * rnd();
         const int u = (int)(2e8 * rnd()), v = (int)(2e8 * rnd());
-        const stack s = stack_of(fray, rnd(), 5, t, ply, in, ou, ruin, u, v);
+        const stack s = stack_of(fray, 1.5f * rnd(), rnd(), 5, t, ply, in, ou, ruin, u, v);
         float z = 0;
         const float h = .5f * (t + ply), eps = 2e-6f;
         for (int i = 0; i < NLEAF; i++) { order += s.to[i] < s.at[i] - eps || (i && s.at[i] < s.to[i - 1] - eps), z += s.to[i] - s.at[i]; }
         out += s.at[0] < -h - in - eps || s.to[NLEAF - 1] > h + ou + eps, lost += fabsf(z - s.S) > 1e-5f, thick += s.S / t / 200000;
-        const leaf f = leaf_in(&s, fray, 5, ruin, rnd(), (rnd() - .5f) * 2 * h);
+        const leaf f = leaf_in(&s, fray, 5, ruin, (rnd() - .5f) * 2 * h);
         hist[f.st]++, away += f.away > .01f;
     }
     printf("leaves: out of order %d, out of their own air %d, not adding up %d; papyrus left %.2f of the sheet; inside the sheet: papyrus %.3f, air between %.3f, before %.3f, behind %.3f; away from their sheet %.3f\n", order, out, lost, thick, hist[0] / 2e5, hist[1] / 2e5, hist[2] / 2e5, hist[3] / 2e5, away / 2e5);

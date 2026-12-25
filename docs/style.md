@@ -13,6 +13,7 @@ The defaults are the middles of the fitted styles, none of a scroll of the ladde
 | `wall` | 3.5 | thickness of a cell's wall |
 | `hollow` | .56; .6 | how empty the cells are: 0 solid, 1 air |
 | `fuzz` | .32 | fine unevenness of the burnt material, relative |
+| `streak` | 0; 1.7 | fine streaks along the fibres of each layer (cell walls), some 7 to 13 um wide, 60 to 90 long: relative unevenness |
 | `fibre_pitch` `fibre_radius` | 260 34 | the bundles of fibres: distance from one to the next, middle radius |
 | `fibre_dense` | 1.04; 1 | their density; 1: solid papyrus |
 | `strip_wide` | 14000 | the strips each layer is laid from |
@@ -30,6 +31,7 @@ The defaults are the middles of the fitted styles, none of a scroll of the ladde
 | `noise` | 1.6; 3.8 | grey, standard deviation in open air |
 | `noise_sheet` | 5.3; 11.6 | the same inside papyrus of density 1 |
 | `noise_wide` | 2; 2.46 | voxels: sigma of the noise's own blur (the figures above are after it) |
+| `noise_fine` `noise_fine_wide` | 0 1.3; .75 1.27 | a second, finer noise on top: its strength over that of the first (both in air and in papyrus), and its sigma in voxels |
 | `ring` | .7 | grey: standard deviation of the rings round the axis |
 | `drift` | 3 | grey: slow changes over the volume |
 | `drift_mm` | 8 | mm: how slow |
@@ -39,6 +41,7 @@ The defaults are the middles of the fitted styles, none of a scroll of the ladde
 | `mask_mm` | 1.5 | mm outside the scroll's outline beyond which the volume is 0; negative: no mask |
 | **fine shape** (`src/fray.h`) | | the defaults here are those of `render --fray 1`; without it `fray`, `bend` and `crumble` are 0. Labels follow the shape, so one scroll takes one set of these |
 | `fray` | 1 | how far a sheet's leaves part, 0 .. 1.5; 0: whole sheets, as the `.scr` has them |
+| `lift` | 1 | how often a strand of a layer lifts off and hangs in the sheet's own air, 0 .. 1.5 |
 | `dense` | .5 | how much of the scroll is dense masses with short openings; 0: none is closed |
 | `bend` | 1 | strength of the fine bends, 0 .. 1.2 |
 | `bend_mm` | .55 | their size, mm; a second set is .42 times as large |
