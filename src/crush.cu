@@ -26,7 +26,7 @@ enum { HAS_U = 1, HAS_V = 2, HAS_Q = 4 };  /* fl: the edge to (i+1, j), to (i, j
 enum { NT = 512, NPL = 2 };
 
 /* ---- small vectors ---- */
-typedef float3 v3;
+typedef struct __attribute__((aligned(8))) { float x, y, z; } v3;   /* aligned: mcc passes the first two by one 8-byte load, on which a GPU faults at an odd multiple of 4 */
 HD v3 V(float x, float y, float z) { v3 r = {x, y, z}; return r; }
 HD v3 add(v3 a, v3 b) { return V(a.x + b.x, a.y + b.y, a.z + b.z); }
 HD v3 sub(v3 a, v3 b) { return V(a.x - b.x, a.y - b.y, a.z - b.z); }
@@ -643,7 +643,7 @@ __global__ void k_stretch(const dev *G)
 }
 
 /* ================ host ================ */
-static dev D, *G, sent;   /* here, on the device (kernels get its address: given by value, mcc 7882bd4's own GPU code reads zeros), and what is there */
+static dev D, *G, sent;   /* here, on the device (kernels get its address), and what is there */
 static void send(void)
 {
     if (!G) CK(cudaMalloc((void **)&G, sizeof D)); else if (!memcmp(&D, &sent, sizeof D)) return;
