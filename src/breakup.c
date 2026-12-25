@@ -175,7 +175,7 @@ static void bend_row(void *c, int64_t i)
 }
 static double hurt(int64_t n)   /* 1: at what papyrus takes */
 {
-    return fmax(fabs(strain[n]) / .075, press0 > 0 ? G.press[n] / press0 : 0);
+    return fmax(fabs(strain[n]) / .09, press0 > 0 ? G.press[n] / press0 : 0);
 }
 static int64_t crush_marks(void)
 {
@@ -217,10 +217,11 @@ static int64_t cracks(void)
     int64_t c = 0;
     const double per = dcracks * st * st / 100;   /* cracks per cm2 to per quad */
     for (int64_t n = 0; n < np; n++) if (isquad(n)) {
-        const double h = hurt(n), bent = h > .7 ? fmin(40, 60 * (h - .7)) : 0, r = uni(seed + B_CRACK, n, 0);
+        const double h = hurt(n), bent = h > .7 ? fmin(12, 25 * (h - .7)) : 0, r = uni(seed + B_CRACK, n, 0);
         if (r > per * (1 + bent)) continue;
         const uint64_t s = hash(seed + B_CRACK, n, 1);
         const int own = r > per, av = own ? strain[n] >= 0 : uni(s, 1, 1) < .5;   /* a bent sheet breaks along the line it is bent round */
+        if (G.q[n] & (av ? SQ_CUT_U : SQ_CUT_V)) continue;
         crack(n / nv, n % nv, av, fmin(60, (own ? 5 : 2.5) * exp(.8 * gau(s, 2, 2))), s), c++;
     }
     return c;
@@ -392,7 +393,7 @@ static int64_t part_layers(int64_t *undone)
         for (int64_t n = 0; n < np; n++) {
             const int64_t i = n / nv, j = n % nv; double r = FAR;
             for (int k = 0; k < 4; k++) { const int64_t p = i - (k & 1), q = j - (k >> 1); if (p < 0 || q < 0 || p >= nu - 1 || q >= nv - 1) continue; const int64_t m = p * nv + q; r = fmin(r, G.q[m] & (SQ_FUSED_IN | SQ_FUSED_OUT) ? 0 : room[s][m]); }
-            a[s][n] = (float)(.44 * fmax(0, r - .006));
+            a[s][n] = (float)fmin(.44 * fmax(0, r - .006), .035 * G.t[n] / fmax(1e-6, fabs(strain[n])));   /* round a sharp bend a face may not move far: it would stretch */
         }
         const int64_t w = st < .5 ? 3 : 1;
         filter(a[s], w, 0), filter(a[s], w, 1);   /* the mean of the least is never more than the value itself, and has no steps */

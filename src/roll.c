@@ -341,19 +341,22 @@ int main(int argc, char **argv)
     if (!R || !Th || !S || !W) die("no memory", "");
     par(nj, make_w, nullptr), par(nk, even_w, nullptr);
     /* as much air as gives the pitch asked for */
-    double air = D.pitch - D.thick, pitch = 0;
+    double air = D.pitch - D.thick, pitch = 0, was = 0, wasp = 0, grow = 1.6;
     int64_t end = 0, jend = 0;
-    for (int it = 0; it < 6; it++) {
+    for (int it = 0; it < 7; it++) {
         end = build(air, &jend);
-        if (!end) { if (it > 4) die("the table is too short: this never happens", ""); air *= 1.3; continue; }
+        if (!end) { if (it > 5) die("the table is too short: this never happens", ""); air *= 1.3; continue; }
         double a = 0, b = 0;
         const int64_t j0 = end - NTH / 2 > PAD + NTH ? PAD + NTH / 2 : PAD, j1 = j0 + (end - j0) / NTH * NTH;
         for (int64_t q = 0; q < NTH; q++) for (int64_t k = 0; k < nk; k++) a += R[(j0 + q - (j0 + q > j1 ? NTH : 0)) * nk + k], b += R[(j1 - NTH + q) * nk + k];
         const double T = (double)(j1 - NTH - j0) / NTH;
         pitch = T > 0 ? (b - a) / (double)(NTH * nk) / T : D.pitch;
-        if (plain || fabs(pitch / D.pitch - 1) < .004 || T < 1) break;
-        const double na = air + (D.pitch - pitch);
-        air = na < .15 * (D.pitch - D.thick) ? .15 * (D.pitch - D.thick) : na;
+        if (plain || fabs(pitch / D.pitch - 1) < .01 || it == 6 || T < 1) break;
+        if (it && fabs(air - was) > 1e-6) grow = fmin(4, fmax(.5, (pitch - wasp) / (air - was)));   /* the secant's slope */
+        was = air, wasp = pitch;
+        const double na = air + (D.pitch - pitch) / grow, floor_ = .1 * (D.pitch - D.thick);
+        if (na < floor_ && air <= floor_ * 1.001) break;   /* no tighter than this: the thick places need the room */
+        air = na < floor_ ? floor_ : na;
     }
     nj = jend;
 

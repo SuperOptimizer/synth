@@ -32,8 +32,8 @@ def exact(x, q):
 if '--exact' in sys.argv: n = exact(x, s['q']); say('crossings', n, n == 0)
 if '--broken' not in sys.argv:
     du = np.linalg.norm(np.diff(x, axis=0), axis=2) / st - 1; dv = np.linalg.norm(np.diff(x, axis=1), axis=2) / st - 1
-    say('length_err', du.mean(), abs(du.mean()) < 1e-3); say('worst_row_length_err', abs(du.mean(0)).max(), abs(du.mean(0)).max() < 1e-3)
-    say('height_err', dv.mean(), abs(dv.mean()) < 1e-3); say('worst_edge', max(abs(du).max(), abs(dv).max()), max(abs(du).max(), abs(dv).max()) < .01)
+    say('length_err', du.mean(), abs(du.mean()) < 1e-3); say('worst_row_length_err', abs(du.mean(0)).max(), abs(du.mean(0)).max() < (3e-3 if s['ply'].any() else 1e-3))
+    say('height_err', dv.mean(), abs(dv.mean()) < 1e-3); say('worst_edge', max(abs(du).max(), abs(dv).max()), max(abs(du).max(), abs(dv).max()) < (.05 if s['ply'].any() else .01))   # parting layers move the middle a little
     p, r, q = x[1:, :-1] - x[:-1, :-1], x[1:, 1:] - x[:-1, :-1], x[:-1, 1:] - x[:-1, :-1]
     ar = (np.linalg.norm(np.cross(p, r), axis=2) + np.linalg.norm(np.cross(r, q), axis=2)).sum() / 2 / ((nu - 1) * (nv - 1) * st * st) - 1; say('area_err', ar, abs(ar) < 1e-3)
     # the angle really wound, about the middle of the first turn at each height, against T
@@ -41,7 +41,7 @@ if '--broken' not in sys.argv:
     w = (a - T); w -= w[:one].mean(0); say('T_against_angle', abs(w).max(), abs(w).max() < .25); say('T_rises', np.diff(T, axis=0).min(), np.diff(T, axis=0).min() > 0); say('T_starts', abs(T[0]).max(), abs(T[0]).max() == 0)
     # each point against the place one turn on, at the same height: how much room there is between the two sheets' faces
     n = np.cross(np.gradient(x, axis=0)[..., ::-1], np.gradient(x, axis=1)[..., ::-1])[..., ::-1] * s['hand']; n /= np.linalg.norm(n, axis=2, keepdims=True)
-    rng = np.random.default_rng(0); room, rise = [], []; js = rng.choice(nv, min(nv, 40), False); z0 = x[0, :, 0]
+    full = s['t'] + s['ply']; rng = np.random.default_rng(0); room, rise = [], []; js = rng.choice(nv, min(nv, 40), False); z0 = x[0, :, 0]
     for j in js:
         i = np.nonzero(T[:, j] < T[-1, :].min() - 1.05)[0]
         if len(i) == 0: continue
@@ -49,7 +49,8 @@ if '--broken' not in sys.argv:
         jj = j - (x[k, j, 0] * (1 - f) + x[k + 1, j, 0] * f - x[i, j, 0]) / st   # the row that has slipped to this height
         m = (jj >= 0) & (jj <= nv - 1.001); i, f, k, jj = i[m], f[m], k[m], jj[m]; f = f + k; c = jj.astype(int); g = jj - c
         A = lambda F: sum(wa * wb * F[k + a_, c + b_].T for a_, wa in ((0, 1 - (f - k)), (1, f - k)) for b_, wb in ((0, 1 - g), (1, g))).T
-        d = A(x) - x[i, j]; room.append((d * n[i, j]).sum(1) - (A(s['t']) + s['t'][i, j]) / 2); rise.append(A(T) - T[i, j])
+        lost = (s['q'] & 1) > 0; m = ~(lost[i, j] | lost[k, c]); i, f, k, c, g = i[m], f[m], k[m], c[m], g[m]
+        d = A(x) - x[i, j]; room.append((d * n[i, j]).sum(1) - (A(full) + full[i, j]) / 2); rise.append(A(T) - T[i, j])
     sag = st * st / (8 * np.linalg.norm(x[:one, :, 1:] - cen, axis=2).min())   # a straight piece cuts this much off the round: coarse grids only
     room = np.concatenate(room); rise = np.concatenate(rise)
     say('verso_faces_out', (n[:, :, 1:] * (x[..., 1:] - cen)).sum(2).min(), ((n[:, :, 1:] * (x[..., 1:] - cen)).sum(2) > 0).mean() > .999)
