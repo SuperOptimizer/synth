@@ -19,6 +19,17 @@ echo $T/nolabel > $T/l; no "a box without turns" "exact labels"
 # 2. windows as training sees them: turned, scaled, still the truth (the turn grows by one from sheet to sheet along the normal), the same again for the same seed; boxes with the winding's start line in them
 printf '%s\n' $T/a $T/b > $T/l; echo $T/v > $T/vl
 out/cube dump $T/l $T/d1 6 --side 64 > $T/d1.log; out/cube dump $T/l $T/d2 6 --side 64 > /dev/null; diff -r $T/d1 $T/d2 || fail "not the same windows again"
+echo "boxes drawn while running, by a stand-in for render"
+"$MCCDIR/mcc" -std=c23 -O2 -D_GNU_SOURCE -Iinclude -o $T/mkscr tests/mkscr.c -lm; $T/mkscr spiral $T/s.scr > /dev/null
+cat > $T/render.py <<'E'
+import sys, subprocess
+a = sys.argv
+for i, l in enumerate(open(a[a.index("--list") + 1])):
+    d, o, n = l.split(); subprocess.check_call([sys.executable, "tests/cubebox.py", d, *n.split(","), "14", "-90", "70", str(i), "2"])
+E
+mkdir -p $T/pool; echo "scr $T/s.scr 9.6" > $T/ls
+CUBE_TMP=$T/pool CUBE_RENDER="$PYTHON $T/render.py" out/cube dump $T/ls $T/d3 3 --side 64 > $T/d3.log 2>&1 || { cat $T/d3.log; fail "drawing boxes"; }
+[ "$(grep -c '^window' $T/d3.log)" = 3 ] && [ -z "$(ls $T/pool)" ] || fail "boxes drawn while running: not three windows, or boxes left behind"
 "$P" - $T/d1 << 'EOF'
 import sys, numpy as np
 D = sys.argv[1]; H = 32; w = 0; b = 0

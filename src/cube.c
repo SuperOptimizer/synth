@@ -3,7 +3,7 @@
      cube train LIST OUT [--val LIST] [--steps 20000] [--lr 4e-4] [--batch 1] [--side 192] [--w 32] [--att 6] [--minutes M: stop and save after so long; the same command goes on] [--warmup 200]
         [--scale .8,1.25] [--hard .5] [--touch 2] [--gap .2] [--circ .2] [--perm 1] [--grey 1] [--val-n 16] [--val-every 1000] [--save 1000] [--workers 4] [--seed 1] [--fixed N: the same N windows for ever]
         LIST: a box folder a line; or "scr FILE.scr [um [render's options]]": boxes of that scroll at random places, drawn by render (CUBE_RENDER, default out/render) while training:
-        [--pool 64] boxes are kept (in CUBE_TMP, 90 MB each), and a new one drawn for every [--fresh 24] windows taken
+        [--pool 64] boxes are kept (in CUBE_TMP, 90 MB each), and a new one drawn for every [--fresh 24] windows taken, [--round 8] in one run of render: the first step and the end wait for such a round
         OUT/net.nwc: the weights' running mean, for everything below; last.nwc: to go on from; net.txt: the net's sizes; train.tsv, val.tsv
      cube check CKPT LIST [--val-n 16]            the figures of a net, beside plain distance
      cube field CKPT LIST [--val-n 4]             how far it sees: what changes in the middle when all beyond a distance is another box's
@@ -198,9 +198,9 @@ static double touching(const boxf *b, const double o[3], double ext)   /* the sh
     return p > h * h ? (double)t / (double)p : 0;
 }
 /* the pool: boxes of the list's scrolls, drawn by render in the background while the net trains; each is used many times, the oldest replaced as windows are taken */
-enum { ROUND = 8, MAXPOOL = 512 };
+enum { MAXROUND = 32, MAXPOOL = 512 };
 static struct { boxf b; int src, users, state; int64_t born; } POOL[MAXPOOL];   /* state: 0 nothing, 1 there, 2 to go */
-static int NPOOL = 64, FRESH = 24, RCUBE;
+static int NPOOL = 64, FRESH = 24, ROUND = 8, RCUBE;
 static pthread_mutex_t PMU = PTHREAD_MUTEX_INITIALIZER;
 static _Atomic int64_t TAKEN;
 static _Atomic int STOP;
@@ -236,7 +236,7 @@ static void *renderer(void *)
         const int k = src[id / ROUND % ns < ns && id < (int64_t)ns * ROUND ? (int)(id / ROUND) : (int)(rn(&r) % (uint64_t)ns)];   /* (each scroll once, then at random) */
         const boxf *b = &BL[0][k];
         char l[1200], c[3000];
-        boxf t[ROUND];
+        boxf t[MAXROUND];
         snprintf(l, sizeof l, "%s/cube-%d.list", d ? d : ".", (int)getpid());
         FILE *f = fopen(l, "w");
         if (!f) die("cannot write", l);
@@ -282,7 +282,7 @@ static void pool_start(void)
     int any = 0;
     for (int i = 0; i < NB[0]; i++) any |= BL[0][i].scr;
     if (!any || RON) return;
-    if (NPOOL < ROUND || NPOOL > MAXPOOL) die("--pool: 8 to 512", nullptr);
+    if (ROUND < 1 || ROUND > MAXROUND || NPOOL < ROUND || NPOOL > MAXPOOL) die("--round: 1 to 32, --pool: from that to 512", nullptr);
     RCUBE = ((int)ceil((double)S / SLO) + 4 + 15) / 16 * 16, RON = 1, pthread_create(&RTH, nullptr, renderer, nullptr);
 }
 static void pool_stop(void) { if (RON) pthread_join(RTH, nullptr); }
@@ -738,7 +738,7 @@ static int cmd_train(int argc, char **argv)
         if (!v) die("no value for", a);
         const struct { const char *n; double *d; int64_t *l; int *i; } O[] = {{"--steps", .l = &STEPS}, {"--lr", .d = &lr}, {"--batch", .l = &BATCH}, {"--side", .l = &sd}, {"--w", .i = &WID}, {"--att", .i = &ATT}, {"--minutes", .d = &mins},
             {"--warmup", .l = &warm}, {"--hard", .d = &HARD}, {"--touch", .d = &TOUCH}, {"--gap", .d = &GAP}, {"--circ", .d = &CIRC}, {"--perm", .i = &PERM}, {"--grey", .i = &GREY}, {"--val-n", .i = &VN}, {"--val-every", .l = &ve},
-            {"--save", .l = &save}, {"--workers", .i = &nw}, {"--fixed", .i = &FIXED}, {"--pool", .i = &NPOOL}, {"--fresh", .i = &FRESH}, {"--wd", .d = &wd}, {"--ema", .d = &ema}};
+            {"--save", .l = &save}, {"--workers", .i = &nw}, {"--fixed", .i = &FIXED}, {"--pool", .i = &NPOOL}, {"--fresh", .i = &FRESH}, {"--round", .i = &ROUND}, {"--wd", .d = &wd}, {"--ema", .d = &ema}};
         size_t k = 0;
         for (; k < sizeof O / sizeof *O && strcmp(a, O[k].n); k++) ;
         if (k < sizeof O / sizeof *O) { if (O[k].d) *O[k].d = atof(v); if (O[k].l) *O[k].l = atoll(v); if (O[k].i) *O[k].i = atoi(v); }
@@ -879,20 +879,22 @@ static int cmd_check(int argc, char **argv)
     return 0;
 }
 /* how far does it see? The middle of a window against the same with all voxels further than R from its middle taken from another window */
+static int SOFT;
 static int cmd_field(int argc, char **argv)
 {
-    if (argc < 4) return fprintf(stderr, "usage: cube field CKPT LIST [--val-n 4] [--side 192]\n"), 2;
+    if (argc < 4) return fprintf(stderr, "usage: cube field CKPT LIST [--val-n 4] [--side 192] [--soft 0]\n"), 2;
     VN = 4;
+    for (int i = 4; i + 1 < argc; i++) if (!strcmp(argv[i], "--soft")) { SOFT = atoi(argv[i + 1]); for (int j = i; j + 2 < argc; j++) argv[j] = argv[j + 2]; argc -= 2; break; }
     if (strcmp(argv[2], "-")) netconf(argv[2]);
     opts(argc, argv, 4, &VN);
     if (VN < 2) die("--val-n: 2 or more", nullptr);
     load_list(argv[3], 1), valwins(1), ready(argv[2]);
     uint8_t *u = nt_host_alloc((size_t)S3);
     float *p0 = xm(4 * (size_t)H3), *b0 = xm(4 * (size_t)H3), *p1 = xm(4 * (size_t)H3), *b1 = xm(4 * (size_t)H3);
-    printf("what the middle 8 cells say when all beyond R voxels of the middle is another box's: rms change of the band's logit over its own spread; of the phase's steps 2 cells on, over their size; and of the phase from the middle to 12 cells aside (24 voxels), turns\n   R  band  steps  far\n");
+    printf("what the middle 8 cells say when all beyond R voxels of the middle is another box's: rms change of the band's logit over its own spread; of the phase's steps 2 cells on, over their size, with the sign free in every cell (cell) and one sign for the middle (steps); and of the phase from the middle to 12 cells aside (24 voxels), turns\n   R  band   cell   steps  far\n");
     const int64_t c = H / 2;
     for (int64_t R = 8; R <= S / 2; R += R < 32 ? 8 : 16) {
-        double e[3] = {0}, z[2] = {0};
+        double e[4] = {0}, z[2] = {0};
         for (int v = 0; v < VN; v++) {
             const win *w = &VW[v], *x = &VW[(v + 1) % VN];
             nt fg;
@@ -901,7 +903,9 @@ static int cmd_field(int argc, char **argv)
             nt_out(o.ph, p0), nt_out(o.band, b0), nt_step_end();
             for (int64_t i = 0; i < S3; i++) {
                 const int64_t d[3] = {llabs(2 * (i / (S * S)) + 1 - S), llabs(2 * (i / S % S) + 1 - S), llabs(2 * (i % S) + 1 - S)};
-                u[i] = d[0] < 2 * R && d[1] < 2 * R && d[2] < 2 * R ? w->u[i] : x->u[i];
+                const int64_t far = d[0] > d[1] ? (d[0] > d[2] ? d[0] : d[2]) : d[1] > d[2] ? d[1] : d[2];
+                const double f = fmin(fmax((double)(far - 2 * R) / (2. * (double)SOFT + 1e-9), 0), 1);   /* --soft: the other box comes in over so many voxels, not at an edge */
+                u[i] = (uint8_t)(w->u[i] + f * (x->u[i] - w->u[i]) + .5);
             }
             nt_step_begin(), o = net(u, w->ms, 1, &fg), nt_out(o.ph, p1), nt_out(o.band, b1), nt_step_end();
             double dot = 0, mb = 0, vb = 0;
@@ -911,6 +915,9 @@ static int cmd_field(int argc, char **argv)
                 if (!pass) { n++, mb += b0[i]; for (int k = 0; k < 3; k++) dot += (p0[i + 2 * st[k]] - p0[i]) * (p1[i + 2 * st[k]] - p1[i]); continue; }
                 const double sg = dot < 0 ? -1 : 1;   /* (the sign may turn: that is no error) */
                 vb += pow(b0[i] - mb / (double)n, 2), e[0] += pow(b1[i] - b0[i], 2);
+                double same = 0, turned = 0;
+                for (int k = 0; k < 3; k++) { const double q = p0[i + 2 * st[k]] - p0[i], t = p1[i + 2 * st[k]] - p1[i]; same += (t - q) * (t - q), turned += (t + q) * (t + q); }
+                e[3] += fmin(same, turned);
                 for (int k = 0; k < 3; k++) {
                     const double q = p0[i + 2 * st[k]] - p0[i], f = p0[i + 12 * st[k]] - p0[i];
                     z[1] += q * q, e[1] += pow(sg * (p1[i + 2 * st[k]] - p1[i]) - q, 2), e[2] += pow(sg * (p1[i + 12 * st[k]] - p1[i]) - f, 2) / 3 / (double)n / VN;
@@ -918,7 +925,7 @@ static int cmd_field(int argc, char **argv)
             }
             z[0] += vb;
         }
-        printf("%4lld  %.3f  %.3f  %.3f\n", (long long)R, sqrt(e[0] / fmax(z[0], 1e-20)), sqrt(e[1] / fmax(z[1], 1e-20)), sqrt(e[2])), fflush(stdout);
+        printf("%4lld  %.3f  %.3f  %.3f  %.3f\n", (long long)R, sqrt(e[0] / fmax(z[0], 1e-20)), sqrt(e[3] / fmax(z[1], 1e-20)), sqrt(e[1] / fmax(z[1], 1e-20)), sqrt(e[2])), fflush(stdout);
     }
     return 0;
 }

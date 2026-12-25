@@ -34,3 +34,34 @@ A cube of CT in (192^3 voxels at first), out at half resolution:
     sh tests/cube.sh                          # CPU, 4 minutes
 
 **Plain distance,** the yardstick beside every figure, is the way between two places along the mean of their two *true* normals, over the box's own best spacing. It fails only where the spacing changes.
+
+## Measured so far (one laptop GPU, 16 GB)
+
+A first run to see that it learns, not a net to use: 12,000 steps of one 192^3 window, on boxes of three scrolls of the OLD generator (16 boxes of one scroll at the start, 40 of three at the end). Judged on 16 windows of **one** scroll it had
+not seen, of the same generator; the last checkpoint, not the best.
+
+| share more than half a turn off | 12 voxels | 32 | 64 | 128 | next sheet right |
+|---|---|---|---|---|---|
+| net | .203 | .469 | .655 | .786 | .477 |
+| plain distance | .252 | .530 | .715 | .843 | .325 |
+
+- The gain stopped at about step 7,500 (validation .200 to .229 at 12 voxels since) while the training loss went on falling: too few scrolls.
+- **On tiles of two boxes of that scroll,** next sheet at .12 mm: .425 and .539, WSM v3 .438 and .230, distance .186 and **.715**: on the second box distance is still better there. The net knew this generator's look, v3 did not.
+- **On the real rung r1-0139** (the net at step 6,000): it loses. Two sheets, wrong: v3 .282, net .633, distance .612; one sheet, round, 60: .012, .334, .288.
+- **On boxes of the new generator, not yet crushed:** next sheet right .914; distance 1.000, so such boxes cannot tell a good net from a ruler. Train and judge on crushed ones.
+- **How far it sees** (`cube field`, 12 windows of the unseen scroll, all beyond R voxels of the middle replaced by another box): the change of the middle's phase steps over their own size is 1.0 at R = 32, .84 at 64, .72 at 80; blended in
+  over 16 voxels .96, .78, .48. The band's: .87, .31, .12. So the phase hangs on the whole window. That is dependence, not proof that the far part helps: a foreign box is also a shock. Whether 256^3 is better is to be tried.
+
+**Reading the ladder's table:** a net that says nothing (a flat phase) looks excellent in the one-sheet rows: after 60 steps ours had .018 wrong there, and .977 wrong between two sheets, with .08 of the turns kept. Read the two-sheet row and
+"turns kept" first.
+
+## Boxes drawn while training
+
+`render` needs about 3 s for a 256^3 box alone on that GPU, 9 s beside a training net. Training does not wait for it: when drawing is slow, boxes are used more often than `--fresh` says. The first step and the end wait for a `--round`.
+A run that is killed leaves its boxes (`cube-PID-N`) in CUBE_TMP, and its render finishes the round.
+
+## A real run
+
+    NWC=.. MCCDIR=.. MAX=.. V3=.. sh tools/canary.sh OUT NEW      # 60,000 steps, side 192, batch 2, w 32, both arms, then the ladder
+
+Side 192, batch 1 took 2.84 GB and .10 - .16 s a step on the laptop. **Batch 2 and a 5090 have not been run**: from the laptop's figure, at most .2 - .3 s a step, 3.5 - 5.5 h an arm, and about 6 GB. Measure the first 500 steps.
