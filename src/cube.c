@@ -1,0 +1,1224 @@
+/* cube: the cube net. It learns to unroll from random weights on synthetic boxes alone (docs/interfaces.md; docs/nets.md) and writes its answers as max's `wsm tiles` does, so that max's tools/uw goes on from there.
+
+     cube train LIST OUT [--val LIST] [--steps 20000] [--lr 4e-4] [--batch 1] [--side 192] [--w 32] [--att 6] [--minutes M: stop and save after so long; the same command goes on] [--warmup 200]
+        [--scale .8,1.25] [--hard .5] [--touch 2] [--gap .2] [--circ .2] [--perm 1] [--grey 1] [--val-n 16] [--val-every 1000] [--save 1000] [--workers 4] [--seed 1] [--fixed N: the same N windows for ever]
+        LIST: a box folder a line; or "scr FILE.scr [um [render's options]]": boxes of that scroll, drawn by render (CUBE_RENDER, default out/render) at random places while training
+        OUT/net.nwc: the weights' running mean, for everything below; last.nwc: to go on from; net.txt: the net's sizes; train.tsv, val.tsv
+     cube check CKPT LIST [--val-n 16]            the figures of a net, beside plain distance
+     cube field CKPT LIST [--val-n 4]             how far it sees: what changes in the middle when all beyond a distance is another box's
+     cube dump LIST OUT [N]                       windows as training sees them
+     cube tiles CKPT SRC NZ NY NX OUTDIR [--org Z,Y,X] [--side 192] [--overlap 38] [--shift Z,Y,X] [--batch 1] [--tta LIST] [--minfg .001] [--zt A,B] [--only FILE] [--dry N] [--mag SIDE] [--sure 0|1]
+        SRC: a u8 zarr's directory, or a raw u8 file that is the box; the options and the files are those of max's `wsm tiles` (the head of its src/wsm.c). --sure 1: the band times how sure the net is.
+        CKPT "truth": no net; SRC is then a box folder, and the tiles hold its true phase, each with a sign and an offset of its own: what the unroller makes of perfect tiles
+
+   The net: a U-Net on 2^3-unshuffled voxels: w, 2w, 4w, 8w channels at 1/2, 1/4, 1/8, 1/16, transformer blocks over all of the coarsest cells, so that every cell sees the whole box. Out, at half resolution:
+   ph (the sheet phase in turns, running on through the box, up to one constant and one sign), band (on a sheet's middle), sheet (papyrus), sure (its steps are right), Q (n n').
+   The loss on ph (from max's src/wsmtrain.c, MIT, same owner): its differences 2, 6, 16 and 40 cells apart against the true ones, and itself less its mean, in the better of the two signs; a cell that touches
+   the next sheet counts more, one without contrast (see) less, a gap a little.
+   The nets of this program never see a real scan while they learn: a box without a synthetic scroll's name, its seed and its exact turns is refused. */
+#include <math.h>
+#include <pthread.h>
+#include <stdarg.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+#include "nt_data.h"
+#include "nt.h"
+
+static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec + (double)t.tv_nsec * 1e-9; }
+static _Noreturn void die(const char *m, const char *a) { fflush(stdout), fprintf(stderr, "cube: %s %s\n", m, a ? a : ""); exit(1); }
+static void *xm(size_t n) { void *p = malloc(n ? n : 1); if (!p) die("out of memory", nullptr); return p; }
+static uint64_t rn(uint64_t *s) { uint64_t z = *s += 0x9e3779b97f4a7c15ull; z = (z ^ z >> 30) * 0xbf58476d1ce4e5b9ull; z = (z ^ z >> 27) * 0x94d049bb133111ebull; return z ^ z >> 31; }
+static double ru(uint64_t *s) { return (double)(rn(s) >> 11) * 0x1p-53; }
+static int isn(float x) { uint32_t u; memcpy(&u, &x, 4); return (u & 0x7fffffffu) >= 0x7f800000u; }   /* (whatever the compiler's flags make of x != x) */
+
+enum { M_PAP = 1, M_IN = 2, M_OUT = 4, M_FUSED = 8, M_PARTED = 16, M_CRUSHED = 32, M_FLAKE = 64, M_MISSING = 128 };
+static int64_t S = 192, H = 96, H3 = 96 * 96 * 96, S3 = 192 * 192 * 192;
+static int WID = 32, ATT = 6;
+static void side(int64_t s) { if (s < 32 || s % 16 || s > 512) die("--side: a multiple of 16, 32 to 512", nullptr); S = s, H = s / 2, H3 = H * H * H, S3 = S * S * S; }
+
+/* ---- boxes ---- */
+typedef struct { char path[900], opt[256]; int64_t n[3]; double um, lo[3], hi[3]; int scr; } boxf;
+static boxf *BL[2];
+static int NB[2];
+/* a box's text; the reason it is refused, or null */
+static const char *boxtxt(boxf *b)
+{
+    char p[1200], l[600], name[300] = "";
+    snprintf(p, sizeof p, "%s/box.txt", b->path);
+    FILE *f = fopen(p, "r");
+    if (!f) return "has no box.txt";
+    long long n[3] = {0}, s = -1;
+    while (fgets(l, sizeof l, f)) sscanf(l, "um %lf", &b->um), sscanf(l, "n %lld %lld %lld", n, n + 1, n + 2), sscanf(l, "scroll %299s", name), sscanf(l, "seed %lld", &s);
+    fclose(f);
+    if (!*name || s < 0) return "has no `scroll` and `seed` line of ours: not a synthetic box";
+    if (!strncasecmp(name, "pherc", 5) || !strncasecmp(name, "paris", 5) || strcasestr(name, "scan")) return "carries a real scroll's name";
+    for (int a = 0; a < 3; a++) { b->n[a] = n[a]; if (n[a] < 32 || n[a] % 2) return "has no size, or an odd one"; }
+    const int64_t V = n[0] * n[1] * n[2];
+    static const struct { const char *nm; int num, den; } F[] = {{"ct.u8", 1, 1}, {"T.f32", 1, 2}, {"ph.f32", 1, 2}, {"n.i8", 3, 8}, {"m.u8", 1, 8}, {"see.u8", 1, 8}};
+    for (int i = 0; i < 6; i++) {
+        struct stat sb;
+        snprintf(p, sizeof p, "%s/%s", b->path, F[i].nm);
+        if (stat(p, &sb) || sb.st_size != V / F[i].den * F[i].num) return "lacks a file of exact labels, or its size is wrong";
+    }
+    return nullptr;
+}
+static void load_list(const char *list, int q)
+{
+    FILE *f = fopen(list, "r");
+    char l[1200];
+    if (!f) die("no list", list);
+    while (fgets(l, sizeof l, f)) {
+        l[strcspn(l, "\r\n")] = 0;
+        if (!*l || *l == '#') continue;
+        BL[q] = realloc(BL[q], sizeof(boxf) * (size_t)(NB[q] + 1));
+        boxf *b = &BL[q][NB[q]++];
+        memset(b, 0, sizeof *b);
+        if (!strncmp(l, "scr ", 4)) {
+            b->scr = 1, b->um = 9.6;
+            if (sscanf(l + 4, "%899s %lf %255[^\n]", b->path, &b->um, b->opt) < 1) die("LIST:", l);
+            FILE *g = fopen(b->path, "rb");
+            char h[256];
+            if (!g || fread(h, 1, 256, g) != 256 || memcmp(h, "synscr1", 8)) die("not a synthetic scroll:", b->path);
+            memcpy(b->lo, h + 56, 24), memcpy(b->hi, h + 80, 24), fclose(g);   /* (scroll.h's header) */
+        } else {
+            snprintf(b->path, sizeof b->path, "%s", l);
+            const char *why = boxtxt(b);
+            if (why) fprintf(stderr, "cube: %s %s\n", b->path, why), exit(1);
+        }
+    }
+    fclose(f);
+    if (!NB[q]) die("no boxes in", list);
+}
+static void rdbox(const boxf *b, const char *nm, int k, const int64_t n[3], const int64_t o[3], const int64_t e[3], void *dst)
+{
+    char p[1200];
+    snprintf(p, sizeof p, "%s/%s", b->path, nm);
+    FILE *f = fopen(p, "rb");
+    if (!f) die("cannot read", p);
+    const size_t row = (size_t)(e[1] * n[2] * k);
+    uint8_t *t = xm(row);
+    for (int64_t z = 0; z < e[0]; z++) {
+        if (fseeko(f, ((o[0] + z) * n[1] + o[1]) * n[2] * k, SEEK_SET) || fread(t, 1, row, f) != row) die("short:", p);
+        for (int64_t y = 0; y < e[1]; y++) memcpy((uint8_t *)dst + (z * e[1] + y) * e[2] * k, t + (y * n[2] + o[2]) * k, (size_t)(e[2] * k));
+    }
+    fclose(f), free(t);
+}
+
+/* ---- windows ---- */
+/* u the CT [S^3], ms its mean and 1 / deviation; on H^3: t the turn less its mean, w what a cell's turn counts, tb the band wanted, ts papyrus or not, wb whether those count, q n n' (zz yy xx zy zx yx), wq;
+   pen: a price on each sign while the net has not settled on one. pap, tch, n: for the scores */
+typedef struct { uint8_t *u, *pap, *tch; int8_t *n; float *ms, *t, *w, *tb, *ts, *wb, *q, *wq, *pen; } win;
+static double SLO = .8, SHI = 1.25, HARD = .5, TOUCH = 2, GAP = .2;
+static int PERM = 1, GREY = 1;
+static uint64_t SEED = 1;
+static const int PM[6][3] = {{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}};
+static win walloc(int64_t B)
+{
+    const size_t h = (size_t)(B * H3), v = (size_t)(B * S3);
+    return (win){nt_host_alloc(v), xm(h), xm(h), xm(3 * h), xm(8 * (size_t)B), xm(4 * h), xm(4 * h), xm(4 * h), xm(4 * h), xm(4 * h), xm(24 * h), xm(4 * h), calloc((size_t)B, 8)};
+}
+static win at(const win *w, int64_t b)   /* the batch's b-th window */
+{
+    const int64_t h = b * H3;
+    return (win){w->u + b * S3, w->pap + h, w->tch + h, w->n + 3 * h, w->ms + 2 * b, w->t + h, w->w + h, w->tb + h, w->ts + h, w->wb + h, w->q + 6 * h, w->wq + h, w->pen + 2 * b};
+}
+static double stats(const uint8_t *u, int64_t n, float ms[2])   /* a window standardised by its voxels > 0; the share of them */
+{
+    int64_t h[4][256] = {0};
+    for (int64_t i = 0; i + 3 < n; i += 4) h[0][u[i]]++, h[1][u[i + 1]]++, h[2][u[i + 2]]++, h[3][u[i + 3]]++;
+    double c = 0, m = 0, q = 0;
+    for (int v = 1; v < 256; v++) { const double k = (double)(h[0][v] + h[1][v] + h[2][v] + h[3][v]); c += k, m += k * v, q += k * v * v; }
+    ms[0] = 0, ms[1] = 0;
+    if (c <= 0) return 0;
+    m /= c, ms[0] = (float)m, ms[1] = (float)(1 / fmax(sqrt(fmax(q / c - m * m, 0)), 1e-6));
+    return c / (double)n;
+}
+/* ph runs on through its step: T - ph is the winding's angle, which turns slowly; where it jumps by one, ph does. Followed cell by cell from a first one. 0: done; 1: the winding's axis is in here (round it no
+   whole numbers fit) */
+static int runon(float *ph, const float *T, const int64_t e[3])
+{
+    const int64_t n = e[0] * e[1] * e[2], st[3] = {e[1] * e[2], e[2], 1};
+    float *a = xm(4 * (size_t)n);
+    int64_t jumps = 0;
+    for (int64_t i = 0; i < n; i++) a[i] = T[i] - ph[i];
+    for (int64_t z = 0, i = 0; z < e[0]; z++) for (int64_t y = 0; y < e[1]; y++) for (int64_t x = 0; x < e[2]; x++, i++) {
+        const int64_t c[3] = {z, y, x};
+        for (int d = 0; d < 3; d++) if (c[d] + 1 < e[d] && !isn(a[i]) && !isn(a[i + st[d]])) jumps += fabsf(a[i] - a[i + st[d]]) > .5f;
+    }
+    if (!jumps) return free(a), 0;
+    int8_t *k = xm((size_t)n);
+    int32_t *Q = xm(4 * (size_t)n);
+    memset(k, 127, (size_t)n);
+    for (int64_t s = 0; s < n; s++) {
+        if (k[s] != 127 || isn(a[s])) continue;
+        int64_t h = 0, t = 0;
+        k[s] = 0, Q[t++] = (int32_t)s;
+        while (h < t) {
+            const int64_t i = Q[h++], c[3] = {i / st[0], i / e[2] % e[1], i % e[2]};
+            for (int d = 0; d < 6; d++) {
+                const int x = d >> 1;
+                if (d & 1 ? c[x] + 1 >= e[x] : c[x] == 0) continue;
+                const int64_t j = d & 1 ? i + st[x] : i - st[x];
+                if (k[j] != 127 || isn(a[j])) continue;
+                const float v = rintf(a[i] - a[j]) + k[i];
+                k[j] = (int8_t)fminf(fmaxf(v, -100), 100), Q[t++] = (int32_t)j;
+            }
+        }
+    }
+    int64_t bad = 0, all = 0;
+    for (int64_t z = 0, i = 0; z < e[0]; z++) for (int64_t y = 0; y < e[1]; y++) for (int64_t x = 0; x < e[2]; x++, i++) {
+        const int64_t c[3] = {z, y, x};
+        if (isn(a[i])) continue;
+        for (int d = 0; d < 3; d++) if (c[d] + 1 < e[d] && !isn(a[i + st[d]])) all++, bad += fabsf(a[i] + k[i] - a[i + st[d]] - k[i + st[d]]) > .5f;
+    }
+    for (int64_t i = 0; i < n; i++) if (!isn(a[i])) ph[i] -= k[i];
+    free(a), free(k), free(Q);
+    return bad * 10000 > all;
+}
+static double touching(const boxf *b, const double o[3], double ext)   /* the share of a window's papyrus that touches, from every twelfth plane */
+{
+    const int64_t n[3] = {b->n[0] / 2, b->n[1] / 2, b->n[2] / 2}, h = (int64_t)(ext / 2), e[3] = {1, h, h};
+    uint8_t *m = xm((size_t)(h * h));
+    int64_t t = 0, p = 0;
+    for (int64_t z = 0; z < h; z += 12) {
+        rdbox(b, "m.u8", 1, n, (int64_t[]){(int64_t)(o[0] / 2) + z, (int64_t)(o[1] / 2), (int64_t)(o[2] / 2)}, e, m);
+        for (int64_t i = 0; i < h * h; i++) p += m[i] & 1, t += m[i] & 1 && m[i] & (M_IN | M_OUT);
+    }
+    free(m);
+    return p > h * h ? (double)t / (double)p : 0;
+}
+static void render(boxf *t, const boxf *b, uint64_t *r, double ext)   /* one box of a scroll, drawn now */
+{
+    static _Atomic int id;
+    const char *e = getenv("CUBE_RENDER"), *d = getenv("CUBE_TMP");
+    const int64_t n = ((int64_t)ceil(ext) + 6 + 15) / 16 * 16;
+    char c[3000];
+    *t = *b, t->scr = 0;
+    snprintf(t->path, sizeof t->path, "%s/cube-%d-%d", d ? d : ".", (int)getpid(), atomic_fetch_add(&id, 1));
+    double o[3];
+    for (int a = 0; a < 3; a++) { const double l = (double)n * b->um * 1e-3; o[a] = b->lo[a] + ru(r) * fmax(b->hi[a] - b->lo[a] - l, 0); }
+    snprintf(c, sizeof c, "%s %s %s --um %g --org %.4f,%.4f,%.4f --n %lld,%lld,%lld --labels 1 --seed %llu %s > %s.log 2>&1", e ? e : "out/render", b->path, t->path, b->um, o[0], o[1], o[2], (long long)n, (long long)n, (long long)n,
+             (unsigned long long)(rn(r) >> 40), b->opt, t->path);
+    if (system(c)) die("render failed:", c);
+    const char *why = boxtxt(t);
+    if (why) die(why, t->path);
+}
+static void unrender(const boxf *t)
+{
+    static const char *const F[] = {"box.txt", "ct.u8", "T.f32", "ph.f32", "uv.f32", "w.f32", "n.i8", "m.u8", "see.u8"};
+    char p[1200];
+    for (size_t i = 0; i < sizeof F / sizeof *F; i++) snprintf(p, sizeof p, "%s/%s", t->path, F[i]), remove(p);
+    rmdir(t->path), snprintf(p, sizeof p, "%s.log", t->path), remove(p);
+}
+/* a random window of list q; aug: turned about, scaled, its greys changed. 0: made */
+static int make(win *w, int q, uint64_t seed, int aug, double conv)
+{
+    uint64_t r = seed;
+    const boxf *b = &BL[q][rn(&r) % (uint64_t)NB[q]];
+    boxf tmp;
+    double s = SLO * pow(SHI / SLO, ru(&r));
+    if (b->scr) render(&tmp, b, &r, (double)S / s), b = &tmp;
+    const int drawn = b == &tmp;
+    const int64_t mn = b->n[0] < b->n[1] ? b->n[0] < b->n[2] ? b->n[0] : b->n[2] : b->n[1] < b->n[2] ? b->n[1] : b->n[2];
+    if (mn < S + 4) die("a box smaller than the window and 4 voxels:", b->path);
+    s = fmax(s, (double)S / (double)(mn - 4));
+    const double st = 1 / s, ext = (double)S * st;
+    double o[3] = {0}, bt = -1;
+    for (int k = 0, nt = ru(&r) < HARD ? 4 : 1; k < nt; k++) {
+        double c[3];
+        for (int a = 0; a < 3; a++) c[a] = 1 + ru(&r) * ((double)b->n[a] - ext - 3);
+        const double t = nt > 1 ? touching(b, c, ext) : 0;
+        if (t > bt) bt = t, memcpy(o, c, sizeof o);
+    }
+    const int fl = aug ? (int)(rn(&r) & 7) : 0;
+    const int *pm = PM[aug && PERM ? rn(&r) % 6 : 0];   /* window axis i runs along the box's axis pm[i] */
+    const int64_t e = (int64_t)ceil(ext) + 3;
+    int64_t lo[3], lh[3], eh[3], nh[3];
+    for (int a = 0; a < 3; a++) {
+        lo[a] = (int64_t)o[a], lo[a] = lo[a] > b->n[a] - e ? b->n[a] - e : lo[a], lo[a] = lo[a] < 0 ? 0 : lo[a];
+        nh[a] = b->n[a] / 2, eh[a] = e / 2 + 3 < nh[a] ? e / 2 + 3 : nh[a], lh[a] = lo[a] / 2 - 1, lh[a] = lh[a] < 0 ? 0 : lh[a] > nh[a] - eh[a] ? nh[a] - eh[a] : lh[a];
+    }
+    int64_t ec[3];
+    for (int a = 0; a < 3; a++) ec[a] = e < b->n[a] ? e : b->n[a];
+    const size_t E = (size_t)(eh[0] * eh[1] * eh[2]);
+    uint8_t *ct = xm((size_t)(ec[0] * ec[1] * ec[2])), *mk = xm(E), *see = xm(E);
+    int8_t *nv = xm(3 * E);
+    float *ph = xm(4 * E), *T = xm(4 * E);
+    rdbox(b, "ct.u8", 1, b->n, lo, ec, ct), rdbox(b, "ph.f32", 4, nh, lh, eh, ph), rdbox(b, "T.f32", 4, nh, lh, eh, T);
+    rdbox(b, "m.u8", 1, nh, lh, eh, mk), rdbox(b, "see.u8", 1, nh, lh, eh, see), rdbox(b, "n.i8", 3, nh, lh, eh, nv);
+    if (drawn) unrender(b);
+    int rc = runon(ph, T, eh);
+    int64_t np = 0;
+    if (!rc) {
+        /* window cell i of its axis a -> the box's voxel along pm[a] */
+#define POS(a, i) (o[pm[a]] + ((fl >> (a) & 1 ? (double)S - 1 - (i) : (double)(i)) + .5) * st - .5)
+        const int ss = st > 1.15 ? 2 : 1;
+        int64_t *ix[3], cs[3] = {ec[1] * ec[2], ec[2], 1};
+        float *fx[3];
+        for (int a = 0; a < 3; a++) {
+            ix[a] = xm(8 * (size_t)(S * ss)), fx[a] = xm(4 * (size_t)(S * ss));
+            for (int64_t i = 0; i < S * ss; i++) {
+                const double p = fmin(fmax(POS(a, ss == 1 ? (double)i : ((double)i - .5) / 2) - (double)lo[pm[a]], 0), (double)ec[pm[a]] - 1.001);
+                ix[a][i] = (int64_t)p * cs[pm[a]], fx[a][i] = (float)(p - floor(p));
+            }
+        }
+        /* greys: a curve, noise, blur, slow light */
+        const int g = aug && GREY;
+        const double gm = g ? exp((ru(&r) - .5) * .6) : 1, ns = g && ru(&r) < .6 ? ru(&r) * 7 : 0, bl = g && ru(&r) < .4 ? ru(&r) * .7 : 0, sl = g && ru(&r) < .4 ? ru(&r) * .25 : 0;
+        float lut[257], lg[5][5][5], *row = xm(4 * (size_t)S);
+        for (int i = 0; i < 257; i++) lut[i] = (float)(255 * pow(i / 255., gm));
+        for (int i = 0; i < 125; i++) lg[i / 25][i / 5 % 5][i % 5] = (float)(1 + sl * 2 * (ru(&r) - .5));
+        const int64_t dz = cs[pm[0]], dy = cs[pm[1]], dx = cs[pm[2]];
+        for (int64_t z = 0; z < S; z++) for (int64_t y = 0; y < S; y++) {
+            memset(row, 0, 4 * (size_t)S);
+            for (int k = 0; k < ss * ss; k++) {
+                const int64_t a = z * ss + k / ss, c = y * ss + k % ss;
+                const float fz = fx[0][a], fy = fx[1][c];
+                const uint8_t *p = ct + ix[0][a] + ix[1][c];
+                for (int64_t x = 0; x < S * ss; x++) {
+                    const uint8_t *v = p + ix[2][x];
+                    const float f = fx[2][x];
+#define L2(d) ((float)v[d] + f * (float)(v[(d) + dx] - v[d]))
+                    const float a0 = L2(0), a1 = L2(dy), b0 = L2(dz), b1 = L2(dz + dy), u0 = a0 + fy * (a1 - a0), u1 = b0 + fy * (b1 - b0);
+                    row[x / ss] += u0 + fz * (u1 - u0);
+                }
+            }
+            const float gz = (float)z * 4 / (float)S, gy = (float)y * 4 / (float)S;
+            const int cz = (int)gz, cy = (int)gy;
+            for (int64_t x = 0; x < S; x++) {
+                const float v = row[x] / (float)(ss * ss * ss);
+                float c = v > 0 ? lut[(int)v] + (v - floorf(v)) * (lut[(int)v + 1] - lut[(int)v]) : 0;
+                if (sl > 0 && v > 0) {
+                    const float gx = (float)x * 4 / (float)S;
+                    const int cx = (int)gx;
+                    float m = 0;
+                    for (int k = 0; k < 8; k++) m += (k & 4 ? gz - (float)cz : 1 - gz + (float)cz) * (k & 2 ? gy - (float)cy : 1 - gy + (float)cy) * (k & 1 ? gx - (float)cx : 1 - gx + (float)cx) * lg[cz + (k >> 2)][cy + (k >> 1 & 1)][cx + (k & 1)];
+                    c *= m;
+                }
+                if (ns > 0 && v > 0) { const uint64_t h = rn(&r); c += (float)(ns * 2 * ((double)(h & 0xfffff) + (double)(h >> 20 & 0xfffff) + (double)(h >> 40 & 0xfffff) - 1.5 * 1048575) / 1048575); }
+                w->u[(z * S + y) * S + x] = v > .5f ? (uint8_t)fminf(fmaxf(c + .5f, 1), 255) : 0;
+            }
+        }
+        if (bl > 0) for (int a = 0; a < 3; a++) {   /* (1 - b, b / 2, b / 2 along each axis; nothing over an empty voxel) */
+            const int64_t d = a == 0 ? S * S : a == 1 ? S : 1;
+            const int k = (int)(bl * 128);
+            uint8_t *c = xm((size_t)S);
+            for (int64_t l = 0; l < S * S; l++) {
+                uint8_t *p = w->u + (a == 0 ? l : a == 1 ? l / S * S * S + l % S : l * S);
+                for (int64_t i = 0; i < S; i++) c[i] = p[i * d];
+                for (int64_t i = 1; i + 1 < S; i++) if (c[i] && c[i - 1] && c[i + 1]) p[i * d] = (uint8_t)((c[i] * (256 - 2 * k) + (c[i - 1] + c[i + 1]) * k + 128) >> 8);
+            }
+            free(c);
+        }
+        for (int a = 0; a < 3; a++) free(ix[a]), free(fx[a]);
+        free(row);
+        /* labels */
+        const int64_t hs[3] = {eh[1] * eh[2], eh[2], 1};
+        double mt = 0, sw = 0, gr[3] = {0};
+        for (int64_t z = 0, i = 0; z < H; z++) for (int64_t y = 0; y < H; y++) for (int64_t x = 0; x < H; x++, i++) {
+            const int64_t c[3] = {z, y, x};
+            int64_t j = 0, g0[3];
+            float f[3];
+            for (int a = 0; a < 3; a++) {
+                const int d = pm[a];
+                const double p = (POS(a, 2 * (double)c[a] + .5) - .5) / 2 - (double)lh[d];
+                j += (int64_t)fmin(fmax(rint(p), 0), (double)eh[d] - 1) * hs[d], g0[d] = (int64_t)fmin(fmax(floor(p), 0), (double)eh[d] - 2), f[d] = (float)fmin(fmax(p - (double)g0[d], 0), 1);
+            }
+            const float v0 = ph[j];
+            float v = 0;
+            int ok = !isn(v0);
+            for (int k = 0; k < 8 && ok; k++) {
+                const float u = ph[(g0[0] + (k >> 2)) * hs[0] + (g0[1] + (k >> 1 & 1)) * hs[1] + g0[2] + (k & 1)];
+                if (isn(u) || fabsf(u - v0) > .6f) ok = 0;
+                else v += (k >> 2 ? f[0] : 1 - f[0]) * (k >> 1 & 1 ? f[1] : 1 - f[1]) * (k & 1 ? f[2] : 1 - f[2]) * u;
+            }
+            if (!ok) v = v0;
+            const int m = mk[j], seen = w->u[(2 * z * S + 2 * y) * S + 2 * x] > 0, has = !isn(v0) && !(m & M_FLAKE), pap = m & M_PAP && !(m & M_MISSING), tch = pap && m & (M_IN | M_OUT);
+            const float sf = (float)see[j] / 255, fr = has ? v - rintf(v) : 0;
+            w->t[i] = has ? v : 0, w->pap[i] = (uint8_t)(has && pap && seen && see[j] >= 32), w->tch[i] = (uint8_t)tch;
+            w->w[i] = !has || !seen ? 0 : pap ? sf * (float)((tch ? TOUCH : 1) * (m & M_CRUSHED ? .5 : 1)) : (float)GAP * sf;
+            w->ts[i] = (float)pap, w->tb[i] = pap && has ? expf(-(fr / .15f) * (fr / .15f)) : 0;
+            w->wb[i] = (float)(seen && (has || !(m & M_PAP)));
+            /* the normal, along the window's axes */
+            float nn[3], l = 0;
+            for (int a = 0; a < 3; a++) nn[a] = (float)(fl >> a & 1 ? -nv[3 * j + pm[a]] : nv[3 * j + pm[a]]), l += nn[a] * nn[a], w->n[3 * i + a] = (int8_t)nn[a];
+            l = l > 0 ? 1 / l : 0;
+            w->q[i] = nn[0] * nn[0] * l, w->q[H3 + i] = nn[1] * nn[1] * l, w->q[2 * H3 + i] = nn[2] * nn[2] * l, w->q[3 * H3 + i] = nn[0] * nn[1] * l, w->q[4 * H3 + i] = nn[0] * nn[2] * l, w->q[5 * H3 + i] = nn[1] * nn[2] * l;
+            w->wq[i] = l > 0 && pap && has && seen ? sf : 0;
+            if (w->pap[i]) { np++; for (int a = 0; a < 3; a++) gr[a] += nn[a] / 127; }
+            mt += (double)w->w[i] * w->t[i], sw += w->w[i];
+        }
+        mt /= sw > 0 ? sw : 1;
+        for (int64_t i = 0; i < H3; i++) if (w->w[i] > 0 || w->pap[i]) w->t[i] -= (float)mt; else w->t[i] = 0;
+        /* the sign: any will do, but a net that starts from nothing needs one to settle on. At first the one in which the turns grow along a fixed slanting line is cheaper, the more so the clearer that is */
+        const double al = (.33 * gr[0] + .56 * gr[1] + .76 * gr[2]) / (double)(np ? np : 1), pr = conv * 4 * fmin(2 * fabs(al), 1);
+        w->pen[0] = (float)(al < 0 ? pr : 0), w->pen[1] = (float)(al < 0 ? 0 : pr);
+        stats(w->u, S3, w->ms);
+    }
+    free(ct), free(mk), free(see), free(nv), free(ph), free(T);
+    return rc || np < H3 / 20;   /* (the axis inside, or nearly empty: draw again) */
+}
+
+/* ---- the net ---- */
+static struct { nt p; char *nm; } *REG;
+static int NR;
+enum { I_ZERO, I_ONE, I_HE, I_LIN };
+static nt par(int rank, const int64_t *sh, int init, double a, const char *fmt, ...)
+{
+    char nm[128];
+    va_list ap;
+    va_start(ap, fmt), vsnprintf(nm, sizeof nm, fmt, ap), va_end(ap);
+    for (int i = 0; i < NR; i++) if (!strcmp(REG[i].nm, nm)) return REG[i].p;
+    REG = realloc(REG, sizeof *REG * (size_t)(NR + 1));
+    nt p = nt_param(nm, rank, sh);
+    if (init == I_ONE) nt_init_uniform(p, 1, 1, 0);
+    else if (init != I_ZERO) nt_init_normal(p, a, SEED * 1000 + 17 + (uint64_t)NR);
+    REG[NR].nm = strdup(nm), REG[NR++].p = p;
+    return p;
+}
+static nt cut(nt x, int axis, int64_t lo, int64_t hi)
+{
+    int64_t a[NT_MAXDIM] = {0}, b[NT_MAXDIM];
+    for (int i = 0; i < nt_rank(x); i++) b[i] = nt_dim(x, i);
+    a[axis] = lo, b[axis] = hi;
+    return nt_slice(x, a, b);
+}
+static nt conv(nt x, const char *n, int64_t co, int k, int s, int bias, double gain)
+{
+    const int64_t ci = nt_dim(x, 1);
+    nt y = nt_conv(x, par(5, (int64_t[]){co, ci, k, k, k}, I_HE, gain * sqrt(2. / (double)(ci * k * k * k)), "%s.w", n), (int[]){s, s, s}, (int[]){(k - 1) / 2, (k - 1) / 2, (k - 1) / 2}, nullptr, 1);
+    return bias ? nt_add(y, nt_reshape(par(1, &co, I_ZERO, 0, "%s.b", n), 5, (int64_t[]){1, co, 1, 1, 1})) : y;
+}
+static nt gn(nt x, const char *n)
+{
+    const int64_t c = nt_dim(x, 1);
+    return nt_group_norm(x, 8, par(1, &c, I_ONE, 0, "%s.g", n), par(1, &c, I_ZERO, 0, "%s.c", n), 1e-5);
+}
+static const char *J(const char *a, const char *b)
+{
+    static char B[32][96];
+    static int i;
+    char *o = B[i++ & 31];
+    snprintf(o, 96, "%s.%s", a, b);
+    return o;
+}
+static nt res(nt x, const char *n, int64_t co)
+{
+    nt h = nt_silu(gn(conv(x, J(n, "a"), co, 3, 1, 0, 1), J(n, "an")));
+    h = gn(conv(h, J(n, "z"), co, 3, 1, 0, 1), J(n, "zn"));
+    return nt_silu(nt_add(h, nt_dim(x, 1) == co ? x : conv(x, J(n, "s"), co, 1, 1, 0, .7)));
+}
+static nt attn(nt x, int k, const float *pos)
+{
+    enum { HD = 48 };
+    const int64_t C = nt_dim(x, 2), I = C, F = 2 * C;
+    const int h = (int)(I / HD);
+    char n[16];
+    snprintf(n, sizeof n, "t%d", k);
+    const double sd = 1 / sqrt((double)C);
+    nt_attn_block_p p = {.heads = h, .pos = pos, .base = 100};
+#define V1(f, c, i) p.f = par(1, (int64_t[]){c}, i, 0, "%s." #f, n)
+    V1(ln1g, C, I_ONE), V1(ln1b, C, I_ZERO), V1(bqkv, 3 * C, I_ZERO), V1(qg, C, I_ONE), V1(kg, C, I_ONE), V1(bo, C, I_ZERO), V1(ln2g, C, I_ONE), V1(ln2b, C, I_ZERO), V1(b1, 2 * F, I_ZERO), V1(b2, C, I_ZERO);
+    p.wqkv = par(2, (int64_t[]){C, 3 * C}, I_LIN, sd, "%s.wqkv", n), p.wo = par(2, (int64_t[]){C, C}, I_LIN, .3 * sd, "%s.wo", n);
+    p.w1 = par(2, (int64_t[]){C, 2 * F}, I_LIN, sd, "%s.w1", n), p.w2 = par(2, (int64_t[]){F, C}, I_LIN, .3 / sqrt((double)F), "%s.w2", n);
+    return nt_attn_block(x, &p);
+}
+static nt up2(nt x) { return nt_upsample_nearest(x, (int[]){2, 2, 2}); }
+typedef struct { nt ph, band, sheet, sure, q; } outs;   /* [B][1 or 6][H^3]; band, sheet, sure: logits */
+static outs net(const uint8_t *u, const float *ms, int64_t B, nt *fg)
+{
+    nt m = nt_reshape(nt_input(NT_F32, 2, (int64_t[]){B, 2}, ms), 5, (int64_t[]){B, 2, 1, 1, 1}), v = nt_cast(nt_input_ref(NT_U8, 5, (int64_t[]){B, 1, S, S, S}, u), NT_F32);
+    *fg = nt_cast(nt_gt(v, nt_const(0)), NT_F32);
+    nt x = nt_mul(nt_mul(nt_sub(v, cut(m, 1, 0, 1)), cut(m, 1, 1, 2)), *fg);
+    const int two[3] = {2, 2, 2};
+    x = nt_concat(2, (nt[]){nt_pixel_unshuffle(x, two), nt_pixel_unshuffle(*fg, two)}, 1);
+    const int64_t w = WID, D = S / 16;
+    nt a = res(nt_silu(gn(conv(x, "in", w, 3, 1, 0, 1), "inn")), "e1", w);
+    nt b = res(res(conv(a, "d2", 2 * w, 2, 2, 0, 1), "e2", 2 * w), "e2b", 2 * w);
+    nt c = res(res(conv(b, "d3", 4 * w, 2, 2, 0, 1), "e3", 4 * w), "e3b", 4 * w);
+    nt d = res(conv(c, "d4", 8 * w, 2, 2, 0, 1), "e4", 8 * w);
+    if (ATT) {
+        static float *pos;
+        static int64_t pd;
+        if (pd != D) pos = xm(12 * (size_t)(D * D * D)), nt_grid_pos(pos, 0, (int)D, (int)D, (int)D), pd = D;
+        const int64_t C = (8 * w + 47) / 48 * 48, n = D * D * D;
+        nt t = nt_transpose(nt_reshape(conv(d, "tin", C, 1, 1, 1, .7), 3, (int64_t[]){B, C, n}), 1, 2);
+        for (int k = 0; k < ATT; k++) t = attn(t, k, pos);
+        d = nt_add(d, conv(nt_reshape(nt_transpose(t, 1, 2), 5, (int64_t[]){B, C, D, D, D}), "tout", 8 * w, 1, 1, 1, .7));
+    }
+    nt p4 = conv(d, "p4", 1, 1, 1, 1, .1);   /* the phase coarse to fine */
+    c = res(nt_add(c, conv(up2(d), "u3", 4 * w, 1, 1, 0, .7)), "r3", 4 * w);
+    nt p3 = conv(c, "p3", 1, 1, 1, 1, .1);
+    b = res(nt_add(b, conv(up2(c), "u2", 2 * w, 1, 1, 0, .7)), "r2", 2 * w);
+    a = res(nt_add(a, conv(up2(b), "u1", w, 1, 1, 0, .7)), "r1", w);
+    nt h = nt_silu(gn(conv(a, "h", w, 3, 1, 0, 1), "hn")), o = conv(h, "out", 10, 1, 1, 1, .3);
+    const int64_t hh[3] = {H, H, H};
+    outs r;
+    r.ph = nt_add(cut(o, 1, 0, 1), nt_add(nt_upsample_linear(p4, hh, 0), nt_upsample_linear(p3, hh, 0)));
+    r.band = cut(o, 1, 1, 2), r.sheet = cut(o, 1, 2, 3), r.sure = cut(o, 1, 3, 4), r.q = cut(o, 1, 4, 10);
+    return r;
+}
+
+/* ---- the losses ---- */
+static nt sm(nt x) { return nt_sum(x, 30u, 1); }   /* a sample's sum: [B][1][1][1][1] */
+static nt chb(nt r) { return nt_adds(nt_sqrt(nt_adds(nt_square(r), .0025)), -.05); }
+static nt bce(nt x, nt p) { return nt_sub(nt_add(nt_relu(x), nt_log(nt_adds(nt_exp(nt_neg(nt_abs(x))), 1))), nt_mul(x, p)); }   /* from logits */
+static const int DD[4] = {2, 6, 16, 40};
+static const double DW[4] = {1, 1, 1, .5};
+static nt lhand(nt ph, nt t, nt w, nt sw, double hand, nt circ)
+{
+    nt r = nt_sub(ph, nt_muls(t, hand));
+    nt l = nt_muls(nt_div(sm(nt_mul(chb(nt_sub(r, nt_div(sm(nt_mul(r, w)), sw))), w)), sw), .5);
+    for (int k = 0; k < 4; k++) if (DD[k] < H * 3 / 4) for (int a = 2; a < 5; a++) {
+        nt ww = nt_mul(cut(w, a, DD[k], H), cut(w, a, 0, H - DD[k]));   /* (a pair counts by both its ends) */
+        l = nt_add(l, nt_muls(nt_div(sm(nt_mul(chb(nt_sub(cut(r, a, DD[k], H), cut(r, a, 0, H - DD[k]))), ww)), nt_adds(sm(ww), 1)), DW[k] / 3));
+    }
+    nt a = nt_muls(r, 2 * M_PI), c = nt_div(sm(nt_mul(nt_cos(a), w)), sw), s = nt_div(sm(nt_mul(nt_sin(a), w)), sw);   /* cos and sin, up to the box's one constant */
+    return nt_add(l, nt_mul(circ, nt_sub(nt_const(1), nt_sqrt(nt_adds(nt_add(nt_square(c), nt_square(s)), 1e-6)))));
+}
+typedef struct { nt all, turn, band, sheet, q, sure; } losses;
+static double CIRC = .2;
+static losses loss(const outs *o, const win *w, int64_t B, const float *circ)
+{
+    const int64_t h[5] = {B, 1, H, H, H}, h6[5] = {B, 6, H, H, H};
+#define IN(f) nt_input_ref(NT_F32, 5, h, w->f)
+    nt t = IN(t), ww = IN(w), wb = IN(wb), wq = IN(wq), sw = nt_adds(sm(ww), 1), nb = nt_adds(sm(wb), 1), cw = nt_input(NT_F32, 0, nullptr, circ);
+    nt pen = nt_reshape(nt_input(NT_F32, 2, (int64_t[]){B, 2}, w->pen), 5, (int64_t[]){B, 2, 1, 1, 1});
+    nt a = nt_add(lhand(o->ph, t, ww, sw, 1, cw), cut(pen, 1, 0, 1)), b = nt_add(lhand(o->ph, t, ww, sw, -1, cw), cut(pen, 1, 1, 2));
+    losses l;
+    l.turn = nt_mean_all(nt_min(a, b));
+    l.band = nt_mean_all(nt_div(sm(nt_mul(bce(o->band, IN(tb)), wb)), nb));
+    l.sheet = nt_mean_all(nt_div(sm(nt_mul(bce(o->sheet, IN(ts)), wb)), nb));
+    l.q = nt_mean_all(nt_div(sm(nt_mul(nt_square(nt_sub(o->q, nt_input_ref(NT_F32, 5, h6, w->q))), wq)), nt_adds(sm(wq), 1)));
+    /* sure: that the steps six cells on are right to .3 of a turn; asked wherever there is papyrus, so where no contrast is left too (their weight is small, not nothing) */
+    nt hand = nt_detach(nt_where(nt_lt(a, b), nt_const(1), nt_const(-1))), r = nt_detach(nt_sub(o->ph, nt_mul(t, hand))), wp = nt_mul(IN(ts), wb);
+    nt e = nt_const(0);
+    for (int x = 2; x < 5; x++) {
+        nt g = nt_cast(nt_lt(nt_abs(nt_sub(cut(r, x, 6, H), cut(r, x, 0, H - 6))), nt_const(.3)), NT_F32), m = nt_mul(cut(wp, x, 6, H), cut(wp, x, 0, H - 6));
+        g = nt_mul(g, nt_cast(nt_gt(cut(ww, x, 0, H - 6), nt_const(.12)), NT_F32));
+        e = nt_add(e, nt_muls(nt_mean_all(nt_div(sm(nt_mul(bce(cut(o->sure, x, 0, H - 6), g), m)), nt_adds(sm(m), 1))), 1. / 3));
+    }
+    l.sure = e;
+    l.all = nt_add(nt_add(l.turn, nt_muls(l.band, .5)), nt_add(nt_add(nt_muls(l.sheet, .3), nt_muls(l.q, .5)), nt_muls(l.sure, .1)));
+    return l;
+}
+
+/* ---- the scores ---- */
+/* a phase against the true turns, on pairs of sound papyrus along the axes, 12, 32, 64 and 128 voxels apart: the share over half a turn off; of pairs over .75 of a turn apart, 12 voxels, the share within a half,
+   all and those that touch; and the turns kept 32 voxels on */
+enum { J_N, J_OFF = 4, J_NEXT = 8, J_RIGHT, J_TN, J_TR, J_T, J_P, J_W, J_BI, J_BU, J_ANG, J_NA, J_LOSS, NJ };
+static const int JD[4] = {6, 16, 32, 64};
+/* ph null: plain distance: a pair's way along the mean of its two true normals, times the box's best one number of turns a voxel */
+static void judge(const float *ph, const win *w, double o[NJ])
+{
+    const int64_t st[3] = {H * H, H, 1};
+    double dot = 0, a2 = 0, ab = 0;
+#define DIST(i, j, a) ((double)(w->n[3 * (i) + (a)] + w->n[3 * (j) + (a)]) / 254)
+    for (int64_t i = 0; i < H3; i += 3) for (int a = 0; a < 3; a++) {
+        const int64_t c = a == 0 ? i / st[0] : a == 1 ? i / H % H : i % H, j = i + 6 * st[a];
+        if (c + 6 >= H || !w->pap[i] || !w->pap[j]) continue;
+        const double dt = w->t[j] - w->t[i], d = 6 * DIST(i, j, a);
+        if (ph) dot += (ph[j] - ph[i]) * dt;
+        ab += d * dt, a2 += d * d;
+    }
+    const double hand = dot >= 0 ? 1 : -1, dens = ab / fmax(a2, 1e-9);
+    o[J_W]++;
+    for (int k = 0; k < 4; k++) for (int a = 0; a < 3; a++) for (int64_t i = 0; i < H3; i++) {
+        const int64_t c = a == 0 ? i / st[0] : a == 1 ? i / H % H : i % H, D = JD[k], j = i + D * st[a];
+        if (c + D >= H) { if (a == 0) break; continue; }
+        if (!w->pap[i] || !w->pap[j]) continue;
+        const double dt = w->t[j] - w->t[i], dp = ph ? hand * (ph[j] - ph[i]) : (double)D * DIST(i, j, a) * dens, e = fabs(dp - dt);
+        o[J_N + k]++, o[J_OFF + k] += e > .5;
+        if (k == 0 && fabs(dt) > .75) { const int t = w->tch[i] | w->tch[j]; o[J_NEXT]++, o[J_RIGHT] += e < .5, o[J_TN] += t, o[J_TR] += t && e < .5; }
+        if (k == 1 && fabs(dt) > 1) o[J_T] += fabs(dt), o[J_P] += dt < 0 ? -dp : dp;
+    }
+}
+static void row(FILE *f, int64_t step, const char *nm, const double *o)
+{
+    char l[600];
+    snprintf(l, sizeof l, "%s %lld %-9s boxes %2.0f loss %.4f | over 1/2 turn off at 12 32 64 128 voxels %.4f %.4f %.4f %.4f | next sheet right %.4f touching %.4f | turns kept %.3f | papyrus IoU %.3f normals off %.1f deg\n", f ? "val" : "check", (long long)step, nm, o[J_W], o[J_LOSS] / o[J_W],
+             o[J_OFF] / fmax(o[J_N], 1), o[J_OFF + 1] / fmax(o[J_N + 1], 1), o[J_OFF + 2] / fmax(o[J_N + 2], 1), o[J_OFF + 3] / fmax(o[J_N + 3], 1), o[J_RIGHT] / fmax(o[J_NEXT], 1), o[J_TR] / fmax(o[J_TN], 1), o[J_P] / fmax(o[J_T], 1e-9), o[J_BI] / fmax(o[J_BU], 1), o[J_ANG] / fmax(o[J_NA], 1));
+    fputs(l, stdout);
+    if (f) fputs(l, f), fflush(f);
+}
+static win *VW;
+static int VN;
+static double validate(int64_t step, FILE *f)
+{
+    const int64_t h = H3;
+    float *ph = xm(4 * (size_t)h), *sh = xm(4 * (size_t)h), *q = xm(24 * (size_t)h), l = 0;
+    double s[NJ] = {0}, d[NJ] = {0}, sr[3] = {0}, sn[3] = {0};
+    float *su = xm(4 * (size_t)h);
+    const float cw = (float)CIRC;
+    for (int v = 0; v < VN; v++) {
+        win *w = &VW[v];
+        nt fg;
+        nt_step_begin();
+        const outs o = net(w->u, w->ms, 1, &fg);
+        const losses L = loss(&o, w, 1, &cw);
+        nt_out(o.ph, ph), nt_out(o.sheet, sh), nt_out(o.q, q), nt_out(o.sure, su), nt_out(L.turn, &l), nt_step_end();
+        judge(ph, w, s), judge(nullptr, w, d), s[J_LOSS] += l;
+        for (int64_t i = 0; i < h; i++) {
+            if (w->wb[i] > 0) { const int a = sh[i] > 0, b = w->ts[i] > 0; s[J_BI] += a & b, s[J_BU] += a | b; }
+            if (w->pap[i] && w->wq[i] > 0 && i % 5 == 0) {   /* the main direction of Q, by its product with the true normal's */
+                double g[3] = {w->n[3 * i], w->n[3 * i + 1], w->n[3 * i + 2]}, a[3] = {g[0], g[1], g[2]};
+                const double Q[3][3] = {{q[i], q[3 * h + i], q[4 * h + i]}, {q[3 * h + i], q[h + i], q[5 * h + i]}, {q[4 * h + i], q[5 * h + i], q[2 * h + i]}};
+                a[0] += 30, a[1] += 20, a[2] += 10;
+                for (int k = 0; k < 12; k++) { double b[3], n = 0; for (int r = 0; r < 3; r++) b[r] = Q[r][0] * a[0] + Q[r][1] * a[1] + Q[r][2] * a[2], n += b[r] * b[r]; n = 1 / sqrt(n + 1e-20); for (int r = 0; r < 3; r++) a[r] = b[r] * n; }
+                const double c = fabs(a[0] * g[0] + a[1] * g[1] + a[2] * g[2]) / sqrt(g[0] * g[0] + g[1] * g[1] + g[2] * g[2] + 1e-9);
+                s[J_ANG] += acos(fmin(c, 1)) * 180 / M_PI, s[J_NA]++;
+            }
+        }
+        /* is it sure where it is right? */
+        double dot = 0;
+        for (int64_t i = 0; i + 6 * H < h; i += 2) if (w->pap[i] && w->pap[i + 6 * H]) dot += (ph[i + 6 * H] - ph[i]) * (w->t[i + 6 * H] - w->t[i]);
+        const float hd = dot < 0 ? -1 : 1;
+        for (int64_t i = 0; i < h; i += 2) if (i % H + 6 < H && w->pap[i] && w->pap[i + 6]) { const int b = su[i] < 0 ? 0 : su[i] < 2 ? 1 : 2; sn[b]++, sr[b] += fabsf(hd * (ph[i + 6] - ph[i]) - w->t[i + 6] + w->t[i]) < .5f; }
+    }
+    row(f, step, "net", s), row(f, step, "distance", d);
+    printf("  sure under .5, .5 - .88, over: right %.3f %.3f %.3f of the pairs, their shares %.2f %.2f %.2f\n", sr[0] / fmax(sn[0], 1), sr[1] / fmax(sn[1], 1), sr[2] / fmax(sn[2], 1), sn[0] / (sn[0] + sn[1] + sn[2] + 1), sn[1] / (sn[0] + sn[1] + sn[2] + 1), sn[2] / (sn[0] + sn[1] + sn[2] + 1));
+    fflush(stdout), free(ph), free(sh), free(q), free(su);
+    return s[J_OFF + 1] / fmax(s[J_N + 1], 1);
+}
+static void valwins(int q)
+{
+    VW = xm(sizeof(win) * (size_t)(VN + 1));
+    const double a = HARD, b = SLO, c = SHI;
+    HARD = 0, SLO = .9, SHI = 1.1;
+    for (int v = 0; v < VN; v++) {
+        uint64_t r = 0x5eed0000ull + (uint64_t)v * 31337;
+        VW[v] = walloc(1);
+        for (int k = 0; make(&VW[v], q, rn(&r), 0, 0); k++) if (k > 200) die("no windows to check on", nullptr);
+    }
+    HARD = a, SLO = b, SHI = c;
+}
+
+/* ---- checkpoints ---- */
+static void netconf(const char *ckpt)   /* the sizes beside the weights */
+{
+    char p[1200], l[200];
+    snprintf(p, sizeof p, "%s", ckpt);
+    char *s = strrchr(p, '/');
+    snprintf(s ? s + 1 : p, 16, "net.txt");
+    FILE *f = fopen(p, "r");
+    if (!f) die("no sizes of the net:", p);
+    while (fgets(l, sizeof l, f)) sscanf(l, "w %d", &WID), sscanf(l, "att %d", &ATT);
+    fclose(f);
+}
+static void netload(const char *ckpt)   /* inside a step, after net() */
+{
+    static int done;
+    if (done++) return;
+    if (!strcmp(ckpt, "-")) return;   /* (random weights) */
+    struct stat sb;
+    if (stat(ckpt, &sb) || nt_load(ckpt)) die("cannot load", ckpt);
+}
+
+/* ---- training ---- */
+enum { NQ = 4 };
+static struct { win w; _Atomic int left; _Atomic int full; } WQ[NQ];
+static int64_t BATCH = 1, STEPS = 20000;
+static _Atomic int64_t NEXT, DONE;   /* samples handed out, steps done */
+static _Atomic int STOP;
+static int FIXED;
+static double settle(int64_t s) { return fmax(1 - (double)s / (.15 * (double)STEPS), 0); }   /* the price on the wrong sign, over the run */
+static void *worker(void *)
+{
+    for (;;) {
+        const int64_t i = atomic_fetch_add(&NEXT, 1), s = i / BATCH;
+        while (s >= atomic_load(&DONE) + NQ) { if (atomic_load(&STOP)) return nullptr; usleep(500); }
+        uint64_t r = SEED * 1000003 + (uint64_t)(FIXED ? i % FIXED : i) * 7919;
+        win w = at(&WQ[s % NQ].w, i % BATCH);
+        for (int k = 0; make(&w, 0, rn(&r), 1, settle(s)); k++) if (k > 200) die("no windows with papyrus", nullptr);
+        if (atomic_fetch_sub(&WQ[s % NQ].left, 1) == 1) atomic_store(&WQ[s % NQ].full, 1);
+    }
+}
+static int cmd_train(int argc, char **argv)
+{
+    if (argc < 4) return fprintf(stderr, "usage: the head of src/cube.c\n"), 2;
+    const char *out = argv[3], *vl = nullptr;
+    int64_t warm = 200, save = 1000, ve = 1000, sd = 192;
+    int nw = 4;
+    double lr = 4e-4, mins = 0, wd = .01, ema = .999;
+    VN = 16;
+    for (int i = 4; i < argc; i += 2) {
+        const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : nullptr;
+        if (!v) die("no value for", a);
+        const struct { const char *n; double *d; int64_t *l; int *i; } O[] = {{"--steps", .l = &STEPS}, {"--lr", .d = &lr}, {"--batch", .l = &BATCH}, {"--side", .l = &sd}, {"--w", .i = &WID}, {"--att", .i = &ATT}, {"--minutes", .d = &mins},
+            {"--warmup", .l = &warm}, {"--hard", .d = &HARD}, {"--touch", .d = &TOUCH}, {"--gap", .d = &GAP}, {"--circ", .d = &CIRC}, {"--perm", .i = &PERM}, {"--grey", .i = &GREY}, {"--val-n", .i = &VN}, {"--val-every", .l = &ve},
+            {"--save", .l = &save}, {"--workers", .i = &nw}, {"--fixed", .i = &FIXED}, {"--wd", .d = &wd}, {"--ema", .d = &ema}};
+        size_t k = 0;
+        for (; k < sizeof O / sizeof *O && strcmp(a, O[k].n); k++) ;
+        if (k < sizeof O / sizeof *O) { if (O[k].d) *O[k].d = atof(v); if (O[k].l) *O[k].l = atoll(v); if (O[k].i) *O[k].i = atoi(v); }
+        else if (!strcmp(a, "--val")) vl = v;
+        else if (!strcmp(a, "--seed")) SEED = strtoull(v, nullptr, 10);
+        else if (strcmp(a, "--scale") || sscanf(v, "%lf,%lf", &SLO, &SHI) != 2 || SLO <= 0 || SHI < SLO) die("option", a);
+    }
+    side(sd);
+    if (WID % 8 || WID < 8 || BATCH < 1 || BATCH > 16 || nw < 1 || STEPS < 1 || save < 1 || ve < 1) die("bad settings", nullptr);
+    const double t00 = now();
+    load_list(argv[2], 0);
+    if (vl) load_list(vl, 1); else VN = 0;
+    mkdir(out, 0755);
+    char p[1200], tmp[1210], nn[1200];
+    snprintf(p, sizeof p, "%s/net.txt", out);
+    FILE *f = fopen(p, "w");
+    if (!f) die("cannot write", p);
+    fprintf(f, "w %d\natt %d\nside %lld\nsteps %lld\ntrained on %d synthetic boxes or scrolls: %s\n", WID, ATT, (long long)S, (long long)STEPS, NB[0], argv[2]), fclose(f);
+    snprintf(p, sizeof p, "%s/last.nwc", out), snprintf(nn, sizeof nn, "%s/net.nwc", out);
+    for (int i = 0; i < NQ; i++) WQ[i].w = walloc(BATCH), atomic_store(&WQ[i].left, (int)BATCH);
+    if (VN) valwins(1);
+    /* the parameters: the net built once */
+    win w0 = walloc(BATCH);
+    memset(w0.u, 0, (size_t)(BATCH * S3));
+    float *sink = xm(4 * (size_t)(BATCH * H3)), l[6];
+    nt fg;
+    nt_step_begin(), nt_out(net(w0.u, w0.ms, BATCH, &fg).ph, sink), nt_step_end(), free(sink);
+    const int n = NR;
+    int64_t np = 0;
+    nt *P = xm(sizeof(nt) * (size_t)n), *g = xm(sizeof(nt) * (size_t)n), *A = xm(sizeof(nt) * (size_t)n);
+    for (int i = 0; i < n; i++) {
+        int64_t sh[NT_MAXDIM];
+        P[i] = REG[i].p, np += nt_numel(P[i]);
+        for (int d = 0; d < nt_rank(P[i]); d++) sh[d] = nt_dim(P[i], d);
+        snprintf(tmp, sizeof tmp, "ema.%s", REG[i].nm), A[i] = nt_state(tmp, nt_rank(P[i]), sh);
+    }
+    nt_opt opt;
+    nt_opt_init(&opt, NT_ADAMW, n, P), opt.wd = wd, opt.beta2 = .99;
+    struct stat sb;
+    float **hv = xm(sizeof(float *) * (size_t)n);
+    for (int i = 0; i < n; i++) hv[i] = xm(4 * (size_t)nt_numel(P[i]));
+    int64_t s0 = 0;
+    if (!stat(p, &sb)) { if (nt_load_opt(p, &opt)) die("cannot load", p); s0 = opt.t; }
+    else for (int i = 0; i < n; i++) nt_param_get(P[i], hv[i]), nt_param_set(A[i], hv[i]);
+    printf("cube: %d boxes or scrolls (%d to check on), net of %.2f M parameters, side %lld, batch %lld; from step %lld of %lld\n", NB[0], NB[1], (double)np / 1e6, (long long)S, (long long)BATCH, (long long)s0, (long long)STEPS), fflush(stdout);
+    atomic_store(&NEXT, s0 * BATCH), atomic_store(&DONE, s0);
+    pthread_t th[64];
+    if (nw > 64) nw = 64;
+    for (int i = 0; i < nw; i++) pthread_create(&th[i], nullptr, worker, nullptr);
+    snprintf(tmp, sizeof tmp, "%s/train.tsv", out);
+    FILE *lf = fopen(tmp, "a");
+    snprintf(tmp, sizeof tmp, "%s/val.tsv", out);
+    FILE *vf = fopen(tmp, "a");
+    if (!lf || !vf) die("cannot write", tmp);
+    double av[6] = {0}, tl = now(), tw = 0;
+    int na = 0;
+    for (int64_t s = s0; s < STEPS; s++) {
+        win *w = &WQ[s % NQ].w;
+        const double t0 = now();
+        while (!atomic_load(&WQ[s % NQ].full)) usleep(200);
+        tw += now() - t0;
+        opt.lr = lr * (s < warm ? (double)(s + 1) / (double)warm : .02 + .98 * .5 * (1 + cos(M_PI * (double)(s - warm) / (double)(STEPS > warm ? STEPS - warm : 1))));
+        const float cw = (float)(CIRC * fmin(fmax((double)s / (double)STEPS / .15 - 1, 0), 1));   /* (the loss modulo a turn comes when the turns are roughly there) */
+        const float ek = (float)(1 - fmin(ema, ((double)s + 1) / ((double)s + 10)));
+        float gn = 0;
+        nt_step_begin();
+        const outs o = net(w->u, w->ms, BATCH, &fg);
+        const losses L = loss(&o, w, BATCH, &cw);
+        nt_grad(L.all, n, P, g);
+        nt s2 = nt_const(0);
+        for (int i = 0; i < n; i++) s2 = nt_add(s2, nt_sum_all(nt_square(g[i])));
+        nt sc = nt_min(nt_const(1), nt_rsqrt(nt_adds(s2, 1e-12)));   /* the gradient's norm held to 1 */
+        for (int i = 0; i < n; i++) g[i] = nt_mul(g[i], sc);
+        nt_opt_step(&opt, g);
+        nt ke = nt_input(NT_F32, 0, nullptr, &ek);   /* (an input: a constant that changes would be a new program every step) */
+        for (int i = 0; i < n; i++) nt_assign(A[i], nt_add(A[i], nt_mul(nt_sub(P[i], A[i]), ke)));
+        nt_out(L.all, l), nt_out(L.turn, l + 1), nt_out(L.band, l + 2), nt_out(L.sheet, l + 3), nt_out(L.q, l + 4), nt_out(L.sure, l + 5), nt_out(s2, &gn);
+        nt_step_end();
+        if (!isfinite(l[0] + gn)) die("the loss is not a number", nullptr);
+        if (s == s0) {
+            const nt_mem_info mi = nt_mem_last();
+            printf("cube: arena %.2f GB, parameters %.2f; %d recomputed, %d offloaded; the first step %.1f s, %.1f s since the start\n", (double)mi.arena / 1e9, (double)mi.params / 1e9, mi.recompute, mi.offload, now() - t0, now() - t00), fflush(stdout), tl = now(), tw = 0;
+        }
+        fprintf(lf, "%lld\t%.5f\t%.5f\t%.5f\t%.5f\t%.5f\t%.5f\t%.3f\t%.3f\n", (long long)s + 1, (double)l[0], (double)l[1], (double)l[2], (double)l[3], (double)l[4], (double)l[5], sqrt((double)gn), now() - t0);
+        for (int i = 0; i < 6; i++) av[i] += l[i];
+        na++;
+        atomic_store(&WQ[s % NQ].full, 0), atomic_store(&WQ[s % NQ].left, (int)BATCH), atomic_fetch_add(&DONE, 1);
+        const int end = s + 1 == STEPS || (mins > 0 && now() - t00 > 60 * mins);
+        if ((s + 1) % 50 == 0 || end) {
+            fflush(lf), printf("step %lld loss %.4f: turns %.4f band %.4f sheet %.4f Q %.4f sure %.4f | %.3f s a step (waits %.3f)\n", (long long)s + 1, av[0] / na, av[1] / na, av[2] / na, av[3] / na, av[4] / na, av[5] / na, (now() - tl) / na, tw / na), fflush(stdout);
+            memset(av, 0, sizeof av), na = 0, tw = 0, tl = now();
+        }
+        const int check = VN && ((s + 1) % ve == 0 || s + 1 == STEPS);
+        if ((s + 1) % save == 0 || end || check) {
+            const double a = now();
+            snprintf(tmp, sizeof tmp, "%s.tmp", p);
+            if (nt_save_opt(tmp, &opt)) die("cannot write", tmp);
+            remove(p);   /* (Windows' rename does not replace) */
+            if (rename(tmp, p)) die("cannot write", p);
+            for (int i = 0; i < n; i++) nt_param_get(P[i], hv[i]);
+            for (int i = 0; i < n; i++) { float *v = xm(4 * (size_t)nt_numel(P[i])); nt_param_get(A[i], v), nt_param_set(P[i], v), free(v); }
+            if (nt_save(nn)) die("cannot write", nn);
+            if (check) validate(s + 1, vf);
+            for (int i = 0; i < n; i++) nt_param_set(P[i], hv[i]);
+            tl += now() - a;
+        }
+        if (end) break;
+    }
+    atomic_store(&STOP, 1);
+    for (int i = 0; i < nw; i++) pthread_join(th[i], nullptr);
+    fclose(vf);
+    return fclose(lf) != 0;
+}
+static void opts(int argc, char **argv, int i0, int *vn)
+{
+    int64_t sd = 192;
+    for (int i = i0; i < argc; i += 2) {
+        if (i + 1 >= argc) die("no value for", argv[i]);
+        if (!strcmp(argv[i], "--val-n")) *vn = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--side")) sd = atoll(argv[i + 1]); else if (!strcmp(argv[i], "--w")) WID = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--att")) ATT = atoi(argv[i + 1]); else die("option", argv[i]);
+    }
+    side(sd);
+}
+static void ready(const char *ckpt)   /* the net built and loaded */
+{
+    win w = walloc(1);
+    memset(w.u, 0, (size_t)S3);
+    float *sink = xm(4 * (size_t)H3);
+    nt fg;
+    nt_step_begin(), nt_out(net(w.u, w.ms, 1, &fg).ph, sink), netload(ckpt), nt_step_end(), free(sink);
+}
+static int cmd_check(int argc, char **argv)
+{
+    if (argc < 4) return fprintf(stderr, "usage: cube check CKPT LIST [--val-n 16] [--side 192]\n"), 2;
+    VN = 16;
+    if (strcmp(argv[2], "-")) netconf(argv[2]);
+    opts(argc, argv, 4, &VN), load_list(argv[3], 1), valwins(1), ready(argv[2]), validate(0, nullptr);
+    return 0;
+}
+/* how far does it see? The middle of a window against the same with all voxels further than R from its middle taken from another window */
+static int cmd_field(int argc, char **argv)
+{
+    if (argc < 4) return fprintf(stderr, "usage: cube field CKPT LIST [--val-n 4] [--side 192]\n"), 2;
+    VN = 4;
+    if (strcmp(argv[2], "-")) netconf(argv[2]);
+    opts(argc, argv, 4, &VN);
+    if (VN < 2) die("--val-n: 2 or more", nullptr);
+    load_list(argv[3], 1), valwins(1), ready(argv[2]);
+    uint8_t *u = nt_host_alloc((size_t)S3);
+    float *p0 = xm(4 * (size_t)H3), *b0 = xm(4 * (size_t)H3), *p1 = xm(4 * (size_t)H3), *b1 = xm(4 * (size_t)H3);
+    printf("what the middle 8 cells say when all beyond R voxels of the middle is another box's: rms change of the band's logit over its own spread; of the phase's steps 2 cells on, over their size; and of the phase from the middle to 12 cells aside (24 voxels), turns\n   R  band  steps  far\n");
+    const int64_t c = H / 2;
+    for (int64_t R = 8; R <= S / 2; R += R < 32 ? 8 : 16) {
+        double e[3] = {0}, z[2] = {0};
+        for (int v = 0; v < VN; v++) {
+            const win *w = &VW[v], *x = &VW[(v + 1) % VN];
+            nt fg;
+            nt_step_begin();
+            outs o = net(w->u, w->ms, 1, &fg);
+            nt_out(o.ph, p0), nt_out(o.band, b0), nt_step_end();
+            for (int64_t i = 0; i < S3; i++) {
+                const int64_t d[3] = {llabs(2 * (i / (S * S)) + 1 - S), llabs(2 * (i / S % S) + 1 - S), llabs(2 * (i % S) + 1 - S)};
+                u[i] = d[0] < 2 * R && d[1] < 2 * R && d[2] < 2 * R ? w->u[i] : x->u[i];
+            }
+            nt_step_begin(), o = net(u, w->ms, 1, &fg), nt_out(o.ph, p1), nt_out(o.band, b1), nt_step_end();
+            double dot = 0, mb = 0, vb = 0;
+            int64_t n = 0;
+            for (int pass = 0; pass < 2; pass++) for (int64_t a = c - 4; a < c + 4; a++) for (int64_t b = c - 4; b < c + 4; b++) for (int64_t d = c - 4; d < c + 4; d++) {
+                const int64_t i = (a * H + b) * H + d, st[3] = {H * H, H, 1};
+                if (!pass) { n++, mb += b0[i]; for (int k = 0; k < 3; k++) dot += (p0[i + 2 * st[k]] - p0[i]) * (p1[i + 2 * st[k]] - p1[i]); continue; }
+                const double sg = dot < 0 ? -1 : 1;   /* (the sign may turn: that is no error) */
+                vb += pow(b0[i] - mb / (double)n, 2), e[0] += pow(b1[i] - b0[i], 2);
+                for (int k = 0; k < 3; k++) {
+                    const double q = p0[i + 2 * st[k]] - p0[i], f = p0[i + 12 * st[k]] - p0[i];
+                    z[1] += q * q, e[1] += pow(sg * (p1[i + 2 * st[k]] - p1[i]) - q, 2), e[2] += pow(sg * (p1[i + 12 * st[k]] - p1[i]) - f, 2) / 3 / (double)n / VN;
+                }
+            }
+            z[0] += vb;
+        }
+        printf("%4lld  %.3f  %.3f  %.3f\n", (long long)R, sqrt(e[0] / fmax(z[0], 1e-20)), sqrt(e[1] / fmax(z[1], 1e-20)), sqrt(e[2])), fflush(stdout);
+    }
+    return 0;
+}
+static void wr(const char *dir, const char *nm, const void *p, size_t n)
+{
+    char q[1200];
+    snprintf(q, sizeof q, "%s/%s", dir, nm);
+    FILE *f = fopen(q, "wb");
+    if (!f || fwrite(p, 1, n, f) != n || fclose(f)) die("cannot write", q);
+}
+static int cmd_dump(int argc, char **argv)
+{
+    if (argc < 4) return fprintf(stderr, "usage: cube dump LIST OUT [N] [--side 192]\n"), 2;
+    int vn = 0, N = argc > 4 ? atoi(argv[4]) : 4;
+    if (argc > 5) opts(argc, argv, 5, &vn);
+    load_list(argv[2], 0), mkdir(argv[3], 0755);
+    win w = walloc(1);
+    for (int i = 0; i < N; i++) {
+        uint64_t r = SEED * 1000003 + (uint64_t)i * 7919;
+        int k = 0;
+        const double t0 = now();
+        while (make(&w, 0, rn(&r), 1, 1)) if (++k > 200) die("no windows with papyrus", nullptr);
+        double pa = 0, lo = 1e9, hi = -1e9, to = 0;
+        for (int64_t j = 0; j < H3; j++) if (w.pap[j]) pa++, to += w.tch[j], lo = fmin(lo, w.t[j]), hi = fmax(hi, w.t[j]);
+        printf("window %d: papyrus %.3f, touching %.3f of it, turns %.1f, price of the signs %.2f %.2f, %d draws thrown away, %.2f s\n", i, pa / (double)H3, to / fmax(pa, 1), hi - lo, w.pen[0], w.pen[1], k, now() - t0);
+        char p[64];
+#define DU(nm, f, sz) snprintf(p, sizeof p, "w%02d.%s", i, nm), wr(argv[3], p, w.f, (size_t)(sz))
+        DU("ct.u8", u, S3), DU("t.f32", t, 4 * H3), DU("w.f32", w, 4 * H3), DU("tb.f32", tb, 4 * H3), DU("q.f32", q, 24 * H3), DU("n.i8", n, 3 * H3), DU("pap.u8", pap, H3);
+    }
+    return 0;
+}
+
+/* ---- tiles: the grid, the options and the files of max's src/wsm.c ---- */
+/* orientation k = 8 perm + flips: dst's voxel (a, b, c) reads src: axis PERM[k / 8][i] of src runs with axis i of dst, backwards where src's axis is flipped; inv: the other way round */
+static const int PERM6[6][3] = {{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}};
+#define ORIENT(NAME, TYPE)                                                                                                          \
+static void NAME(const TYPE *src, TYPE *dst, int64_t N, int k, int inv)                                                             \
+{                                                                                                                                   \
+    if (!k) { memcpy(dst, src, sizeof *src * (size_t)(N * N * N)); return; }                                                        \
+    const int64_t st[3] = {N * N, N, 1};                                                                                            \
+    int64_t o = 0, d[3];                                                                                                            \
+    for (int i = 0; i < 3; i++) {                                                                                                   \
+        const int a = PERM6[k / 8][i], fl = k >> a & 1;                                                                             \
+        d[i] = fl ? -st[a] : st[a];                                                                                                 \
+        if (fl) o += st[a] * (N - 1);                                                                                               \
+    }                                                                                                                               \
+    for (int64_t a = 0, j = 0; a < N; a++) for (int64_t b = 0; b < N; b++) {                                                        \
+        int64_t i = o + a * d[0] + b * d[1];                                                                                        \
+        if (inv) for (int64_t c = 0; c < N; c++, i += d[2]) dst[i] = src[j++];                                                      \
+        else for (int64_t c = 0; c < N; c++, i += d[2]) dst[j++] = src[i];                                                          \
+    }                                                                                                                               \
+}
+ORIENT(orient_u8, uint8_t)
+ORIENT(orient_f, float)
+/* a cube of N^3 on a grid of M^3 over the same space, linear between voxels' middles */
+#define RESAMPLE(NAME, TYPE, ROUND)                                                                                                 \
+static void NAME(const TYPE *u, int64_t N, TYPE *o, int64_t M)                                                                      \
+{                                                                                                                                   \
+    int64_t j[512];                                                                                                                 \
+    float t[512], *a = xm(4 * (size_t)(M * N)), *b = xm(4 * (size_t)(N * M * M));                                                    \
+    for (int64_t i = 0; i < M; i++) { const double c = fmin(fmax(((double)i + .5) * (double)N / (double)M - .5, 0), (double)N - 1.001); j[i] = (int64_t)c, t[i] = (float)(c - (double)j[i]); }   \
+    for (int64_t z = 0; z < N; z++) {                                                                                               \
+        for (int64_t y = 0; y < N; y++) for (int64_t x = 0; x < M; x++) { const TYPE *q = u + (z * N + y) * N + j[x]; a[y * M + x] = (float)q[0] + t[x] * ((float)q[1] - (float)q[0]); }              \
+        for (int64_t y = 0; y < M; y++) for (int64_t x = 0; x < M; x++) { const float *q = a + j[y] * M + x; b[(z * M + y) * M + x] = q[0] + t[y] * (q[M] - q[0]); }                                   \
+    }                                                                                                                               \
+    for (int64_t z = 0; z < M; z++) for (int64_t i = 0; i < M * M; i++) { const float *q = b + j[z] * M * M + i; o[z * M * M + i] = (TYPE)(q[0] + t[z] * (q[M * M] - q[0]) + ROUND); }                  \
+    free(a), free(b);                                                                                                               \
+}
+RESAMPLE(resample_u8, uint8_t, .5f)
+RESAMPLE(resample_f, float, 0)
+enum { SLOTS = 4, MAXB = 16 };
+typedef struct { int64_t o[3], g[3], idx; int k; } tile;
+typedef struct { int st, n; tile t[MAXB]; uint8_t *u, *bd, *fg; float ms[2 * MAXB], *ph; } slot;   /* st: 0 free, 1 read, 2 run; n tiles, 0: the end */
+typedef struct {
+    pthread_mutex_t mu;
+    pthread_cond_t cv;
+    slot s[SLOTS];
+    int fail, B, dry, sure;
+    int64_t P, Q, n[3], org[3], nt, nrun, nskip, nkeep;
+    tile *t;
+    nt_arr *arr;
+    const uint8_t *crop;
+    const char *dir;
+    double minfg;
+    FILE *tsv[48];
+} run;
+static int wait_st(run *r, slot *s, int st)
+{
+    pthread_mutex_lock(&r->mu);
+    while (s->st != st && !r->fail) pthread_cond_wait(&r->cv, &r->mu);
+    const int ok = !r->fail;
+    pthread_mutex_unlock(&r->mu);
+    return ok;
+}
+static void set_st(run *r, slot *s, int st)
+{
+    pthread_mutex_lock(&r->mu);
+    if (st < 0) r->fail = 1; else s->st = st;
+    pthread_cond_broadcast(&r->cv), pthread_mutex_unlock(&r->mu);
+}
+static void tpath(const run *r, const tile *t, char *p, size_t n)
+{
+    if (t->k) snprintf(p, n, "%s/t%02d/t%07lld.bin", r->dir, t->k, (long long)t->idx);
+    else snprintf(p, n, "%s/t%07lld.bin", r->dir, (long long)t->idx);
+}
+static void trow(run *r, const tile *t)
+{
+    if (r->dry) return;
+    fprintf(r->tsv[t->k], "%lld\t%lld\t%lld\t%lld\t%lld\t%lld\t%lld\n", (long long)t->idx, (long long)t->g[0], (long long)t->g[1], (long long)t->g[2], (long long)t->o[0], (long long)t->o[1], (long long)t->o[2]);
+    fflush(r->tsv[t->k]);
+}
+static int kept(run *r, const tile *t)
+{
+    char p[1200];
+    struct stat sb;
+    tpath(r, t, p, sizeof p);
+    if (r->dry || stat(p, &sb) || sb.st_size != 4 * r->Q * r->Q * r->Q) return 0;
+    return r->nkeep++, trow(r, t), 1;
+}
+static int put(run *r, const tile *t, const int16_t *q, const uint8_t *b, const uint8_t *f)
+{
+    char p[1200], tmp[1210];
+    const size_t n = (size_t)(r->Q * r->Q * r->Q);
+    tpath(r, t, p, sizeof p), snprintf(tmp, sizeof tmp, "%s.tmp", p);
+    FILE *o = fopen(tmp, "wb");
+    if (!o || fwrite(q, 2, n, o) != n || fwrite(b, 1, n, o) != n || fwrite(f, 1, n, o) != n || fclose(o)) return 1;
+    remove(p);
+    return rename(tmp, p) ? 1 : (trow(r, t), 0);
+}
+static void *reader(void *v)
+{
+    run *r = v;
+    const int64_t P = r->P;   /* (P: what is read; S: what the net sees) */
+    uint8_t *raw = xm((size_t)S3), *own = P == S ? raw : xm((size_t)(P * P * P));
+    int64_t have = -1;
+    double fgs = 0;
+    float ms[2] = {0, 0};
+    int k = 0, n = 0;
+    for (int64_t i = 0; i < r->nt && !(r->dry && r->nrun + n >= r->dry); i++) {
+        const tile *t = r->t + i;
+        slot *s = &r->s[k];
+        if (!n && !wait_st(r, s, 0)) goto out;
+        if (kept(r, t)) continue;
+        if (have != t->idx) {
+            if (r->arr) {
+                if (nt_arr_read(r->arr, (int64_t[]){r->org[0] + t->o[0], r->org[1] + t->o[1], r->org[2] + t->o[2], P, P, P}, NT_D_U8, own)) { fprintf(stderr, "cube: read: %s\n", nt_data_error()), set_st(r, s, -1); goto out; }
+            } else for (int64_t a = 0; a < P; a++) for (int64_t b = 0; b < P; b++) memcpy(own + (a * P + b) * P, r->crop + ((t->o[0] + a) * r->n[1] + t->o[1] + b) * r->n[2] + t->o[2], (size_t)P);
+            if (P != S) resample_u8(own, P, raw, S);
+            have = t->idx, fgs = stats(raw, S3, ms);
+        }
+        if (fgs <= r->minfg) { r->nskip++; continue; }
+        orient_u8(raw, s->u + n * S3, S, t->k, 0);
+        s->ms[2 * n] = ms[0], s->ms[2 * n + 1] = ms[1], s->t[n++] = *t;
+        if (n == r->B) s->n = n, set_st(r, s, 1), k = (k + 1) % SLOTS, n = 0;
+    }
+    if (n) r->s[k].n = n, set_st(r, &r->s[k], 1), k = (k + 1) % SLOTS;
+    if (wait_st(r, &r->s[k], 0)) r->s[k].n = 0, set_st(r, &r->s[k], 1);
+out:
+    if (own != raw) free(own);
+    return free(raw), nullptr;
+}
+static void *writer(void *v)
+{
+    run *r = v;
+    const int64_t Q = r->Q, Q3 = Q * Q * Q;
+    float *ph = xm(4 * (size_t)H3), *phq = xm(4 * (size_t)Q3);
+    uint8_t *bq = xm((size_t)Q3), *fq = xm((size_t)Q3), *b = xm((size_t)H3), *f = xm((size_t)H3);
+    int16_t *q = xm(2 * (size_t)H3);
+    for (int k = 0;; k = (k + 1) % SLOTS) {
+        slot *s = &r->s[k];
+        if (!wait_st(r, s, 2) || !s->n) break;
+        for (int i = 0; i < s->n; i++) {
+            const tile *t = s->t + i;
+            orient_f(s->ph + i * H3, ph, H, t->k, 1), orient_u8(s->bd + i * H3, b, H, t->k, 1), orient_u8(s->fg + i * H3, f, H, t->k, 1);
+            double mc = 0, mx = 0, mm = 0, mw = 0;   /* whole turns on the sheets' middles: the band's mean phasor; and the phase about 0, which i16 wants */
+            for (int64_t j = 0; j < H3; j++) if (f[j]) { const double w = b[j], a = 2 * M_PI * ph[j]; mc += w * cos(a), mx += w * sin(a), mm += ph[j], mw++; }
+            const double c0 = atan2(mx, mc) / (2 * M_PI);
+            const float c = (float)(c0 + rint(mm / (mw > 0 ? mw : 1) - c0));
+            const float *po = ph;
+            const uint8_t *bo = b, *fo = f;
+            if (Q != H) resample_f(ph, H, phq, Q), resample_u8(b, H, bq, Q), resample_u8(f, H, fq, Q), po = phq, bo = bq, fo = fq;   /* (the mask's 0 and 1: 1 where half the cell or more) */
+            for (int64_t j = 0; j < Q3; j++) q[j] = (int16_t)lrintf(fminf(fmaxf(po[j] - c, -15.9f), 15.9f) * 2048);
+            r->nrun++;
+            if (!r->dry && put(r, t, q, bo, fo)) { fprintf(stderr, "cube: cannot write tile %lld\n", (long long)t->idx), set_st(r, s, -1); goto out; }
+        }
+        set_st(r, s, 0);
+    }
+out:
+    free(ph), free(q), free(b), free(f), free(phq), free(bq), free(fq);
+    return nullptr;
+}
+static void launch(const run *r, slot *s)
+{
+    const int k2[3] = {2, 2, 2};
+    nt fg;
+    nt_step_begin();
+    const outs o = net(s->u, s->ms, r->B, &fg);
+    nt b = nt_sigmoid(o.band), f = nt_cast(nt_gt(nt_avg_pool(fg, k2, k2, nullptr), nt_const(0)), NT_F32);
+    if (r->sure) b = nt_mul(b, nt_sigmoid(o.sure));
+    nt_out(o.ph, s->ph), nt_out_u8(nt_cast(nt_adds(nt_muls(nt_mul(b, f), 255), .5), NT_U8), s->bd), nt_out_u8(nt_cast(f, NT_U8), s->fg);
+    nt_step_end_async();
+}
+static int grid(int64_t n, int64_t side, int64_t st, int64_t sh, int64_t *o)
+{
+    int c = 0;
+    o[c++] = 0;
+    for (int64_t p = sh ? sh : st; p < n - side; p += st) o[c++] = p;
+    if (n > side) o[c++] = n - side + ((n - side) & 1 & (st % 2 == 0));   /* (even origins: half-resolution voxels meet; the last tile may read one plane past the box) */
+    return c;
+}
+/* the true phase as tiles: each with a sign and a whole number of its own */
+static int truth(run *r, const char *box)
+{
+    boxf b = {0};
+    snprintf(b.path, sizeof b.path, "%s", box);
+    const char *why = boxtxt(&b);
+    if (why) die(why, box);
+    for (int a = 0; a < 3; a++) if (b.n[a] != r->n[a]) die("the box is of another size:", box);
+    const int64_t Q = r->Q, Q3 = Q * Q * Q, e[3] = {Q, Q, Q}, nh[3] = {b.n[0] / 2, b.n[1] / 2, b.n[2] / 2};
+    float *ph = xm(4 * (size_t)Q3), *T = xm(4 * (size_t)Q3);
+    uint8_t *m = xm((size_t)Q3), *bd = xm((size_t)Q3), *f = xm((size_t)Q3), *ct = xm((size_t)(8 * Q3));
+    int16_t *q = xm(2 * (size_t)Q3);
+    int64_t axis = 0;
+    for (int64_t i = 0; i < r->nt; i++) {
+        const tile *t = r->t + i;
+        if (kept(r, t)) continue;
+        const int64_t o[3] = {t->o[0] / 2, t->o[1] / 2, t->o[2] / 2};
+        rdbox(&b, "ph.f32", 4, nh, o, e, ph), rdbox(&b, "T.f32", 4, nh, o, e, T), rdbox(&b, "m.u8", 1, nh, o, e, m), rdbox(&b, "ct.u8", 1, b.n, t->o, (int64_t[]){2 * Q, 2 * Q, 2 * Q}, ct);
+        axis += runon(ph, T, e);
+        double mm = 0, n = 0;
+        int64_t any = 0;
+        for (int64_t j = 0; j < Q3; j++) {
+            const int64_t z = j / (Q * Q), y = j / Q % Q, x = j % Q, v = ((2 * z * 2 * Q) + 2 * y) * 2 * Q + 2 * x, d = 2 * Q;
+            const uint8_t *c = ct + v;
+            f[j] = (c[0] | c[1] | c[d] | c[d + 1] | c[d * d] | c[d * d + 1] | c[d * d + d] | c[d * d + d + 1]) > 0, any += f[j];
+            if (!isn(ph[j])) mm += ph[j], n++;
+        }
+        if ((double)any <= r->minfg * (double)Q3 || n == 0) { r->nskip++; continue; }
+        uint64_t s = SEED * 77 + (uint64_t)t->idx * 7919;
+        const float sg = rn(&s) & 1 ? 1 : -1, c = rintf((float)(mm / n)), of = (float)((int)(rn(&s) % 5) - 2);
+        for (int64_t j = 0; j < Q3; j++) {
+            const int has = !isn(ph[j]);
+            const float fr = has ? ph[j] - rintf(ph[j]) : 0;
+            q[j] = has ? (int16_t)lrintf(fminf(fmaxf(sg * (ph[j] - c) + of, -15.9f), 15.9f) * 2048) : 0;
+            bd[j] = has && f[j] && m[j] & M_PAP && !(m[j] & (M_FLAKE | M_MISSING)) ? (uint8_t)lrintf(255 * expf(-(fr / .15f) * (fr / .15f))) : 0;
+        }
+        r->nrun++;
+        if (put(r, t, q, bd, f)) die("cannot write into", r->dir);
+    }
+    printf("cube tiles: %lld tiles of the truth, %lld of them with the winding's axis; %lld kept, %lld nearly empty\n", (long long)r->nrun, (long long)axis, (long long)r->nkeep, (long long)r->nskip);
+    return 0;
+}
+static int cmd_tiles(int argc, char **argv)
+{
+    if (argc < 8) return fprintf(stderr, "usage: cube tiles CKPT SRC NZ NY NX OUTDIR [options]: the head of src/cube.c\n"), 2;
+    static run r = {.B = 1, .minfg = .001};
+    r.dir = argv[7];
+    int64_t ov = 38, sh[3] = {0}, za = 0, zb = 1 << 30, sd = 192;
+    for (int j = 0; j < 3; j++) r.n[j] = atoll(argv[4 + j]);
+    int ks[48] = {0}, nk = 1;
+    const char *only = nullptr;
+    for (int i = 8; i < argc; i += 2) {
+        const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : nullptr;
+        long long q[3];
+        if (!v) die("no value for", a);
+        if (!strcmp(a, "--side")) sd = atoll(v);
+        else if (!strcmp(a, "--mag")) r.P = atoll(v);
+        else if (!strcmp(a, "--only")) only = v;
+        else if (!strcmp(a, "--overlap")) ov = atoll(v);
+        else if (!strcmp(a, "--batch")) r.B = atoi(v);
+        else if (!strcmp(a, "--sure")) r.sure = atoi(v);
+        else if (!strcmp(a, "--minfg")) r.minfg = atof(v);
+        else if (!strcmp(a, "--dry")) r.dry = atoi(v);
+        else if (!strcmp(a, "--org") && sscanf(v, "%lld,%lld,%lld", q, q + 1, q + 2) == 3) for (int j = 0; j < 3; j++) r.org[j] = q[j];
+        else if (!strcmp(a, "--shift") && sscanf(v, "%lld,%lld,%lld", q, q + 1, q + 2) == 3) for (int j = 0; j < 3; j++) sh[j] = q[j];
+        else if (!strcmp(a, "--zt") && sscanf(v, "%lld,%lld", q, q + 1) == 2) za = q[0], zb = q[1];
+        else if (!strcmp(a, "--tta")) {
+            nk = 0;
+            for (const char *c = v; *c;) {
+                char *e;
+                long l = strtol(c, &e, 10), h = l;
+                if (*e == '-') h = strtol(e + 1, &e, 10);
+                if (e == c || l < 0 || h > 47 || nk + h - l >= 48) die("--tta", v);
+                for (; l <= h; l++) ks[nk++] = (int)l;
+                c = *e == ',' ? e + 1 : e;
+            }
+        } else die("option", a);
+    }
+    side(sd);
+    if (!r.P) r.P = S;
+    r.Q = r.P / 2;
+    const int64_t P = r.P, st = P - ov;
+    if (P % 2 || P > S || P < 32) die("--mag: even, 32 .. --side", nullptr);
+    if (st <= 0 || r.B < 1 || r.B > MAXB || r.n[0] < P || r.n[1] < P || r.n[2] < P) die("the side must fit the box, the batch 1..16", nullptr);
+    for (int a = 0; a < 3; a++) if (sh[a] < 0 || sh[a] >= st || sh[a] % 2) die("--shift: even, 0 .. side - overlap - 1", nullptr);
+    const int tr = !strcmp(argv[2], "truth");
+    if (tr && (nk > 1 || ks[0] || r.dry || r.n[0] % 2 || r.n[1] % 2 || r.n[2] % 2)) die("truth: a box of even sides, one orientation", nullptr);
+    struct stat sb;
+    if (tr) ;
+    else if (!stat(argv[3], &sb) && S_ISDIR(sb.st_mode)) {
+        if (!(r.arr = nt_arr_open(argv[3]))) die(nt_data_error(), argv[3]);
+        nt_arr_cache(r.arr, 6ll << 30);
+    } else {
+        /* (a plane, row and column of zeros more: grid's last tile) */
+        FILE *f = fopen(argv[3], "rb");
+        const int64_t *n = r.n, N[3] = {n[0] + 1, n[1] + 1, n[2] + 1};
+        uint8_t *crop;
+        if (!f || !(crop = calloc((size_t)(N[0] * N[1]), (size_t)N[2]))) die("cannot read", argv[3]);
+        for (int64_t z = 0; z < n[0]; z++) for (int64_t y = 0; y < n[1]; y++) if (fread(crop + (z * N[1] + y) * N[2], 1, (size_t)n[2], f) != (size_t)n[2]) die("short:", argv[3]);
+        fclose(f), r.crop = crop;
+    }
+    static int64_t og[3][4096];
+    int no[3];
+    for (int a = 0; a < 3; a++) { if (r.n[a] / st > 4000) die("too many tiles", nullptr); no[a] = grid(r.n[a], P, st, sh[a], og[a]); }
+    if (zb > no[0]) zb = no[0];
+    uint8_t *want = nullptr;
+    const int64_t all = (int64_t)no[0] * no[1] * no[2];
+    if (only) {
+        FILE *f = fopen(only, "r");
+        long long q;
+        char l[256];
+        if (!f || !(want = calloc((size_t)all, 1))) die("cannot read", only);
+        while (fgets(l, sizeof l, f)) if (sscanf(l, "%lld", &q) == 1 && q >= 0 && q < all) want[q] = 1;
+        fclose(f);
+    }
+    r.t = xm(sizeof *r.t * (size_t)((zb > za ? zb - za : 0) * no[1] * no[2] * nk));
+    for (int64_t z = za; z < zb; z++) for (int y = 0; y < no[1]; y++) for (int x = 0; x < no[2]; x++) for (int k = 0; k < nk; k++)
+        if (!want || want[(z * no[1] + y) * no[2] + x]) r.t[r.nt++] = (tile){.o = {og[0][z], og[1][y], og[2][x]}, .g = {z, y, x}, .idx = (z * no[1] + y) * no[2] + x, .k = ks[k]};
+    char p[1200];
+    if (!r.dry) {
+        mkdir(argv[7], 0755);
+        for (int k = 0; k < nk; k++) {
+            if (ks[k]) snprintf(p, sizeof p, "%s/t%02d", argv[7], ks[k]), mkdir(p, 0755);
+            else snprintf(p, sizeof p, "%s", argv[7]);
+            snprintf(p + strlen(p), sizeof p - strlen(p), "/tiles-z%03lld-%03lld.tsv", (long long)za, (long long)zb);
+            if (!(r.tsv[ks[k]] = fopen(p, "w"))) die("cannot write", p);
+            fprintf(r.tsv[ks[k]], "# idx gz gy gx oz oy ox (side %lld, overlap %lld, crop %lld %lld %lld, org %lld %lld %lld, i16)\n", (long long)P, (long long)ov, (long long)r.n[0], (long long)r.n[1], (long long)r.n[2],
+                    (long long)r.org[0], (long long)r.org[1], (long long)r.org[2]);
+        }
+    }
+    int rc = 0;
+    if (tr) rc = truth(&r, argv[3]);
+    else {
+        netconf(argv[2]);
+        if (r.crop) for (int a = 0; a < 3; a++) r.n[a]++;
+        {   /* (the net built and loaded at this batch) */
+            uint8_t *u = nt_host_alloc((size_t)(r.B * S3));
+            float ms[2 * MAXB] = {0}, *sink = xm(4 * (size_t)(r.B * H3));
+            nt fg;
+            memset(u, 0, (size_t)(r.B * S3));
+            nt_step_begin(), nt_out(net(u, ms, r.B, &fg).ph, sink), netload(argv[2]), nt_step_end(), free(sink), nt_host_free(u);
+        }
+        pthread_mutex_init(&r.mu, nullptr), pthread_cond_init(&r.cv, nullptr);
+        for (int k = 0; k < SLOTS; k++) {
+            slot *s = &r.s[k];
+            s->u = nt_host_alloc((size_t)(r.B * S3)), s->ph = nt_host_alloc(4 * (size_t)(r.B * H3)), s->bd = nt_host_alloc((size_t)(r.B * H3)), s->fg = nt_host_alloc((size_t)(r.B * H3));
+            memset(s->u, 0, (size_t)(r.B * S3));
+        }
+        pthread_t rt, wt;
+        if (pthread_create(&rt, nullptr, reader, &r) || pthread_create(&wt, nullptr, writer, &r)) die("no thread", nullptr);
+        double t1 = 0;
+        int64_t steps = 0;
+        slot *fly = nullptr;
+        for (int k = 0;; k = (k + 1) % SLOTS) {
+            slot *s = &r.s[k];
+            if (!wait_st(&r, s, 1)) break;
+            if (s->n) launch(&r, s); else nt_sync();
+            if (fly) { nt_out_u8_done(fly->bd), nt_out_u8_done(fly->fg), set_st(&r, fly, 2); if (++steps == 1) t1 = now(); }   /* (the first step compiles) */
+            fly = s->n ? s : nullptr;
+            if (!s->n) { set_st(&r, s, 2); break; }
+        }
+        const double t2 = now();
+        pthread_join(rt, nullptr), pthread_join(wt, nullptr);
+        if (r.fail) return 1;
+        printf("cube tiles: %lld tiles run, %lld kept, %lld nearly empty; %.3f s a tile after the first step\n", (long long)r.nrun, (long long)r.nkeep, (long long)r.nskip, steps > 1 ? (t2 - t1) / (double)((steps - 1) * r.B) : 0);
+    }
+    for (int k = 0; k < 48; k++) if (r.tsv[k]) { const int bad = ferror(r.tsv[k]); if (fclose(r.tsv[k]) || bad) die("cannot write all of a table: is the disk full?", nullptr); }
+    return rc;
+}
+int main(int argc, char **argv)
+{
+    const char *c = argc > 1 ? argv[1] : "";
+    setenv("NWC_PREC", "auto", 0);
+    if (!strcmp(c, "train")) return cmd_train(argc, argv);
+    if (!strcmp(c, "check")) return cmd_check(argc, argv);
+    if (!strcmp(c, "field")) return cmd_field(argc, argv);
+    if (!strcmp(c, "dump")) return cmd_dump(argc, argv);
+    if (!strcmp(c, "tiles")) return cmd_tiles(argc, argv);
+    return fprintf(stderr, "usage: cube train|check|field|dump|tiles ... (the head of src/cube.c)\n"), 2;
+}
