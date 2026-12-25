@@ -1,0 +1,86 @@
+# Questions
+
+What has to be known or solved before a net trained on synthetic scrolls alone can unwrap a real one. **Kind:** M measure on real scans, B build and see, D decide.
+Nothing here is settled unless it says so.
+
+## A. The goal
+
+| | question | kind | how it gets settled |
+|---|---|---|---|
+| A1 | What counts as unwrapped? | D | proposed: on PHerc0332, no worse than our best unroll that uses a net trained on real scans, by the same measures (fibres followed round and along the scroll, hand-followed sheets), then a look by people |
+| A2 | What may touch real data? | D | proposed: measuring yes; training no, not even without labels; choosing between nets only on development boxes, never on PHerc0332 |
+| A3 | Which real boxes are for development? | D | a ladder of five or so from other scrolls, from loose upright sheets to crushed leaning ones, fixed before the first training |
+| A4 | Is a net that learns fine texture from real CT allowed in the painting? | D | proposed: not at first. Only if the look proves to be what fails |
+
+## B. The sheet
+
+| | question | kind | how it gets settled |
+|---|---|---|---|
+| B1 | How thick is a sheet, by scroll and within one? | M | fibres followed right round a scroll give the spacing of turns without any net; profiles across single loose sheets at 2.4 um give the thickness. An earlier generator failed for having it half too thin |
+| B2 | How thick are the two layers, and what lies between them? | M | the same profiles |
+| B3 | How wide are strips and fibres, how do they overlap and wander? | M | flattened 2.4 um pieces of single sheets |
+| B4 | How do glued joins look, how far apart are they? | M | published surfaces; the literature on papyrus making |
+| B5 | How long and how high are real rolls? | M | the literature; published unwraps |
+
+## C. Rolling and crushing
+
+| | question | kind | how it gets settled |
+|---|---|---|---|
+| C1 | Can 20 million points in contact be simulated without sheets passing through each other? | B | **the largest risk.** A small roll first (ten turns), then full size; an exact test for crossings after every run |
+| C2 | How stiff is papyrus, along and across, and when does it fold rather than bend? | M, B | bend radii and fold shapes on real scans; stiffness is chosen so that the simulated ones match |
+| C3 | Was it soft (wet, hot) when it was crushed? | B | both ways, compared with real sections: soft gives round folds, brittle gives cracks |
+| C4 | What pressed it, from where? | M | outlines and tilt by height of whole real scrolls; loads drawn at random over that range |
+| C5 | Where do long leaning and flat stretches come from? | B | end-on pressing, and turns sliding along the axis; whichever gives real tilt maps |
+| C6 | In what order do rolling, crushing, burning, breaking and fusing happen? | B | the order above first; changed if sections look wrong |
+| C7 | Is .3 mm between points enough for tight folds? | B | the same small roll at .3, .15 and .08 mm; finer only where it bends hard |
+| C8 | How do we know the shapes are real ones? | M | the same figures from both: spacing, tilt, bending in the slice and along z, air share, how long sheets touch |
+
+## D. Damage
+
+| | question | kind | how it gets settled |
+|---|---|---|---|
+| D1 | How often do layers part, how far, over what length? | M | 2.4 um boxes, looked at by eye and counted |
+| D2 | What does a fused pair look like, and does 2.4 um show a seam that 9.6 um hides? | M | the same place in both scans |
+| D3 | How are cracks, holes, loose pieces and grit spread? | M | counts on whole slices |
+| D4 | What is the right label where a sheet is gone, or loose and belongs to no turn? | D | missing: the turn is still defined; a loose flake: no turn |
+| D5 | What should the net say where the CT holds no answer? | D | "cannot tell"; the renderer knows how much contrast is left at each place, and the loss asks for no more than that |
+
+## E. Painting and the scanner
+
+| | question | kind | how it gets settled |
+|---|---|---|---|
+| E1 | How fine must the material be for 2.4 um to look right? | B | cells and fibres drawn at 1.2 um or finer, averaged down; compared with coarser |
+| E2 | What does the scanner do: blur, fringes, noise, rings, slow changes of grey, grey window? | M | open air, and edges of loose sheets, scan by scan |
+| E3 | Is 9.6 um from averaging the 2.4 um scan the same as a scan made at 9 um? | M | a scroll that has both. Probably not: treated as two scanners |
+| E4 | Can a render and a real box be told apart? | B | a small classifier, and people. What it uses to tell them is the next thing to mend, geometry before texture |
+| E5 | Can the net cheat, by reading the turn off some pattern of ours? | B | tests that try to guess the turn from grey values alone, and that find grids and seams |
+
+## F. Style
+
+| | question | kind | how it gets settled |
+|---|---|---|---|
+| F1 | Which figures make up a style? | B | those by which a simple test names a real scroll from a box |
+| F2 | Can the dials be found by search? | B | first on a render whose dials are known |
+| F3 | How far beyond the real ranges should training go? | B | two or three widths, by the canary |
+| F4 | Does it work on a style never fitted? | B | several real scrolls are left out of all fitting |
+
+## G. The networks
+
+| | question | kind | how it gets settled |
+|---|---|---|---|
+| G1 | What does the net give out? | D | proposed: running turn number, its direction, sheet or air, how sure. Slice net: the turn from the core outwards; cube net: up to one unknown whole number |
+| G2 | How does the slice net count 100 turns without slipping by one? | B | the hardest question for the nets. Losses on differences between places at every distance; tested on synthetic scrolls first, by turns off against distance |
+| G3 | How far does each net really see? | B | measured, not taken from its design: how much the answer changes when far places are changed |
+| G4 | Can it be one net for slabs and cubes? | B | two first; one if they learn the same from shared layers |
+| G5 | How are the two joined? | B | the slice net gives whole numbers, the cube net the shape between them; a solve over both |
+| G6 | 2.4 um as a teacher for 9.6 um, or 9.6 um straight from the exact labels? | B | both, small. With exact labels a teacher may bring little |
+| G7 | How many scrolls, how different? | B | the canary with 1, 4, 16 and 64 |
+
+## H. When the canary fails
+
+In this order, each with its own test:
+
+1. **Does it work on a synthetic scroll it has not seen?** If not, it is the net or the training.
+2. **Does a synthetic box fitted to that very real box work?** If not, the place is hard, not strange.
+3. **Do errors go with spacing, tilt, gaps, damage or grey style?** That names the stage to mend.
+4. **Does a net trained on real scans do well on the synthetic box?** If it finds it much easier or harder than the real one, the box is not like it.
