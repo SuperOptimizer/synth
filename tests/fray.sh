@@ -20,4 +20,11 @@ for k in a b; do r "$O/s.scr" "$O/$k" --um 9.6 --org 2.0352,.4224,1.6128 --n 16,
 r "$O/s.scr" "$O/c" --um 9.6 --org 2.0736,.6144,1.7664 --n 8,32,40 --labels 1 --fray 1 --tile 30
 for f in ct.u8 T.f32 m.u8 see.u8 n.i8 w.f32; do cmp "$O/a/$f" "$O/b/$f"; done; echo "same bytes twice: ok"
 "$PY" tests/render_check.py same "$O/a" "$O/c" 4 20 16
+r "$O/s.scr" "$O/d" --um 9.6 --org 2.0352,.4224,1.6128 --n 16,64,64 --labels 1 --fray 1 --cell 4
+"$PY" - "$O/a" "$O/d" <<'P'
+import sys, numpy as np
+a, d = sys.argv[1:]; assert open(a + "/ct.u8", "rb").read() == open(d + "/ct.u8", "rb").read(), "another CT with --cell 4"; assert "cell 4" in open(d + "/box.txt").read()
+p, q = np.fromfile(a + "/ph.f32", "f4").reshape(8, 32, 32), np.fromfile(d + "/ph.f32", "f4").reshape(4, 16, 16); s = np.stack([p[i::2, j::2, k::2] for i in (0, 1) for j in (0, 1) for k in (0, 1)])
+e = abs(s.mean(0) - q)[(s.max(0) - s.min(0)) < .2]; assert len(e) > 200 and np.median(e) < .02, (len(e), np.median(e)); print(f"labels of 4 voxels against those of 2: {len(e)} cells, middle difference {np.median(e):.4f} turns: ok")
+P
 echo "fray: ok"

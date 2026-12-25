@@ -28,6 +28,7 @@ One file type for scrolls, `NAME.scr` (`include/scroll.h`), and one for boxes. C
 | `see.u8` | u8 [n/2] | 0..255: how much contrast is left to tell this sheet from its neighbours at this resolution. 0: cannot be told: also in air over .1 mm from the last sheet present where the next one is lost, in wide hollows, and where the turn jumps between neighbours at a sharp fold |
 
 n / 2: every even voxel's 2^3 cell, value at the cell's middle.
+`render --cell 4` or `8` makes the labels' cells 4 or 8 voxels wide (labels at 9.6 um beside a CT at 2.4): then `box.txt` has a line `cell C`, every [n/2] below reads [n/C], and origin and sides are multiples of C. No such line: 2.
 
 What the renderer makes of this where it leaves room:
 

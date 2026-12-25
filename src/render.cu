@@ -1,6 +1,6 @@
 /* render: any box of a scroll (.scr) at any voxel size: the CT a scanner would give and the exact labels. docs/interfaces.md has the files, docs/style.md the look.
 
-   render IN.scr OUTDIR --um 9.6|2.4 --org Z,Y,X --n NZ,NY,NX [--style FILE] [--seed N] [--labels 1] [--ct 1] [--list FILE] [--sub N] [--reach MM] [--tile N]
+   render IN.scr OUTDIR --um 9.6|2.4 --org Z,Y,X --n NZ,NY,NX [--style FILE] [--seed N] [--labels 1] [--ct 1] [--list FILE] [--sub N] [--reach MM] [--tile N] [--cell 2|4|8]
    --list: more boxes in one run, a line each: OUTDIR Z,Y,X NZ,NY,NX (then OUTDIR, --org and --n are left out)
 
    How: the scroll's points carry a smooth surface (cubic patches through them). Each patch is cut into small triangles, each triangle swept along the surface's normals into a prism as thick as the sheet, and every
@@ -1248,7 +1248,7 @@ static void grid_make(const quads *Q, grid *G, unsigned **start, unsigned **idx,
 /* ---- one piece of a box ---- */
 static struct {
     double um;
-    int sub, tile, labels, ct, times, frayed;
+    int sub, tile, labels, ct, times, frayed, cell;   /* cell: voxels to a label, along each side */
     double reach;
     style y;
     unsigned seed;
@@ -1257,10 +1257,13 @@ static struct {
 typedef struct { float *T, *ph, *uv, *w; int8_t *n; uint8_t *m, *see, *ct; } out;   /* host arrays of a layer of pieces */
 static dbuf B[40];
 enum { B_Q, B_SIDE, B_PT, B_GS, B_GI, B_LIST, B_CNT, B_ITEM, B_KEY, B_D0, B_D1, B_D2, B_D3, B_WT, B_R, B_LT, B_LP, B_LUV, B_LW, B_LN, B_LM, B_LSEE, B_LST, B_T2, B_P2, B_S2, B_CC, B_CT, B_O, B_SLOT, B_VT, B_LG, B_SE2, B_BY, B_LV, B_OWN, B_OWN2, B_MEET };
-static double tm[8];
+static struct { int o[3], n[3], fresh; } boxed;   /* the box at work, voxels */
+static double tm[8], tf[4], tw[3];   /* find: bends, quads and corners, items, samples; how many quads, items, samples */
 static void lap(int k, double *t) { if (opt.times) { cudaDeviceSynchronize(); const double n = now(); tm[k] += n - *t, *t = n; } }
+static void lapf(int k, double *t) { if (opt.times) { cudaDeviceSynchronize(); const double n = now(); tf[k] += n - *t, *t = n; } }
 static unsigned raster(geo *gp, lat L, int nq, u64 *key)
 {
+    double t = now();
     const size_t n = (size_t)L.n[0] * L.n[1] * L.n[2];
     unsigned *cnt = room(&B[B_CNT], 8), nl = 0, ni = 0;
     geo g = *gp;
@@ -1274,6 +1277,7 @@ static unsigned raster(geo *gp, lat L, int nq, u64 *key)
         k_unbend RUN(m / 3)(g, L.s, by);
         g.by = by, *gp = g;
     }
+    lapf(0, &t);
     unsigned *slot = room(&B[B_SLOT], 4 * (size_t)nq);
     unsigned *list = room(&B[B_LIST], 4 * (size_t)nq);
     k_cull RUN(nq)(g, L, nq, list, cnt, slot);
@@ -1284,6 +1288,7 @@ static unsigned raster(geo *gp, lat L, int nq, u64 *key)
     float *lv = g.fray > 0 ? room(&B[B_LV], 8 * NLEAF * nv) : NULL;
     k_verts RUN(nv)(g, list, nl, vt, lv);
     g.vt = vt, g.slot = slot, g.lv = lv, *gp = g;
+    lapf(1, &t);
     cudaMemset(cnt, 0, 4);
     if (!B[B_ITEM].n) room(&B[B_ITEM], sizeof(item) * (size_t)1 << 22);
     item *it = B[B_ITEM].p;
@@ -1296,7 +1301,9 @@ static unsigned raster(geo *gp, lat L, int nq, u64 *key)
         if (ni <= most) break;
         it = room(&B[B_ITEM], sizeof(item) * (size_t)ni);
     }
+    lapf(2, &t);
     k_rast RUN(ni)(g, L, it, ni, key);
+    lapf(3, &t), tw[0] += nl, tw[1] += ni, tw[2] += (double)n;
     return nl;
 }
 static int weights(float *w, float sigma)   /* half a Gauss filter, sum 1; its reach */
@@ -1385,14 +1392,14 @@ static void piece(const int o[3], const int n[3], out H, const int at[2], const 
     static size_t hbn;
     double t0 = now();
     const double s = opt.um * 1e-3;
-    const int fast = opt.um > 3, spread = fast ? 12 : 24, soft = fast ? 8 : 30, nsoft = fast ? 6 : 11, lp = spread + soft + 3;
+    const int cl = opt.cell, fast = opt.um * cl > 6, spread = fast ? 12 : 24, soft = fast ? 8 : 30, nsoft = fast ? 6 : 11, lp = spread + soft + 3;
     static const int strides[2][11] = {{6, 6, 4, 4, 2, 2, 2, 1, 1, 1, 1}, {2, 2, 1, 1, 1, 1}};
     float wb[32], wf[32], wn[32];
     const int rb = weights(wb, opt.y.blur), rf = weights(wf, opt.y.fringe_wide), rn = weights(wn, opt.y.noise_wide), pad = maxi(rb + rf, rn);
-    lat C = {.s = s}, L = {.s = 2 * s};
+    lat C = {.s = s}, L = {.s = cl * s};
     double lo[3], hi[3], tmax = 0;
     for (int d = 0; d < 3; d++) {
-        C.o[d] = o[d] - pad, C.n[d] = n[d] + 2 * pad, L.o[d] = o[d] / 2 - lp, L.n[d] = n[d] / 2 + 2 * lp;
+        C.o[d] = o[d] - pad, C.n[d] = n[d] + 2 * pad, L.o[d] = o[d] / cl - lp, L.n[d] = n[d] / cl + 2 * lp;
         lo[d] = 1e30, hi[d] = -1e30;
         if (opt.ct) lo[d] = C.o[d] * s, hi[d] = (C.o[d] + C.n[d]) * s;
         if (opt.labels) lo[d] = fmin(lo[d], L.o[d] * L.s), hi[d] = fmax(hi[d], (L.o[d] + L.n[d]) * L.s);
@@ -1402,37 +1409,50 @@ static void piece(const int o[3], const int n[3], out H, const int at[2], const 
     tmax = thickest;
     const unsigned sd = mix((unsigned)S.h.seed + 0x9e37u * mix((unsigned)(S.h.seed >> 32)));
     const bends bn = {.on = leaves_to && !leaves_bent ? 0 : minf(maxf(opt.y.bend, 0), 1.2f), .crumble = minf(maxf(opt.y.crumble, 0), 1) * (opt.y.bend > 0), .cell = clampf(opt.y.bend_mm, .1f, 3), .seed = sd};
-    const double r_near = opt.reach + tmax + .06 + (bn.on > 0 ? bend_reach(&bn) : 0);
-    gather(&Q, lo, hi, r_near, r_near + 6 * S.h.step + opt.reach + tmax);
-    geo g = {.K = 8, .hand = S.h.hand < 0 ? -1.f : 1.f, .step = (float)S.h.step, .thick = (float)S.h.thick, .seed = sd, .fray = minf(maxf(opt.y.fray, 0), 1.5f), .crumble = maxf(opt.y.crumble, 0), .dense = maxf(opt.y.dense, 0), .B = bn};
-    grid G;
-    unsigned *gs, *gi;
-    size_t nc, ni;
-    grid_make(&Q, &G, &gs, &gi, &nc, &ni);
-    const size_t qb = sizeof(quad) * (size_t)Q.n;
-    g.q = room(&B[B_Q], qb), g.sd = room(&B[B_SIDE], sizeof(side) * 2 * KV2 * (size_t)Q.n), G.start = room(&B[B_GS], 4 * (nc + 1)), G.idx = room(&B[B_GI], 4 * ni);
-    f3 *p = room(&B[B_PT], sizeof(f3) * KV2 * (size_t)Q.n);
-    if (Q.n) ok(cudaMemcpy((void *)g.q, Q.q, qb, cudaMemcpyHostToDevice), "copy");
-    ok(cudaMemcpy((void *)G.start, gs, 4 * (nc + 1), cudaMemcpyHostToDevice), "copy");
-    if (ni) ok(cudaMemcpy((void *)G.idx, gi, 4 * ni, cudaMemcpyHostToDevice), "copy");
-    free(gs), free(gi);
-    lap(0, &t0);
-    if (Q.n) {
-        k_points RUN((size_t)Q.n * KV2)(g, Q.n, p);
-        facing *meets = room(&B[B_MEET], sizeof(facing) * 2 * KV2 * (size_t)Q.n);
-        k_rays RUN((size_t)Q.n * KV2)(g, G, p, Q.n, (float)opt.reach, Tend, (side *)g.sd, meets);
-        if (g.fray > 0) {
-            const size_t m = (size_t)Q.n * KV2 * 2;
-            float *own = room(&B[B_OWN], 4 * m);
-            k_agree RUN(m)(g, meets, Q.n, own);
-            float *o2 = room(&B[B_OWN2], 4 * m);
-            k_chips RUN(m)(g, meets, Q.n, own);
-            for (int it = 0; it < 10; it++) { k_climb RUN(m)(g, own, Q.n, o2); float *x = own; own = o2, o2 = x; }
-            k_settle RUN(m)(own, (int)m, (side *)g.sd);
+    static geo ready;   /* the sheets near the box and what lies between them: worked out once a box, for all its pieces */
+    if (boxed.fresh) {
+        boxed.fresh = 0;
+        for (int d = 0; d < 3; d++) {   /* as lo and hi above, of the whole box */
+            const int ln = boxed.n[d] / cl + 2 * lp, l0 = boxed.o[d] / cl - lp;
+            lo[d] = 1e30, hi[d] = -1e30;
+            if (opt.ct) lo[d] = (boxed.o[d] - pad) * s, hi[d] = (boxed.o[d] + boxed.n[d] + pad) * s;
+            if (opt.labels) lo[d] = fmin(lo[d], l0 * L.s), hi[d] = fmax(hi[d], (l0 + ln) * L.s);
         }
+        const double r_near = opt.reach + tmax + .06 + (bn.on > 0 ? bend_reach(&bn) : 0);
+        gather(&Q, lo, hi, r_near, r_near + 6 * S.h.step + opt.reach + tmax);
+        geo g = {.K = 8, .hand = S.h.hand < 0 ? -1.f : 1.f, .step = (float)S.h.step, .thick = (float)S.h.thick, .seed = sd, .fray = minf(maxf(opt.y.fray, 0), 1.5f), .crumble = maxf(opt.y.crumble, 0), .dense = maxf(opt.y.dense, 0), .B = bn};
+        grid G;
+        unsigned *gs, *gi;
+        size_t nc, ni;
+        grid_make(&Q, &G, &gs, &gi, &nc, &ni);
+        const size_t qb = sizeof(quad) * (size_t)Q.n;
+        g.q = room(&B[B_Q], qb), g.sd = room(&B[B_SIDE], sizeof(side) * 2 * KV2 * (size_t)Q.n), G.start = room(&B[B_GS], 4 * (nc + 1)), G.idx = room(&B[B_GI], 4 * ni);
+        f3 *p = room(&B[B_PT], sizeof(f3) * KV2 * (size_t)Q.n);
+        if (Q.n) ok(cudaMemcpy((void *)g.q, Q.q, qb, cudaMemcpyHostToDevice), "copy");
+        ok(cudaMemcpy((void *)G.start, gs, 4 * (nc + 1), cudaMemcpyHostToDevice), "copy");
+        if (ni) ok(cudaMemcpy((void *)G.idx, gi, 4 * ni, cudaMemcpyHostToDevice), "copy");
+        free(gs), free(gi);
+        lap(0, &t0);
+        if (Q.n) {
+            k_points RUN((size_t)Q.n * KV2)(g, Q.n, p);
+            facing *meets = room(&B[B_MEET], sizeof(facing) * 2 * KV2 * (size_t)Q.n);
+            k_rays RUN((size_t)Q.n * KV2)(g, G, p, Q.n, (float)opt.reach, Tend, (side *)g.sd, meets);
+            if (g.fray > 0) {
+                const size_t m = (size_t)Q.n * KV2 * 2;
+                float *own = room(&B[B_OWN], 4 * m);
+                k_agree RUN(m)(g, meets, Q.n, own);
+                float *o2 = room(&B[B_OWN2], 4 * m);
+                k_chips RUN(m)(g, meets, Q.n, own);
+                for (int it = 0; it < 10; it++) { k_climb RUN(m)(g, own, Q.n, o2); float *x = own; own = o2, o2 = x; }
+                k_settle RUN(m)(own, (int)m, (side *)g.sd);
+            }
+        }
+        lap(1, &t0);
+        ready = g;
     }
-    lap(1, &t0);
-    const size_t np = (size_t)n[0] * n[1] * n[2], nl = np / 8;
+    geo g = ready;
+    t0 = now();
+    const size_t np = (size_t)n[0] * n[1] * n[2], nl = np / ((size_t)cl * cl * cl);
     if (hbn < 8 * np) { free(hb); hb = xalloc(hbn = 8 * np); }
     int small = 8;   /* the same small triangles for the picture and the labels: they carry the leaves */
     while (small < 32 && S.h.step * 1000 / small > 10 * opt.um / opt.sub) small *= 2;
@@ -1469,7 +1489,7 @@ static void piece(const int o[3], const int n[3], out H, const int at[2], const 
         /* cut, then to the host */
         char *d = room(&B[B_O], 32 * nl);
         lab z = {(float *)d, (float *)(d + 4 * nl), (float *)(d + 8 * nl), (float *)(d + 16 * nl), (int8_t *)(d + 20 * nl), (uint8_t *)(d + 23 * nl), (uint8_t *)(d + 24 * nl), NULL, NULL};
-        const int hn[3] = {n[0] / 2, n[1] / 2, n[2] / 2}, ha[2] = {at[0] / 2, at[1] / 2}, hf[2] = {full[0] / 2, full[1] / 2};
+        const int hn[3] = {n[0] / cl, n[1] / cl, n[2] / cl}, ha[2] = {at[0] / cl, at[1] / cl}, hf[2] = {full[0] / cl, full[1] / cl};
         k_cut RUN(nl)(L, lp, hn[0], hn[1], hn[2], a, z);
         ok(cudaMemcpy(hb, d, 25 * nl, cudaMemcpyDeviceToHost), "labels");
         const char *h = hb;
@@ -1519,8 +1539,8 @@ static void box(const char *dir, const double org[3], const double nn[3])
     const double s = opt.um * 1e-3, t0 = now();
     int o[3], n[3];
     for (int d = 0; d < 3; d++) {
-        o[d] = 2 * (int)floor(org[d] / (2 * s) + .5), n[d] = (int)nn[d];
-        if (n[d] < 2 || n[d] & 1) die("%s: --n takes even numbers", dir);
+        o[d] = opt.cell * (int)floor(org[d] / (opt.cell * s) + .5), n[d] = (int)nn[d];
+        if (n[d] < opt.cell || n[d] % opt.cell) die("%s: --n takes multiples of %d, the voxels to a label", dir, opt.cell);
         if (fabs(org[d]) > 1e4 || fabs((double)(o[d]) + n[d]) * opt.sub > 2e9) die("%s: too far out", dir);
     }
     const int side = opt.tile ? opt.tile : n[0] <= 64 ? 512 : 256;   /* how large a piece is made at once */
@@ -1534,16 +1554,18 @@ static void box(const char *dir, const double org[3], const double nn[3])
         snprintf(path, sizeof path, "%s/%s", dir, name[k]);
         if (!(k == 7 ? opt.ct : opt.labels)) { remove(path); continue; }   /* one of an earlier run would not belong to this box */
         f[k] = fopen(path, "wb"); if (!f[k]) die("cannot write %s", path); setvbuf(f[k], NULL, _IOFBF, 1 << 20); }
-    const size_t layer = (size_t)mini(side, n[0]) * n[1] * n[2];
+    const size_t c3 = (size_t)opt.cell * opt.cell * opt.cell, layer = (size_t)mini(side, n[0]) * n[1] * n[2];
     void *h[NF] = {0};
-    for (int k = 0; k < NF; k++) if (f[k]) h[k] = xalloc(el[k] * (k == 7 ? layer : layer / 8));
+    for (int k = 0; k < NF; k++) if (f[k]) h[k] = xalloc(el[k] * (k == 7 ? layer : layer / c3));
     const out H = {h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7]};
+    for (int d = 0; d < 3; d++) boxed.o[d] = o[d], boxed.n[d] = n[d];
+    boxed.fresh = 1;
     for (int z = 0; z < n[0]; z += side) {
         const int nz = mini(side, n[0] - z);
         for (int y = 0; y < n[1]; y += side) for (int x = 0; x < n[2]; x += side)
             piece((int[3]){o[0] + z, o[1] + y, o[2] + x}, (int[3]){nz, mini(side, n[1] - y), mini(side, n[2] - x)}, H, (int[2]){y, x}, (int[2]){n[1], n[2]});
         const size_t c = (size_t)nz * n[1] * n[2];
-        for (int k = 0; k < NF; k++) if (f[k] && fwrite(h[k], el[k], k == 7 ? c : c / 8, f[k]) != (k == 7 ? c : c / 8)) die("%s: cannot write", dir);
+        for (int k = 0; k < NF; k++) if (f[k] && fwrite(h[k], el[k], k == 7 ? c : c / c3, f[k]) != (k == 7 ? c : c / c3)) die("%s: cannot write", dir);
     }
     for (int k = 0; k < NF; k++) { free(h[k]); if (f[k] && fclose(f[k])) die("%s: cannot write", dir); }
     snprintf(path, sizeof path, "%s/box.txt", dir);
@@ -1552,6 +1574,7 @@ static void box(const char *dir, const double org[3], const double nn[3])
     const float air = opt.y.air, sheet = opt.y.sheet;   /* grey: what the painter calls air and papyrus (a histogram's cut), as fitted to 24 boxes of 6 styles, +- 10; the same in every box of a scroll */
     fprintf(b, "um %g\norg %.6f %.6f %.6f\nn %d %d %d\nscroll %s\nseed %u\ngrey %.1f %.1f\n", opt.um, o[0] * s, o[1] * s, o[2] * s, n[0], n[1], n[2], S.h.name[0] ? S.h.name : "unnamed", opt.seed,
         air - 4, air + (sheet - air) * (1 - .64f * opt.y.hollow));
+    if (opt.cell != 2) fprintf(b, "cell %d\n", opt.cell);
     fclose(b);
     printf("%s: %d x %d x %d at %g um, %.2f s\n", dir, n[0], n[1], n[2], opt.um, now() - t0);
 }
@@ -1600,9 +1623,13 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--leaves")) leaves_to = v, opt.labels = 1, opt.ct = 0;
         else if (!strcmp(a, "--leaves-bent")) leaves_to = v, leaves_bent = 1, opt.labels = 1, opt.ct = 0;
         else if (!strcmp(a, "--tile")) opt.tile = atoi(v);
+        else if (!strcmp(a, "--cell")) opt.cell = atoi(v);
         else die("no option %s", a);
     }
     if (!pos[0] || !(opt.um > 0) || (!list && (!pos[1] || !org || !nn))) die("render IN.scr OUTDIR --um U --org Z,Y,X --n NZ,NY,NX [--style FILE --seed N --fray 1 --labels 1 --ct 1 --list FILE --sub N --reach MM --tile N --times] [--leaves FILE: no box, but every leaf round it as a surface, for cross]");
+    if (!opt.cell) opt.cell = 2;
+    if (opt.cell != 2 && opt.cell != 4 && opt.cell != 8) die("--cell 2, 4 or 8: voxels to a label");
+    if (opt.tile % opt.cell) die("--tile: a multiple of --cell");
     if (!opt.sub) opt.sub = opt.um < 3.5 ? 2 : 4;
     if (opt.sub < 1 || opt.sub > 16 || (opt.tile && opt.tile < 16) || opt.tile & 1 || !(opt.reach >= .1 && opt.reach <= 10)) die("--sub 1 .. 16, --tile even and at least 16, --reach .1 .. 10");
 #define X(n, d, e) opt.y.n = (float)(opt.um < 3.5 ? e : d);
@@ -1633,6 +1660,6 @@ int main(int argc, char **argv)
         while (fgets(l, sizeof l, f)) if (sscanf(l, "%2047s %511s %511s", d, x, y) == 3) three(x, a), three(y, b), box(d, a, b);
         fclose(f);
     }
-    if (opt.times) printf("prepare %.3f, rays %.3f, labels %.3f, find %.3f, material %.3f, scanner %.3f s\n", tm[0], tm[1], tm[2], tm[3], tm[4], tm[5]);
+    if (opt.times) printf("prepare %.3f, rays %.3f, labels %.3f, find %.3f, material %.3f, scanner %.3f s; of find and labels: bends %.3f, corners %.3f, items %.3f, samples %.3f s; %.3g quads, %.3g items, %.3g samples\n", tm[0], tm[1], tm[2], tm[3], tm[4], tm[5], tf[0], tf[1], tf[2], tf[3], tw[0], tw[1], tw[2]);
     return 0;
 }
