@@ -97,6 +97,8 @@ The same command goes on to fetch the five real boxes and score all arms and WSM
 | new loses to old | our shapes or damage are wrong | parted layers and strands first (docs/questions.md, "What still looks wrong") |
 | any arm beats WSM v3 | not expected from 3 hours of a small net | a second seed before a word is said about it |
 
+**For the next crushed scrolls:** the crush presses sheets on each other at their bare thickness (.107 mm in the middle, less where it gives), so pressed places come out 93 to 102 um from sheet to sheet, against 132 to 165 in real ones, whose loosened papyrus takes up that room. Tonight's scrolls are widened afterwards (`tools/spread.py`). New ones should be crushed with sheets whose contact thickness is .13 to .16 mm, changing from place to place, while `t` stays the papyrus' own; not tried yet.
+
 **What is likely to hold it back:** real sheets part into strands and ours do not; real scans are coded with loss in cubes of 16^3, whose faces show, and our boxes, painted ones too, have none; the .3 mm between points cannot carry the finest crinkles of real papyrus.
 
 PHerc0332 is not touched in any of this.

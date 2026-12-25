@@ -114,6 +114,25 @@ A first drawing looked right from the face and was wrong in the cut: ribbons lay
 
 One box a real scroll, so its spread within a scroll is not known. Still different: wide air beside clusters of sheets, and sheets pressed together without a line between them (0343P: .75 of the box is papyrus, ours .53 - .60); loose bits curled up in the gaps; ribbons fewer and softer than in Paris 4 and 0500P2. The turn and the greys (`tools/leak.py`, 60 boxes at 9.6 um): r .03 - .09 (limit .3), on the drawing just before the last small change of density and edges; not measured at 2.4 um.
 
+**Pressed places** (`press`, `press_line`; 0 by default, given box by box by `tools/presslist.py`). A net trained on the frayed boxes counts each layer of a sheet as a sheet of its own where real sheets are pressed on each other. In pressed real boxes the line between two sheets is about as dark as the one between a sheet's own two layers, .15 to .45 of the way from papyrus to air for each; ours had .22 and .72. So there is one more smooth field in space, masses of some millimetres. In it
+
+- each sheet swells into its own share of the gap, whatever the two sheets' rays left over is halved between them, and crumbs fill the last 15 um, by the nearer sheet; wide gaps stay open;
+- the same thin broken line is left at the bond of the layers and between two sheets; slits, relief and holes at the faces fade. What still tells the two apart is what tells them apart in real papyrus: the order of the fibres' directions, the thickness, and where the sheets come out of the mass;
+- labels: a swollen sheet's `ph` runs to the border itself, so the turn goes on evenly through a mass; `see` does not fall because the line is gone, only deep inside a mass.
+
+The scroll file has to give way too: crushed sheets end up 93 to 102 um from sheet to sheet where they are pressed, real pressed ones 132 to 165. `tools/spread.py` moves every point outwards along its radius, up to 1.7 times where the sheets are dense and not at all where they are loose. Along a radius the order of all points stays; `cross` found 0 crossings on ten widened scrolls. Loose sheets keep their thickness, and u is stretched with the sheet (half of it under 1.3 times in the densest scrolls, 1.9 at most).
+
+Measured at 9.6 um (voxels 10/50/90 %; "line": how far from papyrus to air the grey falls between two layers of papyrus that touch, in the middle of the places):
+
+| | ours | real pressed boxes |
+|---|---|---|
+| line inside a sheet, three pressed boxes, `press_line` 5 / 12 / 22 | .32 / .35 / .41 | .15 to .45 |
+| line to the next sheet, the same boxes | .31 | .19 to .42 |
+| sheet to sheet where pressed, the same boxes | 9.0/13.5/22.5 | 14 to 17 in the middle |
+| crossings, ten widened scrolls | 0 | |
+
+What misses: 17 to 19 of 100 pressed places are still under 10 voxels from sheet to sheet, so the sheets there are too close. Loose places are a little wide at the far end (33.7 to 35.8 voxels at 90 % against 31.0 on the frayed boxes). Real pressed scrolls have large open pockets right beside the masses, with loose leaves curled in them; ours hardly have any. All of this was measured at 9.6 um only; the pressed places were not yet judged at 2.4 um.
+
 ### Where real unrolls fail, measured
 
 Faults a centimetre of sheet followed, against the average place; unrolls made with WSM v3 (24 December 2026). The judges lean on networks themselves, and this says where faults are, not why.
