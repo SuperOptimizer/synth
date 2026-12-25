@@ -23,4 +23,9 @@ tilt = np.degrees(np.arcsin(np.abs(n[..., 0]).clip(0, 1)))
 print(f"turns and marks {'untouched' if same else 'CHANGED'}; thickness 1/50/99 % {np.percentile(b['t'] / a['t'], [1, 50, 99]).round(3)}; lean of the sheet, degrees, 50/90/99/100 %: {np.percentile(tilt, [50, 90, 99, 100]).round(1)}")
 k = [np.abs((np.diff(b['x'], 2, axis=i) * n[(slice(1, -1), slice(None)) if i == 0 else (slice(None), slice(1, -1))]).sum(-1)) / h**2 for i in (0, 1)]
 print(f"bending 1/mm, 50/90 %: round {np.percentile(k[0], [50, 90]).round(2)}, along the scroll {np.percentile(k[1], [50, 90]).round(2)}")
+N = np.cross(b['x'][1:, :-1] - b['x'][:-1, :-1], b['x'][:-1, 1:] - b['x'][:-1, :-1]); N /= np.linalg.norm(N, axis=-1, keepdims=True) + 1e-30
+N[(b['q'][:-1, :-1] & 1) > 0] = np.nan
+f = np.degrees(np.arccos(np.concatenate([(np.take(N, range(1, N.shape[i]), i) * np.take(N, range(N.shape[i] - 1), i)).sum(-1).ravel() for i in (0, 1)]).clip(-1, 1)))
+f = f[np.isfinite(f)]
+print(f"fold between neighbouring quads: over 60 degrees {100 * (f > 60).mean():.2f} %, over 90 {100 * (f > 90).mean():.3f} %, most {f.max():.0f}"); ok &= (f > 90).mean() < 2e-3
 sys.exit(1 if '--ok' in sys.argv and not ok else 0)

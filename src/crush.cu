@@ -70,7 +70,7 @@ typedef struct {
     int nu, nv, n;
     float h, tmid, rmin, hd;         /* point distance; the middle thickness; the least reach of any point; the furthest corner from a quad's middle */
     float he;                        /* half the longest edge along or across */
-    float kc, ks, kv, kg, kb, ktw, kd, kp, mu, p0, yield, floor, tau;
+    float kc, ks, kv, kg, kb, ktw, kd, kp, mu, p0, yield, floor, tau, fold, hard;
     float *x, *xp, *x0, *xs, *nn, *b, *t, *t0, *kap, *press;
     long long *f;                    /* [n][10]: force, its derivative (6), pressure */
     unsigned *vf, *ee;               /* [n][2] quad; [n][3][2] 3 quad + edge: the nearest on either side */
@@ -472,6 +472,9 @@ HD void invsym(float *m)
     const float a = m[0], b = m[1], c = m[2], d = m[3], e = m[4], f = m[5], A = b * c - f * f, B = e * f - d * c, C = d * f - b * e, det = a * A + d * B + e * C, q = 1 / fmax2(det, 1e-30f);
     m[0] = A * q, m[1] = (a * c - e * e) * q, m[2] = (a * b - d * d) * q, m[3] = B * q, m[4] = C * q, m[5] = (d * e - a * f) * q;
 }
+/* Bending grows stiff where a place is bent much further than it lies at rest, and k_yield lets no rest curvature over `fold`: a sheet as thick as this cannot be folded sharper, and a grid this coarse could not show it.
+   Without that a fold, once begun, drew all bending into one step between points: straight limbs and kinks of up to 160 degrees */
+HD float stiff(const dev *D, v3 e, float h2) { const float r = len(e) / h2 - .5f; return D->kb * (r > 0 ? fmin2(1 + D->hard * r, 40) : 1); }
 /* point i: the force on it g, its own derivative H (6), and within line a those with the next point E (6) and the one after F */
 __device__ static __forceinline__ void point(const dev *D, int i, int a, v3 *g_, float *H, float *E, float *F)
 {
@@ -508,15 +511,23 @@ __device__ static __forceinline__ void point(const dev *D, int i, int a, v3 *g_,
         const v3 P = q[2 * c], M = q[2 * c + 1];
         const int hp = has[2 * c], hm = has[2 * c + 1];
         if (hp && hm) {
-            g = mad(g, sub(sub(add(P, M), mul(p, 2)), mul(ld(D->nn, i), h2 * D->kap[2 * i + c])), 2 * D->kb), hb += 4 * D->kb;
-            if (c == a) eb -= 2 * D->kb;
+            const v3 e = sub(sub(add(P, M), mul(p, 2)), mul(ld(D->nn, i), h2 * D->kap[2 * i + c]));
+            const float k = stiff(D, e, h2);
+            g = mad(g, e, 2 * k), hb += 4 * k;
+            if (c == a) eb -= 2 * k;
         }
         const int i1 = i + st_, i2 = i - st_, far = c ? j < nv - 2 : u < D->nu - 2, far2 = c ? j > 1 : u > 1;
         if (hp && far && (D->fl[i1] & bit)) {
-            g = mad(g, sub(sub(add(ld(D->x, i1 + st_), p), mul(P, 2)), mul(ld(D->nn, i1), h2 * D->kap[2 * i1 + c])), -D->kb), hb += D->kb;
-            if (c == a) eb -= 2 * D->kb, *F = D->kb;
+            const v3 e = sub(sub(add(ld(D->x, i1 + st_), p), mul(P, 2)), mul(ld(D->nn, i1), h2 * D->kap[2 * i1 + c]));
+            const float k = stiff(D, e, h2);
+            g = mad(g, e, -k), hb += k;
+            if (c == a) eb -= 2 * k, *F = k;
         }
-        if (hm && far2 && (D->fl[i2 - st_] & bit)) g = mad(g, sub(sub(add(ld(D->x, i2 - st_), p), mul(M, 2)), mul(ld(D->nn, i2), h2 * D->kap[2 * i2 + c])), -D->kb), hb += D->kb;
+        if (hm && far2 && (D->fl[i2 - st_] & bit)) {
+            const v3 e = sub(sub(add(ld(D->x, i2 - st_), p), mul(M, 2)), mul(ld(D->nn, i2), h2 * D->kap[2 * i2 + c]));
+            const float k = stiff(D, e, h2);
+            g = mad(g, e, -k), hb += k;
+        }
     }
     /* twist: x00 - x10 - x01 + x11 of the quads around */
     if (qpp) g = mad(g, sub(add(p, q[4]), add(q[0], q[2])), -D->ktw), hb += D->ktw, eb -= D->ktw;
@@ -598,7 +609,7 @@ HD float noise(float x, float y, unsigned s)   /* smooth, about -1..1, one swing
     const int i = (int)fx, j = (int)fy;
     return (rnd2(i, j, s) * (1 - u) + rnd2(i + 1, j, s) * u) * (1 - v) + (rnd2(i, j + 1, s) * (1 - u) + rnd2(i + 1, j + 1, s) * u) * v;
 }
-__global__ void k_yield(dev D, unsigned seed, float crinkle, float wave)
+__global__ void k_yield(dev D, unsigned seed, float crinkle, float wave, float fine)
 {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= D.n) return;
@@ -606,11 +617,15 @@ __global__ void k_yield(dev D, unsigned seed, float crinkle, float wave)
     const v3 p = ld(D.x, i), n = ld(D.nn, i);
     const float ih2 = 1 / (D.h * D.h);
     const float c = crinkle == 0 ? 0 : crinkle * noise((float)u * D.h / wave, (float)j * D.h / wave, seed) * (.5f + .5f * noise((float)u * D.h / (9 * wave), (float)j * D.h / (9 * wave), seed ^ 77));
+    const float c2 = crinkle * fine;   /* and finer ones, each way by itself */
+    float w2[2] = {0, 0};
+    if (c2 != 0) for (int a = 0; a < 2; a++) w2[a] = noise((float)u * D.h / (.42f * wave), (float)j * D.h / (.42f * wave), seed ^ (a ? 1234567u : 7654321u));
     for (int a = 0; a < 2; a++) {
         const int st_ = a ? 1 : nv, bit = a ? HAS_V : HAS_U;
         if (!(D.fl[i] & bit) || (a ? j : u) == 0 || !(D.fl[i - st_] & bit)) continue;
         const float k = dot(sub(add(ld(D.x, i + st_), ld(D.x, i - st_)), mul(p, 2)), n) * ih2, k0 = D.kap[2 * i + a], e = k - k0;
-        D.kap[2 * i + a] = k0 + (e > D.yield ? e - D.yield : e < -D.yield ? e + D.yield : 0) + (a ? -c : c);
+        const float to = k0 + (e > D.yield ? e - D.yield : e < -D.yield ? e + D.yield : 0) + (a ? -c : c) + c2 * (a ? w2[1] : w2[0]);
+        D.kap[2 * i + a] = to > D.fold ? D.fold : to < -D.fold ? -D.fold : to;
     }
     const float q = (float)D.f[10 * (long long)i + 9] / FIX * .25f / D.p0, t0 = D.t0[i];
     if (q > D.press[i]) D.press[i] = q;
@@ -735,8 +750,8 @@ typedef struct {
     double z;                  /* where along the height, 0..1 */
     double crinkle;
 } event;
-typedef struct { double ks, kv, kg, kb, ktw, kd, mu, p0, yield, floor, tau, push, wave; int iters, rest; } options;
-static options opt = {15, 12, 1, .3, .1, .002, .4, .01, .15, .38, .5, .15, 2.5, 8, 150};
+typedef struct { double ks, kv, kg, kb, ktw, kd, mu, p0, yield, floor, tau, push, wave, fine, fold, hard, crinkle; int iters, rest; } options;
+static options opt = {15, 12, 1, .09, .03, .002, .4, .005, .15, .38, .5, .15, 1.8, 1, 3, 8, 3, 8, 150};   /* bending soft: how short the wrinkles are depends on it (docs/style-measured.md, bending) */
 typedef struct {   /* all that changes and is not a point; saved with the points */
     int64_t version, level, ev, step, done, nev, total;
     uint64_t seed;
@@ -832,7 +847,7 @@ static void device_for(const grid *g)
     /* a point stands for h^2 of sheet: contact grows with it, stretching along and across does not, bending falls */
     const float s = (float)(g->h * g->h / .09);
     D.kc = s, D.kp = 2 * s, D.kd = (float)opt.kd * s, D.p0 = (float)opt.p0 * s, D.ks = (float)opt.ks, D.kv = (float)opt.kv, D.kg = (float)opt.kg, D.kb = (float)opt.kb / s, D.ktw = (float)opt.ktw / s;
-    D.mu = (float)opt.mu, D.yield = (float)opt.yield, D.floor = (float)opt.floor, D.tau = (float)opt.tau;
+    D.mu = (float)opt.mu, D.yield = (float)opt.yield, D.floor = (float)opt.floor, D.tau = (float)opt.tau, D.fold = (float)fmin(opt.fold, .9 / g->h), D.hard = (float)(opt.hard * g->h / .3);
     double tm = 0;
     float least = 1e9f;
     for (size_t i = 0; i < n; i++) tm += g->t0[i], least = fmin2(least, g->t0[i]);
@@ -943,17 +958,17 @@ static event ev(int kind, double amount)
     e.kind = kind, e.amount = amount, e.angle = between(0, 180), e.tilt = kind == SIDE ? between(-6, 6) : between(-4, 4), e.z = between(.2, .8);
     if (kind == SIDE && rnd() < .5) e.rb = between(150, 600);   /* a roller, pressing most at one height */
     if (kind == SIDE && rnd() < .3) e.ra = between(60, 200);
-    e.crinkle = between(.2, 2);
+    e.crinkle = opt.crinkle * between(.2, 2);
     return e;
 }
 static void program(state *s, const char *list)
 {
-    rs = s->seed * 0x9E3779B97F4A7C15ull + 99;
+    rs = s->seed * 0x2545F4914F6CDD1Dull + 99, rs = (rs ^ rs >> 31) * 0xD6E8FEB86659FD93ull, rs ^= rs >> 32;   /* (not a multiple of rnd's own step: seeds 1 and 2 would draw the same dials, one place on) */
     if (!list) {
-        /* about what whole real scrolls show (docs/style-measured.md): flattened, wrinkled as much along the axis as round it, a middle lean of 7 - 33 degrees */
+        /* about what whole real scrolls show (docs/style-measured.md; the figures of 9 um scans, none of a scroll of the ladder): flattened, wrinkled as much round the axis as along it, a middle lean of 9 - 42 degrees */
         s->e[s->nev++] = ev(SIDE, between(.12, .45));
         if (rnd() < .85) s->e[s->nev++] = ev(END, between(.03, .15));
-        if (rnd() < .4) s->e[s->nev++] = ev(SHRINK, between(.03, .1));
+        if (rnd() < .9) s->e[s->nev++] = ev(SHRINK, between(.05, .16));   /* the way round gets too long: wrinkles in the slice */
         if (rnd() < .4) s->e[s->nev++] = ev(SQUEEZE, between(.0005, .002));
         if (rnd() < .6) { event b = ev(SIDE, between(.05, .25)); b.angle = s->e[0].angle + between(-40, 40); s->e[s->nev++] = b; }
         if (rnd() < .5) { event b = ev(LEAN, between(15, 75)); b.angle = s->e[0].angle; s->e[s->nev++] = b; }
@@ -1070,7 +1085,7 @@ static void save(state *s, grid *g)
     FILE *f = fopen(p, "wb");
     const size_t n = (size_t)g->nu * g->nv;
     const int64_t dim[2] = {g->nu, g->nv};
-    int ok = f && fwrite("crushck3", 8, 1, f) == 1 && fwrite(s, sizeof *s, 1, f) == 1 && fwrite(dim, 16, 1, f) == 1 && fwrite(&g->h, 8, 1, f) == 1 && fwrite(g->x, 12, n, f) == n && fwrite(g->t, 4, n, f) == n
+    int ok = f && fwrite("crushck4", 8, 1, f) == 1 && fwrite(s, sizeof *s, 1, f) == 1 && fwrite(dim, 16, 1, f) == 1 && fwrite(&g->h, 8, 1, f) == 1 && fwrite(g->x, 12, n, f) == n && fwrite(g->t, 4, n, f) == n
         && fwrite(g->t0, 4, n, f) == n && fwrite(g->kap, 8, n, f) == n && fwrite(g->press, 4, n, f) == n && fwrite(g->fl, 1, n, f) == n;
     if (f) ok &= !fclose(f);
     remove(ckpt);
@@ -1082,7 +1097,7 @@ static int load(const char *path, state *s, grid *g)
     char m[8];
     int64_t dim[2];
     double h;
-    if (!f || fread(m, 8, 1, f) != 1 || memcmp(m, "crushck3", 8) || fread(s, sizeof *s, 1, f) != 1 || s->version != 1 || fread(dim, 16, 1, f) != 1 || fread(&h, 8, 1, f) != 1) return 1;
+    if (!f || fread(m, 8, 1, f) != 1 || memcmp(m, "crushck4", 8) || fread(s, sizeof *s, 1, f) != 1 || s->version != 1 || fread(dim, 16, 1, f) != 1 || fread(&h, 8, 1, f) != 1) return 1;
     galloc(g, (int)dim[0], (int)dim[1], h);
     const size_t n = (size_t)g->nu * g->nv;
     const int ok = fread(g->x, 12, n, f) == n && fread(g->t, 4, n, f) == n && fread(g->t0, 4, n, f) == n && fread(g->kap, 8, n, f) == n && fread(g->press, 4, n, f) == n && fread(g->fl, 1, n, f) == n;
@@ -1111,7 +1126,8 @@ static int usage(void)
 {
     fprintf(stderr, "usage: crush IN.scr OUT.scr --seed N [--loads side=.4:angle=30:rb=200,lean=60,shrink=.05:z=.8,end=.03,squeeze=.001,settle=.0005] [--levels 1..3: start at 1, 2, 4 x the point distance]\n"
         "  [--ckpt FILE --every STEPS] [--resume FILE] [--stop STEPS | --seconds S: save, stop, write what there is, exit 3] [--iters N a step] [--rest N at the end] [--push MM a step] [--check: look for crossings after every step]\n"
-        "  [--soft S: 1 as papyrus, less is softer] [--floor F: thickness left at most pressure] [--yield K 1/mm] [--mu M] [--wave MM: of the crinkles]\n");
+        "  [--soft S: 1 as papyrus, less is softer] [--floor F: thickness left at most pressure] [--yield K 1/mm] [--mu M] [--wave MM: of the crinkles]\n"
+        "  [--crinkle K: times the crinkles' strength] [--fine F: share of a second, finer crinkle] [--fold 1/mm: the sharpest rest shape kept] [--hard H: the sheet stiffens where it is bent over .5/mm]\n");
     return 2;
 }
 int main(int argc, char **argv)
@@ -1132,6 +1148,7 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--seconds")) seconds = atof(v);
         else if (!strcmp(a, "--iters")) opt.iters = atoi(v); else if (!strcmp(a, "--rest")) opt.rest = atoi(v); else if (!strcmp(a, "--push")) opt.push = atof(v); else if (!strcmp(a, "--soft")) soft = atof(v);
         else if (!strcmp(a, "--floor")) opt.floor = atof(v); else if (!strcmp(a, "--yield")) opt.yield = atof(v); else if (!strcmp(a, "--wave")) opt.wave = atof(v); else if (!strcmp(a, "--mu")) opt.mu = atof(v);
+        else if (!strcmp(a, "--fine")) opt.fine = atof(v); else if (!strcmp(a, "--fold")) opt.fold = atof(v); else if (!strcmp(a, "--hard")) opt.hard = atof(v); else if (!strcmp(a, "--crinkle")) opt.crinkle = atof(v);
         else return usage();
     }
     if (!in || !out || levels < 1 || levels > 4) return usage();
@@ -1236,7 +1253,7 @@ int main(int argc, char **argv)
                 longest = u2f(cnt(C_STRETCH));
                 if (longest < 1.02f) break;
             }
-            RUN(k_yield, D.n, D, seed, (float)(e->crinkle * part * go), (float)opt.wave);
+            RUN(k_yield, D.n, D, seed, (float)(e->crinkle * part * go), (float)opt.wave, (float)opt.fine);
             S.step++, S.done++, S.at += part * go;
             if (S.done % 10 == 0 || check || S.at >= 1 - 1e-9) {
                 if (check) find(1);
@@ -1262,7 +1279,7 @@ int main(int argc, char **argv)
         if (k % 10 == 0) RUN(k_copy, 3 * D.n, D.x0, D.x, 3 * D.n);
         mv = iterate(&L);
         if (!k) first = mv;
-        if (k % 10 == 9) RUN(k_yield, D.n, D, seed, 0, (float)opt.wave);
+        if (k % 10 == 9) RUN(k_yield, D.n, D, seed, 0, (float)opt.wave, (float)opt.fine);
         if (k == opt.rest - 1 && k < most) {   /* longer if an edge is still too long */
             zero(C_STRETCH, 0);
             RUN(k_stretch, D.n, D);

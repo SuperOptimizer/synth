@@ -36,6 +36,8 @@ cp $O/b.scr $O/once.scr;                             c "the same again" $O/s.scr
 cmp $O/b.scr $O/once.scr && echo "ok: the same seed gives the same bytes"
 out/crush $O/s.scr $O/b.scr --seed 1 --loads side=.5:angle=30:$F --rest 60 --ckpt $O/ck --stop 3 > /dev/null || true; out/crush $O/s.scr $O/b.scr --resume $O/ck > /dev/null
 cmp $O/b.scr $O/once.scr && echo "ok: stopped after three steps and gone on: the same bytes"
+for k in 1 2; do out/crush $O/s.scr $O/x.scr --seed $k --ckpt $O/ck2 --stop 1 2>/dev/null | grep '^load' | sed 's/^load .: [a-z]* \([0-9.]*\).*/\1/' > $O/dials$k || true; done
+[ -s $O/dials1 ] && ! grep -qxFf $O/dials1 $O/dials2 || { echo "FAILED: neighbouring seeds share their loads"; exit 1; }; echo "ok: neighbouring seeds have loads of their own"
 c "crinkled, then leaning" $O/s.scr side=.3:angle=0:crinkle=.3,lean=50:angle=0:z=.5 --rest 60
 c "pressed from the ends" $O/s.scr end=.1:$F --rest 60
 [ -n "${SHORT:-}" ] && exit 0
