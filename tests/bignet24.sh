@@ -37,7 +37,7 @@ awk '/^val 300 net / { print; for (i = 1; i <= NF; i++) if ($i == "right") { ok 
 out/bignet check $T/w/net.nwc $T/vl --side 96 --val-n 2 > $T/wc.log 2>&1 || { tail -3 $T/wc.log; fail check; }
 awk '/^check 0 (net|distance) / { for (i = 1; i <= NF; i++) if ($i == "right") n += $(i + 1) > .95 } END { exit n != 2 }' $T/wc.log || fail "check: the net and distance know a plain spiral"
 out/bignet window $T/n/net.nwc $T/vl $T/w.tsv --sides 64,96 --outer 128 --empty 1 --n 1 --rad 24 > $T/wi.log 2>&1 || { tail -3 $T/wi.log; fail window; }
-awk -F'\t' '$2 == "plain" && $4 == "distance" { d = $17 > 1000 && $17 == $18 } $2 == "plain" && $3 == 96 { e = $18 > .95 * $17 } $2 ~ /^blank/ && $3 == 96 { b = $17 > 10 } END { exit !(d && e && b) }' $T/w.tsv || fail "the window's table"
+awk -F'\t' '$2 == "plain" && $4 == "distance" { d = $17 > 1000 && $17 == $18 } $2 == "plain" && $3 == 96 { e = $18 > .95 * $17 } $2 ~ /^blank/ && $3 == 96 { b = $17 > 10 } $2 == "plain" && $4 != "distance" && $3 == 96 { u = $22 > 0 && $23 >= $22 && $23 <= $17 } END { exit !(d && e && b && u) }' $T/w.tsv || fail "the window's table"
 # 6. tiles: a scan at the net's voxel, turned about, and one twice as coarse
 out/bignet tiles $T/n/net.nwc $T/v/ct.u8 136 136 136 $T/vt --tile 64 --overlap 16 --margin 8 --tta 0,13 > $T/t.log 2>&1 || { tail -3 $T/t.log; fail tiles; }
 "$P" tests/bigtiles.py $T/v $T/vt .95; "$P" tests/bigtiles.py $T/v $T/vt/t13 .95

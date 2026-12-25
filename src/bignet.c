@@ -2,7 +2,7 @@
    it is asked for, and the test of whether it needs what it sees. docs/bignet.md.
 
      bignet train LIST OUT [--val LIST] [--side 512] [--batch 1] [--steps 20000] [--lr 4e-4] [--warmup 200] [--minutes M] [--w 16,64,128,192,320] [--enc 0,1,2,2,2] [--dec 0,1,1,1] [--att 8] [--attw 384] [--rb 0]
-        [--hot .08] [--hotw 2] [--cut .2] [--far 1] [--scale .9,1.25] [--hard 0] [--touch 2] [--gap .2] [--circ .2] [--perm 1] [--grey 1] [--val-n 4] [--val-every 1000] [--save 500] [--workers 6] [--serve 1] [--seed 1] [--fixed N]
+        [--hot .08] [--hotw 2] [--cut .2] [--far 1] [--scale .9,1.25] [--hard 0] [--touch 2] [--gap .2] [--circ .2] [--perm 1] [--grey 1] [--val-n 4] [--val-every 1000] [--save 500] [--workers 6] [--serve 1] [--until N: stop there, the learning rate still that of --steps] [--seed 1] [--fixed N]
         w: channels at 1/2, 1/4 ..; enc, dec: residual blocks a level on the way in and out; att: attention blocks over all of the coarsest cells; rb: plain residual blocks in their place
         hot: the share of a window made unreadable in blobs (blanked, blurred, fused) where only the surroundings give the turn, hotw: what such a cell counts; cut: windows with a side cut off; far: what pairs over 80 voxels apart count
         serve: each window drawn is used in so many steps, 8 steps apart, turned and mirrored another way each time (where drawing is slower than the card)
@@ -130,6 +130,22 @@ static void signpen(bwin *w, double conv_)
 static float GA[NGA];
 static void noise_init(void) { uint64_t s = 77; for (int i = 0; i < NGA; i++) GA[i] = (float)(sqrt(-2 * log(1 - ru(&s))) * cos(2 * M_PI * ru(&s))); }
 /* a ball (half axes r) round c made unreadable. kind 1: one grey and noise; 2: a box mean over 2 rad + 1 voxels, three times; 3: the gaps filled to papyrus' grey. What is empty stays empty */
+/* lines i0 .. i1 - 1 of a box blur along axis a: the lines are each their own, so threads may share them */
+typedef struct { float *t; const int64_t *E; int a, rad; int64_t i0, i1; } bljob;
+static void *blurlines(void *p_)
+{
+    const bljob *w = p_;
+    const int64_t *E = w->E, st[3] = {E[1] * E[2], E[2], 1}, n = E[w->a], sa = st[w->a], rad = w->rad;
+    const int b = w->a == 0, d = w->a == 2 ? 1 : 2;
+    double *q = xm(8 * (size_t)(n + 1));
+    for (int64_t i = w->i0; i < w->i1; i++) for (int64_t j = 0; j < E[d]; j++) {
+        float *p = w->t + i * st[b] + j * st[d];
+        q[0] = 0;
+        for (int64_t k = 0; k < n; k++) q[k + 1] = q[k] + (double)p[k * sa];
+        for (int64_t k = 0; k < n; k++) { const int64_t f = k - rad < 0 ? 0 : k - rad, g = k + rad + 1 > n ? n : k + rad + 1; p[k * sa] = (float)((q[g] - q[f]) / (double)(g - f)); }
+    }
+    return free(q), nullptr;
+}
 static void blob(uint8_t *u, uint8_t *hot, int64_t N, int64_t B0, const double c[3], const double r[3], int kind, int rad, const float grey[3], uint64_t *s)
 {
     int64_t lo[3], hi[3], e[3];
@@ -140,18 +156,18 @@ static void blob(uint8_t *u, uint8_t *hot, int64_t N, int64_t B0, const double c
         for (int a = 0; a < 3; a++) { const int64_t p = 3 * rad; L[a] = lo[a] - p < 0 ? 0 : lo[a] - p; E[a] = (hi[a] + p > N ? N : hi[a] + p) - L[a]; }
         t = xm(4 * (size_t)(E[0] * E[1] * E[2]));
         for (int64_t z = 0; z < E[0]; z++) for (int64_t y = 0; y < E[1]; y++) for (int64_t x = 0; x < E[2]; x++) t[(z * E[1] + y) * E[2] + x] = u[((L[0] + z) * N + L[1] + y) * N + L[2] + x];
-        const int64_t st[3] = {E[1] * E[2], E[2], 1}, mx = E[0] > E[1] ? (E[0] > E[2] ? E[0] : E[2]) : E[1] > E[2] ? E[1] : E[2];
-        double *q = xm(8 * (size_t)(mx + 1));
         for (int pass = 0; pass < 3; pass++) for (int a = 0; a < 3; a++) {
-            const int b = a == 0, d = a == 2 ? 1 : 2;
-            for (int64_t i = 0; i < E[b]; i++) for (int64_t j = 0; j < E[d]; j++) {
-                float *p = t + i * st[b] + j * st[d];
-                q[0] = 0;
-                for (int64_t k = 0; k < E[a]; k++) q[k + 1] = q[k] + (double)p[k * st[a]];
-                for (int64_t k = 0; k < E[a]; k++) { const int64_t f = k - rad < 0 ? 0 : k - rad, g = k + rad + 1 > E[a] ? E[a] : k + rad + 1; p[k * st[a]] = (float)((q[g] - q[f]) / (double)(g - f)); }
+            enum { MT = 32 };
+            const int64_t n = E[a == 0];
+            const int nt_ = E[0] * E[1] * E[2] < 20000000 ? 1 : n < MT ? (int)n : MT;   /* (training's are small, and made by many threads already) */
+            bljob w[MT];
+            pthread_t th[MT];
+            for (int k = 0; k < nt_; k++) {
+                w[k] = (bljob){t, E, a, rad, n * k / nt_, n * (k + 1) / nt_};
+                if (k + 1 == nt_) blurlines(w + k); else if (pthread_create(th + k, nullptr, blurlines, w + k)) die("no thread", nullptr);
             }
+            for (int k = 0; k + 1 < nt_; k++) pthread_join(th[k], nullptr);
         }
-        free(q);
     }
     for (int64_t z = lo[0]; z < hi[0]; z++) for (int64_t y = lo[1]; y < hi[1]; y++) {
         const double az = ((double)z - c[0]) / r[0], ay = ((double)y - c[1]) / r[1], d0 = az * az + ay * ay;
@@ -420,7 +436,7 @@ static blosses blossl(const outs *o, const blab *y, const float *pen_, int64_t B
     l.band = nt_mean_all(nt_div(sm(nt_mul(bce(o->band, y->tb), wb)), nb));
     l.sheet = nt_mean_all(nt_div(sm(nt_mul(bce(o->sheet, ts), wb)), nb));
     l.q = nt_mean_all(nt_div(sm(nt_mul(nt_square(nt_sub(o->q, q)), wq)), nt_adds(sm(wq), 1)));
-    nt hand = nt_detach(nt_where(up, nt_const(1), nt_const(-1))), r = nt_detach(nt_sub(o->ph, nt_mul(t, hand))), wp = nt_mul(ts, wb), e = nt_const(0);
+    nt hand = nt_detach(nt_where(up, nt_const(1), nt_const(-1))), r = nt_detach(nt_sub(o->ph, nt_mul(t, hand))), wp = nt_mul(ts, nt_cast(nt_gt(wb, nt_const(0)), NT_F32)), e = nt_const(0);   /* (`sure` counts unreadable places in full: there above all it must say that it does not know) */
     for (int x = 2; x < 5; x++) {
         nt g = nt_cast(nt_lt(nt_abs(nt_sub(cut(r, x, SD, H), cut(r, x, 0, H - SD))), nt_const(.3)), NT_F32), m = nt_mul(cut(wp, x, SD, H), cut(wp, x, 0, H - SD));
         g = nt_mul(g, nt_cast(nt_gt(cut(ww, x, 0, H - SD), nt_const(.12)), NT_F32));
@@ -441,7 +457,9 @@ static blosses bloss(const outs *o, const bwin *w, int64_t B, const float *circ)
 /* ---- the scores ---- */
 /* pairs of sound papyrus along the axes in cells lo .. hi - 1 of a window of h cells a side, 12, 32, 64, 128, 256 and 384 voxels apart: how many, how many over half a turn off; and of pairs 12 voxels and over .75 of a
    turn apart how many, right. sel: only pairs with both ends marked there (null: all). ph null: plain distance. The truth's arrays have hw cells a side and the window's cell 0 at their cell of; the sign is one for all */
-enum { KD = 6, K_N = 0, K_OFF = KD, K_NN = 2 * KD, K_NR, K_T, K_P, NK };
+enum { KD = 6, K_N = 0, K_OFF = KD, K_NN = 2 * KD, K_NR, K_T, K_P, K_SN, K_SR, K_MR, NK };   /* K_SN: of the next sheets how many the net is sure of, K_SR: of these right, K_MR: right when plain distance speaks where it is not sure */
+static const float *SURE;   /* for bjudge: the net's `sure` (over 0: more likely right than not) beside its ph, or null */
+static double SUD;          /* and distance's turns a cell */
 static int KJ[KD] = {6, 16, 32, 64, 128, 192}, HV = 2;   /* HV: a cell in voxels of 9.6 um, or 1 */
 static void scales(void)   /* pairs the same way apart in um whether a cell is 19.2 or 9.6 of them */
 {
@@ -478,7 +496,7 @@ static void bjudge(const float *ph, int64_t h, const bwin *w, int64_t hw, int64_
         if (!w->pap[I] || !w->pap[K] || (sel && (!sel[I] || !sel[K]))) continue;
         const double dt = w->t[K] - w->t[I], dp = ph ? k_ * (double)(ph[j] - ph[i]) : (double)D * DIST(I, K, a) * k_, e = fabs(dp - dt);
         o[K_N + k]++, o[K_OFF + k] += e > .5;
-        if (!k && fabs(dt) > .75) o[K_NN]++, o[K_NR] += e < .5;
+        if (!k && fabs(dt) > .75) { const int s = !ph || !SURE || SURE[i] > 0; o[K_NN]++, o[K_NR] += e < .5, o[K_SN] += s, o[K_SR] += s && e < .5, o[K_MR] += s ? e < .5 : fabs((double)D * DIST(I, K, a) * SUD - dt) < .5; }
         if (k == 1 && fabs(dt) > 1) o[K_T] += fabs(dt), o[K_P] += dt < 0 ? -dp : dp;
     }
 }
@@ -545,26 +563,30 @@ static void brow(FILE *f, int64_t step, const char *nm, const double *o)
     char l[700];
     int n = snprintf(l, sizeof l, "%s %lld %-13s over 1/2 turn off at %d %d %d %d %d %d voxels", f ? "val" : "check", (long long)step, nm, KJ[0] * HV, KJ[1] * HV, KJ[2] * HV, KJ[3] * HV, KJ[4] * HV, KJ[5] * HV);
     for (int k = 0; k < KD; k++) n += snprintf(l + n, sizeof l - (size_t)n, o[K_N + k] > 0 ? " %.4f" : " -", o[K_OFF + k] / fmax(o[K_N + k], 1));
-    snprintf(l + n, sizeof l - (size_t)n, " | next sheet right %.4f | turns kept %.3f\n", o[K_NR] / fmax(o[K_NN], 1), o[K_P] / fmax(o[K_T], 1e-9));
+    snprintf(l + n, sizeof l - (size_t)n, " | next sheet right %.4f | turns kept %.3f | sure of %.3f, correct there %.4f, with distance elsewhere %.4f\n", o[K_NR] / fmax(o[K_NN], 1), o[K_P] / fmax(o[K_T], 1e-9), o[K_SN] / fmax(o[K_NN], 1), o[K_SR] / fmax(o[K_SN], 1), o[K_MR] / fmax(o[K_NN], 1));
     fputs(l, stdout);
     if (f) fputs(l, f), fflush(f);
 }
 static void bvalidate(int64_t step, FILE *f)
 {
-    float *ph = xm(4 * (size_t)H3);
+    float *ph = xm(4 * (size_t)H3), *su = xm(4 * (size_t)H3);
     double s[NK] = {0}, d[NK] = {0}, sh[NK] = {0}, dh[NK] = {0};
     for (int v = 0; v < VN; v++) {
         bwin *w = &BV[v];
         nt fg;
-        nt_step_begin(), nt_out(LOOK ? bnetf(folded(w->u, w->ms, 1, S), folded(BL_[v], BLM + 2 * v, 1, LOOK), 1).ph : anet(w->u, w->ms, 1, &fg).ph, ph), nt_step_end();
+        nt_step_begin();
+        const outs a = LOOK ? bnetf(folded(w->u, w->ms, 1, S), folded(BL_[v], BLM + 2 * v, 1, LOOK), 1) : anet(w->u, w->ms, 1, &fg);
+        nt_out(a.ph, ph), nt_out(a.sure, su), nt_step_end();
         const double g = bsign(ph, H, w, H, 0, 0, H), k = bdens(w, H, 0, H);
+        SURE = su, SUD = k;
         bjudge(ph, H, w, H, 0, 0, H, nullptr, g, s), bjudge(nullptr, H, w, H, 0, 0, H, nullptr, k, d);
         if (v & 1) bjudge(ph, H, w, H, 0, 0, H, w->hot, g, sh), bjudge(nullptr, H, w, H, 0, 0, H, w->hot, k, dh);
     }
-    brow(f, step, "net", s), brow(f, step, "distance", d), brow(f, step, "net, blobs", sh), brow(f, step, "dist., blobs", dh), fflush(stdout), free(ph);
+    brow(f, step, "net", s), brow(f, step, "distance", d), brow(f, step, "net, blobs", sh), brow(f, step, "dist., blobs", dh), fflush(stdout), free(ph), free(su), SURE = nullptr;
 }
 
 /* ---- options, the net's file ---- */
+static int64_t UNTIL;   /* a run stops after so many steps, its learning rate still that of --steps: for growing in stages */
 static struct { const char *vl; int64_t warm, save, ve, side; int nw, infer; double lr, mins, wd, ema; } O = {nullptr, 200, 500, 1000, 512, 6, 0, 4e-4, 0, .01, .999};
 static void cells(void)
 {
@@ -582,7 +604,7 @@ static void bopts(int argc, char **argv, int i0)
     for (int i = i0; i < argc; i += 2) {
         const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : nullptr;
         if (!v) die("no value for", a);
-        const struct { const char *n; double *d; int64_t *l; int *i; } Q[] = {{"--steps", .l = &STEPS}, {"--lr", .d = &O.lr}, {"--batch", .l = &BATCH}, {"--side", .l = &O.side}, {"--att", .i = &ATT}, {"--attw", .i = &ATW}, {"--rb", .i = &RB},
+        const struct { const char *n; double *d; int64_t *l; int *i; } Q[] = {{"--steps", .l = &STEPS}, {"--until", .l = &UNTIL}, {"--lr", .d = &O.lr}, {"--batch", .l = &BATCH}, {"--side", .l = &O.side}, {"--att", .i = &ATT}, {"--attw", .i = &ATW}, {"--rb", .i = &RB},
             {"--minutes", .d = &O.mins}, {"--warmup", .l = &O.warm}, {"--hard", .d = &HARD}, {"--touch", .d = &TOUCH}, {"--gap", .d = &GAP}, {"--circ", .d = &CIRC}, {"--perm", .i = &PERM}, {"--grey", .i = &GREY}, {"--val-n", .i = &VN},
             {"--val-every", .l = &O.ve}, {"--save", .l = &O.save}, {"--workers", .i = &O.nw}, {"--fixed", .i = &FIXED}, {"--serve", .i = &SERVE}, {"--pool", .i = &NPOOL}, {"--fresh", .i = &FRESH}, {"--round", .i = &ROUND}, {"--wd", .d = &O.wd}, {"--ema", .d = &O.ema},
             {"--hot", .d = &HOT}, {"--hotw", .d = &HOTW}, {"--cut", .d = &CUT}, {"--far", .d = &FAR}, {"--infer", .i = &O.infer},
@@ -834,7 +856,7 @@ static int cmd_btrain(int argc, char **argv, int plan)
         fprintf(lf, "\t%.3f\t%.3f\n", sqrt((double)gn2), now() - t0), na++;
         if (!CARD) atomic_store(&Q[s % BQ].full, 0), atomic_store(&Q[s % BQ].left, (int)BATCH);
         atomic_fetch_add(&DONE, 1);
-        const int end = s + 1 == STEPS || (O.mins > 0 && now() - t00 > 60 * O.mins), check = VN && ((s + 1) % O.ve == 0 || s + 1 == STEPS);
+        const int end = s + 1 == STEPS || s + 1 == UNTIL || (O.mins > 0 && now() - t00 > 60 * O.mins), check = VN && ((s + 1) % O.ve == 0 || s + 1 == STEPS);
         if ((s + 1) % 50 == 0 || end) {
             fflush(lf), printf("step %lld loss %.4f: turns %.4f (far %.4f) band %.4f sheet %.4f Q %.4f sure %.4f | %.3f s a step (waits %.3f, makes windows %.3f)\n", (long long)s + 1, av[0] / na, av[1] / na, av[2] / na, av[3] / na, av[4] / na, av[5] / na, av[6] / na, (now() - tl) / na, tw / na, tm / na), fflush(stdout);
             memset(av, 0, sizeof av), na = 0, tw = tm = 0, tl = now();
@@ -918,11 +940,11 @@ static int cmd_window(int argc, char **argv, int far)
     if (MID > HW) die("--sides, --outer: smaller than the middle that is scored", nullptr);
     FILE *f = fopen(argv[4], "w");
     if (!f) die("cannot write", argv[4]);
-    fprintf(f, "window\tplace\tside\twho"); for (int k = 0; k < KD; k++) fprintf(f, "\tn%d", HV * KJ[k]); for (int k = 0; k < KD; k++) fprintf(f, "\toff%d", HV * KJ[k]); fprintf(f, "\tnext_n\tnext_right\tturns\tkept\n");
+    fprintf(f, "window\tplace\tside\twho"); for (int k = 0; k < KD; k++) fprintf(f, "\tn%d", HV * KJ[k]); for (int k = 0; k < KD; k++) fprintf(f, "\toff%d", HV * KJ[k]); fprintf(f, "\tnext_n\tnext_right\tturns\tkept\tsure_n\tsure_right\tmixed_right\n");
     bready(argv[2]);
     bwin w = bwalloc(1), other = bwalloc(1);
     uint8_t *u = nt_host_alloc((size_t)(W * W * W)), *c = nt_host_alloc((size_t)(W * W * W)), *sm_ = far ? xm((size_t)(W * W * W)) : nullptr, *keep = xm((size_t)(HW * HW * HW));
-    float *ph = xm(4 * (size_t)(HW * HW * HW)), *p0 = xm(4 * (size_t)(HW * HW * HW));
+    float *ph = xm(4 * (size_t)(HW * HW * HW)), *p0 = xm(4 * (size_t)(HW * HW * HW)), *su = xm(4 * (size_t)(HW * HW * HW));
     int made = 0;
     double qc = 0;
     for (int v = 0; v < N; v++) {
@@ -941,7 +963,7 @@ static int cmd_window(int argc, char **argv, int far)
             made++, qc += pl ? q : 0;
             if (far && bmake(&other, 1, rn(&r), 0, 0, &BL[1][(v + 1) % NB[1]], nullptr)) { printf("window %d: no other box's window\n", v); continue; }
             const int64_t of = HW / 2 - MID / 2;
-            const double dk = bdens(&w, HW, HW / 2 - SR, HW / 2 + SR), mid[3] = {(double)W / 2, (double)W / 2, (double)W / 2};
+            const double dk = bdens(&w, HW, HW / 2 - SR, HW / 2 + SR), dw_ = bdens(&w, HW, 0, HW), mid[3] = {(double)W / 2, (double)W / 2, (double)W / 2};
             const float gy[3] = {w.ms[0], w.ms[0] + 1 / w.ms[1], 6};
             const int cr = CARD;   /* one kind more: the crushed cells alone */
             for (int kind = 0; kind < (pl ? 1 : 4 + cr); kind++) for (int ir = 0; ir < (kind && kind < 4 ? nr : 1); ir++) {
@@ -953,7 +975,7 @@ static int cmd_window(int argc, char **argv, int far)
                 const uint8_t *sel = pl || kind == 4 ? w.crk : kind ? w.hot : nullptr;
                 double z[NK] = {0};
                 bjudge(nullptr, HW, &w, HW, 0, of, of + MID, sel, dk, z), trow_(f, v, nm, 0, "distance", z);
-                if (!far) memset(z, 0, sizeof z), bjudge(nullptr, HW, &w, HW, 0, of, of + MID, sel, bdens(&w, HW, 0, HW), z), trow_(f, v, nm, 0, "distance, wide", z);   /* (its spacing taken from the whole window, not from the very voxels it is judged on) */
+                if (!far) memset(z, 0, sizeof z), bjudge(nullptr, HW, &w, HW, 0, of, of + MID, sel, dw_, z), trow_(f, v, nm, 0, "distance, wide", z);   /* (its spacing taken from the whole window, not from the very voxels it is judged on) */
                 if (!far) for (int i = 0; i < ns; i++) {
                     nt fg;
                     if (empty) {   /* the window whole, all outside the middle sd^3 emptied */
@@ -964,9 +986,11 @@ static int cmd_window(int argc, char **argv, int far)
                         }
                     } else bside(sd[i]), crop(u, W, c, S);
                     const int64_t s = HW / 2 - H / 2, sr = H < 2 * SR ? H / 2 : SR;
-                    nt_step_begin(), nt_out(anet(c, w.ms, 1, &fg).ph, ph), nt_step_end();   /* (the greys' mean and spread are the large window's for all: only the surroundings differ) */
+                    nt_step_begin();
+                    const outs a = anet(c, w.ms, 1, &fg);
+                    nt_out(a.ph, ph), nt_out(a.sure, su), nt_step_end(), SURE = su, SUD = dw_;   /* (the greys' mean and spread are the large window's for all: only the surroundings differ) */
                     memset(z, 0, sizeof z), bjudge(ph, H, &w, HW, s, H / 2 - MID / 2, H / 2 + MID / 2, sel, bsign(ph, H, &w, HW, s, H / 2 - sr, H / 2 + sr), z), trow_(f, v, nm, sd[i], empty ? "emptied" : "net", z);
-                    bside(W);
+                    bside(W), SURE = nullptr;
                 } else {
                     memcpy(sm_, u, (size_t)(W * W * W));
                     memcpy(keep, w.hot, (size_t)(HW * HW * HW));   /* (the smoothing marks everything) */
