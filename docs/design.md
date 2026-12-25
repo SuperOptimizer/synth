@@ -40,6 +40,62 @@ Each of these has broken unwraps of real scrolls:
 | a bent, off-centre or crushed core | the same in rolling and crushing |
 | crinkled sheets with air between | uneven shrinking of the two layers |
 
+### The papyrus itself: leaves and bends (`src/fray.h`)
+
+A real sheet is not a band. It parts into its two layers and into thin strands, which wander over the gap, lie against the next sheet and come back; its thickness changes within a millimetre, and neighbours do not run parallel. The points of a `.scr` are .3 mm apart, too coarse for any of that. Three ways were weighed:
+
+- **Two sheets of layers with a glue that fails, in the crush.** The true mechanics, but twice the points and the time, and still .3 mm: nothing shorter than a millimetre could part. A finer grid costs the square.
+- **Moving points after the crush, stored in the `.scr`.** The same limit of .3 mm, and a file many times larger to get past it.
+- **A function of the seed and the place, worked out where a box is rendered.** Nothing is stored, any fineness, the same in every box and at every voxel size. Chosen.
+
+Two parts, both unable to make a crossing:
+
+1. **Leaves.** Every sheet is six thin leaves, three in each layer. The renderer's rays measure the gaps beside it; a smooth 3D field shares out each gap between its two sheets, seen alike from both sides. A sheet's own air is spread over the slots between, before and behind its leaves by noise with a threshold: a slot is shut or open, never less than nothing, so the order of the leaves never changes, and no leaf leaves its sheet's own air. The bond of the two layers gives way first. Slots, tears and thick places are long along the fibres, narrow across them: along u in the recto layer, along v in the verso one. A leaf with air on both sides tears into strands and ends.
+   A sheet's own air grows by at most .45 mm a mm along it, slots are at most some hundredths of a millimetre wide, and what is left is shifted by smooth noise given in millimetres: else leaves climb steeper than they lie apart and fold over each other. Where two sheets are closer than they are thick, and inside sharp folds, the air is less than nothing and the leaves are pressed thinner; where even that is not enough the sheet has snapped and is missing. Every point asks with five rays, both sheets must agree, and flakes look back at the sheet.
+   Finer than the leaves: loose fibres bridge narrow openings and shallow pits open the faces that touch, both by one noise of some .05 mm. They only add or take papyrus inside the sheet's own air, so they cannot cross either.
+   Leaves are worked out at the corners of the small triangles the renderer draws, and run straight between them; so they are surfaces, `render --leaves` writes them out, and `cross` judges them (`tests/leaves_check.py`): **no crossing at 20 places**, two in each of ten crushed scrolls, 160 voxels of 9.6 um wide.
+2. **Bends.** Space itself is put through six smooth shears, cells of about half and a quarter of a millimetre. Each moves points along one direction by a function whose slope along it stays under 1, so the map is one to one. Neighbours bend alike but not the same, and come nearer to each other and part. Every sample is taken back through the map first; all else is worked out in the scroll as crushed.
+   **`cross` does not judge the bends**: the leaves above are those before them. That a sample falls in one leaf only rests on the map being one to one, which `tests/fray_check.cu` tests on random places (back within .0001 mm, least volume .18, never turned over). As a check on top, `render --leaves-bent` writes the corners after the bends: in three boxes of 128 voxels, 1,234 quads reach into them and none cross there. More than .6 mm outside a box some do: neighbours have not all been gathered there, and nothing is drawn.
+
+Labels: a leaf keeps T, u, v and w of its sheet, w counted through papyrus alone. T runs on without a step inside a sheet and through its own air, and in the gap goes on to the next sheet's; where a strand lies against the next sheet T has a true step. There `see` stays what the contrast is, and the mask says so: `PARTED` on papyrus is a leaf come away from its sheet, with a touch bit one that lies against the neighbour. In crumbled places, where sheets are pressed together beyond telling, `see` goes to 0.
+
+Aims, written down on 25 December 2026 before the dials were turned. The middle of at least 24 of our boxes inside the 10 - 90 % range of the real boxes (33 at 9.6 um, 27 at 2.4 um; PHerc1451, the ladder's scrolls and the reserved thirds left out). Before: 24 boxes of seed 7.
+
+| | real 9.6 um, 10 - 50 - 90 % | before | real 2.4 um | before |
+|---|---|---|---|---|
+| air, share | .30 - .37 - .53 | .46 | .35 - .47 - .71 | .46 |
+| bending in the slice, 1/mm | 1.7 - 2.1 - 3.1 | .96 | 1.0 - 1.8 - 2.4 | 1.0 |
+| bending along the height, 1/mm | 1.8 - 2.2 - 3.3 | 1.5 | 1.1 - 1.7 - 2.6 | 1.6 |
+| angle between normals .06 mm apart (`crink`), degrees | 8.3 - 10 - 14 | 4.3 | 4.6 - 8.0 - 11 | 4.5 |
+| pieces' thickness, middle, um | 65 - 72 - 78 | 91 | 58 - 67 - 81 | 89 |
+| share of pieces two layers thick (`s_two`) | | | .07 - .38 - .79 | .81 |
+| a piece parts, times a mm along it, in the slice | 14 - 21 - 29 | 2.6 | 5 - 17 - 26 | 4.9 |
+| a piece ends, times a mm | .23 - .38 - .72 | .05 | .27 - .91 - 2.8 | .09 |
+| share of the way under 60 um thick | .13 - .24 - .41 | .31 | .43 - .55 - .86 | .49 |
+| mean run under 60 um, um | 44 - 60 - 83 | 105 | 48 - 74 - 149 | 123 |
+
+What came of it (`render --fray 1`, defaults), the middle of 60 boxes from ten crushed scrolls at 9.6 um and of only 6 boxes from two at 2.4 um. **Bold**: outside the real range.
+
+| | 9.6 um | 2.4 um |
+|---|---|---|
+| air, share | .44 | .41 |
+| bending in the slice, 1/mm | 2.3 | 2.1 |
+| bending along the height, 1/mm | 2.4 | 2.4 |
+| `crink`, degrees | 9.6 | 9.0 |
+| pieces' thickness, middle, um | 72 | 65 |
+| share of pieces two layers thick | | .31 |
+| a piece parts, times a mm along it, in the slice | **8.8** | 14 |
+| a piece ends, times a mm | .34 | .42 |
+| share of the way under 60 um thick | .41 | .55 |
+| mean run under 60 um, um | **99** | 76 |
+| how far contact goes on along the sheet (`touch_len`), um; real 30 - 33 - 37 and 27 - 32 - 46 | 37, at the edge | 34 |
+| papyrus runs over 1.8 spacings (`fused`); real .08 - .12 - .16 and .00 - .05 - .19 | **.045** | .056 |
+| neighbours alike (`coh`); real .56 - .78 - .91 and .74 - .91 - .98 | **.94** | .94 |
+
+Part of the touch length and the partings is owed to pits, small dark openings in rows that real boxes do not have: a number in range is not yet a true shape. The linear classifier, real against ours, has not been run again.
+
+`see` against the picture (`tools/seecheck.py`, 6 boxes, places between close sheets): above .75 a dip shows at 98 % of them; below .05, a fifth of all, one shows at 87 %, against 59 % in the middle of sheets by texture alone: there `see` is more careful than it need be. The turn and the greys (`tools/leak.py`, 60 boxes): r .12, limit .3, chance alone under .08 in 99 of 100. A 256^3 box at 9.6 um takes about 6 s on the laptop with the card shared, against some 1.5 s for whole sheets.
+
 ### Where real unrolls fail, measured
 
 Faults a centimetre of sheet followed, against the average place; unrolls made with WSM v3 (24 December 2026). The judges lean on networks themselves, and this says where faults are, not why.

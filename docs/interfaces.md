@@ -24,7 +24,7 @@ One file type for scrolls, `NAME.scr` (`include/scroll.h`), and one for boxes. C
 | `uv.f32` | f32 [n/2][2] | place on the flat sheet, mm; NaN: no papyrus |
 | `w.f32` | f32 [n/2] | depth in the sheet, -.5 recto .. .5 verso; NaN: no papyrus |
 | `n.i8` | i8 [n/2][3] | the sheet's normal towards verso x 127, z y x; in the gaps the nearest sheet's; 0 0 0 where none is within reach |
-| `m.u8` | u8 [n/2] | 1 papyrus, 2 touches the next sheet inwards, 4 outwards, 8 fused, 16 layers parted here, 32 crushed, 64 flake (no turn), 128 papyrus missing here |
+| `m.u8` | u8 [n/2] | 1 papyrus, 2 touches the next sheet inwards, 4 outwards, 8 fused, 16 parted: on papyrus of a frayed box a leaf that has come away from its sheet by over .01 mm (with 2 or 4: it lies against the next sheet), without 1 the air between the layers; 32 crushed, 64 flake (no turn), 128 papyrus missing here |
 | `see.u8` | u8 [n/2] | 0..255: how much contrast is left to tell this sheet from its neighbours at this resolution. 0: cannot be told: also in air over .1 mm from the last sheet present where the next one is lost, in wide hollows, and where the turn jumps between neighbours at a sharp fold |
 
 n / 2: every even voxel's 2^3 cell, value at the cell's middle.

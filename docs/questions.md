@@ -85,7 +85,18 @@ In this order, each with its own test:
 3. **Do errors go with spacing, tilt, gaps, damage or grey style?** That names the stage to mend.
 4. **Does a net trained on real scans do well on the synthetic box?** If it finds it much easier or harder than the real one, the box is not like it.
 
-## What still looks wrong, by eye (25 December 2026)
+## Frayed papyrus (`render --fray 1`): what still looks wrong (25 December 2026)
+
+Leaves, bends, pits and crumbled places (docs/design.md, "The papyrus itself") mend much of the list below; the switch is off by default. Beside PHerc1451 again, most telling first:
+
+1. **Rows of small dark pits** along the sheets, too alike. Real openings are long thin gaps of every size.
+2. **Hardly a strand crosses a gap** and joins the next sheet; real boxes at 2.4 um are full of them. Pieces part 10 times a mm, real ones 14 - 28.
+3. **Sheets still run too parallel.**
+4. Our 2.4 um boxes look softer than real ones.
+5. Whole pressed blocks are too few (`fused` .05 against .08 - .16).
+6. The outline and the lengthwise zigzag come from the crush and are as they were.
+
+## What still looks wrong without it, by eye (25 December 2026)
 
 A crushed and broken scroll of seed 7 (69 turns, about 27 x 36 mm across) beside PHerc1451, a real one of the same size, whole slices and boxes at 9 and 2.4 um. Greys, noise, blur and grit look alike. The rest does not, most telling first:
 
