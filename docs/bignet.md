@@ -75,7 +75,7 @@ A window of 1024^3 voxels at 2.4 um is the trial's best, 2.46 mm. Every scan is 
 - **Growing:** copy `last.nwc` into a new folder and train on with a larger `--side` and `--steps`.
 - **The wide look** (`--look 256`, off): 256^3 voxels of 19.2 um, 4.9 mm, about the window's middle, through a small way down of its own into tokens at their true places beside the window's. The box brings it as `wide.u8` and a line `wide N` in `box.txt`; the renderer does not write that yet, and `tiles` does not take such a net.
 - **Loss on differences only:** no term knows a turn's number, only how far apart two cells are, in turns, up to one sign for the window.
-- **`boxpack BOX OUT.syn`:** a box as one file, read by crops: labels exact (the turn to 1/512, the normals to about 2 degrees), the picture at volcomp's step `--q`. T goes: ph is stored run on through its step, and a box that holds the winding's axis is refused.
+- **`boxpack BOX OUT.syn`:** a box as one file, read by crops: labels exact (the turn to 1/512, the normals to about 2 degrees), the picture at volcomp's step `--q`. The turn is stored unwound, so a box that holds the winding's axis is refused. A frayed box of 1088^3 (one box, volcomp's step 1): 1.55 GB to 111 MB, the picture off by .80 grey rms; at step 2 the picture is 50 MB instead of 73, off by 1.19. Reading a crop of 520^3 with its labels: .74 s on one thread.
 - **`tiles --um U`** takes a scan of any voxel: up to 2.4 um by the cubic of `src/up24.h` (the same file as in max), the answer back to the scan's cells of 2 voxels, all on the card. For a 2.4 um scan the tables count in half cells, as `wsm tiles`' readers do.
 
 Memory and the step's computed floor on a laptop's RTX 5080 (a dry plan for a 32 GB card; a 5090 took .47 of that floor in the trial):
@@ -85,4 +85,13 @@ Memory and the step's computed floor on a laptop's RTX 5080 (a dry plan for a 32
 | the step, GB | 12.4 | 25.2 | 27.2 | 28.4 |
 | floor, s | .27 | .54 | .56 | .62 |
 
-Test: `sh tests/bignet24.sh`, CPU.
+Measured on the same laptop (6 boxes, one run of 150 steps each, times from its last 50):
+
+| | a step | waiting for the loader | making the windows | the rest, the net |
+|---|---|---|---|---|
+| 256^3, batch 8 | .342 s | .164 | .067 | .11 |
+| 512^3, batch 2 | .430 s | .074 | .136 | .22 |
+
+So the windows cost over half as much as the net. Two cures were tried and left out: the loader putting a crop's axes in order (the gather stayed at 37 ms, 40 before), and fewer random fields and bounds (.11 s, but the test's toy net learnt worse with two seeds of two: next sheets right .78 and .84, against 1.00 and .97; not explained). 1024^3 has not been timed: it does not fit the laptop.
+
+Test: `sh tests/bignet24.sh`, CPU, 4 minutes.
