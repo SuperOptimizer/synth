@@ -1,7 +1,7 @@
 # The large-window net (`src/bignet.c`)
 
 A cube net that sees 512^3 voxels at once (4.9 mm at 9.6 um), or 768^3 on a larger card, and is trained and tested on whether it *needs* what it sees. Boxes, answers, scores and tile files are `src/cube.c`'s (which it includes); it learns from synthetic boxes alone.
-**Trial done (25 December, below): start small and grow.** From random weights at 512^3 it gets stuck; grown from a net trained at 128^3 it works, and 256^3 (2.5 mm) does as well as 512^3 (4.9 mm).
+**Trial done (25 December, below): start small and grow.** From random weights at 512^3 it got stuck; grown from a net trained at 128^3 it worked, and 256^3 (2.5 mm) did as well as 512^3 (4.9 mm). **Corrected the same night:** all nets with attention had a fault, at 512^3 a crippling one ([the way up died](#the-way-up-died)), so what the trial says about 512^3 is open again.
 
 - **The net.** 2^3 voxels made channels; 16, 64, 128, 192, 320 channels at 1/2 to 1/32, and at 1/2 only an input and an output convolution, since that level holds most of the memory. At the bottom either `--att 8` attention blocks over the whole window or `--rb N` plain residual blocks. At 512^3, 8 attention blocks take 47 ms forward, backward and update, 6 plain ones 23 ms and 9 35 ms (alone, RTX 5080 laptop, medians of 3 rounds); so 12 plain ones are the like of 8. `--dec 1,1,1,1` gives the fine level a block of its own.
 - **Norm.** Each cell by its own channels. A group norm would tie every answer to the window's size.
@@ -13,6 +13,39 @@ A cube net that sees 512^3 voxels at once (4.9 mm at 9.6 um), or 768^3 on a larg
 
 `bignet window` scores the same middle 96^3 voxels, on scrolls not seen, in windows of growing side round them: as they are, made unreadable in a ball, and at the most crushed places. A net is only itself at the side it was trained at (a small one trained at 64 fell from 1.00 to .65 next sheets right at 96), so nets are trained at each side
 **with the same number of voxels a step and the same number of steps,** and each is run at its own side. `bignet far` keeps the net and changes what lies beyond R: another box, a smoothed copy, nothing.
+
+## The way up died
+
+Found on 25 December from Adam's own averages in the trial's files, after the ink net and the cube net had shown the like: the way down and the attention learnt in every net, but at 512^3 the way up stood still. Share of the weights whose gradient lay under Adam's usual eps, 1e-8, %:
+
+| | 128^3 | 256^3 | 128^3, then 256^3 | 512^3 | 512^3 going on | 512^3, a block at 1/2 | 128^3, then 512^3 | 512^3, plain blocks for attention |
+|---|---|---|---|---|---|---|---|---|
+| up to 1/16 (`up3`) | 0 | 0 | 0 | 1 | 7 | 2 | 0 | 0 |
+| the block there (`d3`) | 0 | .7 | 0 | 32 | 50 | 37 | 25 | 0 |
+| up to 1/8 (`up2`) | 0 | 0 | 0 | 56 | 60 | 65 | 6 | 0 |
+| the block there (`d2`) | 0 | 0 | 0 | 12 | 21 | 26 | 0 | 0 |
+| up to 1/4 (`up1`) | 0 | 0 | 0 | 41 | 36 | 43 | 0 | 0 |
+| attention, its worst layer | 0 | 3.4 | 0 | .3 | 1.7 | 2.0 | .8 | - |
+| the sum in front of `d3`: its size (its mean) | 9.8 (-8) | 13 (-12) | 12 (-10) | 27 (-14) | 32 (-18) | 34 (-22) | 22 (-19) | 3.5 (-1.5) |
+
+What the attention blocks add grows with nothing to hold it, and there was no norm between them and the last layer: in the stuck net 1/32 left the attention at a size (rms) of 14, came up to 1/16 at 27 with a mean of -14, and met a way down of size .7. A silu passes next to nothing on from so far below zero, the way down's own findings drown in the sum, and the gradients fade until eps holds them. (Last row: one or two windows of training scrolls.) The sum lay below zero in the small nets as well: they did not stand still, but what they found at 1/32 may have come up through its phase map alone. The net with plain blocks at the bottom had none of it, and was the least stuck of the three that began at 512^3.
+
+The mend, on for every new net:
+- **`--norms 5`:** each cell normalised by its own channels in front of every change of level on the way up (1), and behind the attention (4). A norm and a silu after the first layer (2) made no difference and costs 1.2 GB at 512^3. A net's `net.txt` says which it has; older files say nothing and have none.
+- **`--eps 1e-15`** for Adam.
+- **`--watch N`** writes `watch.tsv` every N steps: size and mean of the maps between all layers, and for every weight tensor the size of its gradient and itself, and the shares of it under 1e-7 and 1e-8. **`--flat .95`** stops a run (exit 4) whose turns' loss over 500 steps is still over .95 of a constant answer's, from 1,500 steps on.
+- **`bignet parts NET LIST`** takes each part out in turn, the attention, each way up, each phase map, each block, each skip, and scores the rest. What costs nothing is dead, whatever its gradients say. It also prints where each map lies (size and mean) on two windows.
+
+Short runs from random weights at 2.4 um (512^3, batch 1, six boxes, 850 steps, RTX 5080 laptop; means over the last 250 steps, two seeds; all arms of a seed see the same windows):
+
+| | the turns' loss, of a constant answer's | the direction's loss |
+|---|---|---|
+| as it was | .96, .93 | .49, .29 |
+| `--norms 1` | .81, .83 | .19, .18 |
+| `--norms 3` | .81, .90 | .18, .15 |
+| `--norms 5 --eps 1e-15` | .88, .83 | .17, .16 |
+
+So the norms help from the start; which of them is best cannot be told from this. No part of the mended net had a gradient under 1e-8, and every one moved. In 850 steps none of the old net's did either: in the trial that took longer.
 
 ## The trial (one RTX 5090, 32 training boxes of 8 crushed scrolls, not frayed; judged on 2 other scrolls)
 
@@ -32,8 +65,8 @@ Share of next sheets wrong (pairs 12 voxels apart) in the middle 96^3, +- one er
 | **128^3, then 256^3** | .13 +- .04 | .24 +- .06 | .20 +- .06 | .06 +- .02 | .22 +- .02 | .01 |
 | distance | .20 +- .03 | .21 +- .03 | .21 +- .03 | .14 | .15 | .02 |
 
-- **From nothing at 512^3 it sticks:** 5,000 steps more changed nothing. That is the start, not the window: from the 128^3 net's weights the same window works.
-- **More surroundings help where nothing can be read:** 256^3 over 128^3 by .16 +- .06 in scroll 32's blanked places. From 256^3 to 512^3 nothing more was seen there, at equal steps and voxels; balls of 1.2 mm, 21 places, one run an arm.
+- **From nothing at 512^3 it stuck:** 5,000 steps more changed nothing; from the 128^3 net's weights the same window worked. We put that down to the start. It was at least in part the dead way up, see above.
+- **More surroundings help where nothing can be read:** 256^3 over 128^3 by .16 +- .06 in scroll 32's blanked places. From 256^3 to 512^3 nothing more was seen there, at equal steps and voxels; balls of 1.2 mm, 21 places, one run an arm. **Open again:** the net at 512^3 was losing its way up, the one at 256^3 was not.
 - **Two sheets and more:** 64 voxels apart in the hard places of scroll 32, .14 +- .05 wrong for the last net, .44 +- .07 for distance.
 - **Attention or plain blocks** cannot be told from this: both arms were stuck.
 - **Time on the 5090:** .20 s a step at any window, .24 with a block at 1/2; the present cube net .65 s for as many voxels. It was stopped at a third of its steps, so it has no fair row. Drawing one 512^3 window took some 20 seconds of a core.
@@ -50,7 +83,7 @@ Share of next sheets wrong (pairs 12 voxels apart) in the middle 96^3, +- one er
 | 512^3 | .16 | .18 | .18 | .19 | |
 | difference | -.01 +- .01 | -.04 +- .02 | -.07 +- .03 | -.09 +- .03 | |
 
-Distance has .18. So 4.9 mm pays where sheets are fused over 2 mm and more, and where a blank covers all of the smaller window; elsewhere it does not. In blanks over 2 mm both nets are far worse than distance: training had none much over 1.5 mm. A net that is to cross wide blanks has to be shown wide blanks (`--hotr`).
+Distance has .18. So 4.9 mm pays where sheets are fused over 2 mm and more, and where a blank covers all of the smaller window; elsewhere it did not, in a net that was ill (see above). In blanks over 2 mm both nets are far worse than distance: training had none much over 1.5 mm. A net that is to cross wide blanks has to be shown wide blanks (`--hotr`).
 
 ## Memory and time of a training step
 

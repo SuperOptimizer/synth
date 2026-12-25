@@ -2,7 +2,7 @@
    it is asked for, and the test of whether it needs what it sees. docs/bignet.md.
 
      bignet train LIST OUT [--val LIST] [--side 512] [--batch 1] [--steps 20000] [--lr 4e-4] [--warmup 200] [--minutes M] [--w 16,64,128,192,320] [--enc 0,1,2,2,2] [--dec 0,1,1,1] [--att 8] [--attw 384] [--rb 0]
-        [--hot .08] [--hotw 2] [--cut .2] [--far 1] [--scale .9,1.25] [--hard 0] [--touch 2] [--gap .2] [--circ .2] [--perm 1] [--grey 1] [--val-n 4] [--val-every 1000] [--save 500] [--workers 6] [--serve 1] [--keep 1: at --cell 4 a window made serves so many steps, turned about] [--until N: stop there, the learning rate still that of --steps] [--seed 1] [--fixed N]
+        [--hot .08] [--hotw 2] [--cut .2] [--far 1] [--scale .9,1.25] [--hard 0] [--touch 2] [--gap .2] [--circ .2] [--perm 1] [--grey 1] [--val-n 4] [--val-every 1000] [--save 500] [--workers 6] [--serve 1] [--watch N: the maps', gradients' and weights' sizes every N steps, watch.tsv] [--flat F: stop, exit 4, when the turns' loss over --flat-steps (500) is still over F of a constant answer's, from three times as many steps on] [--norms 0: 1, a cellnorm in front of every change of level on the way up; 2, one and a silu after the first layer; 4, one behind the attention; their sum] [--keep 1: at --cell 4 a window made serves so many steps, turned about] [--until N: stop there, the learning rate still that of --steps] [--seed 1] [--fixed N]
         w: channels at 1/2, 1/4 ..; enc, dec: residual blocks a level on the way in and out; att: attention blocks over all of the coarsest cells; rb: plain residual blocks in their place
         hot: the share of a window made unreadable in blobs (blanked, blurred, fused) where only the surroundings give the turn, hotw: what such a cell counts; cut: windows with a side cut off; far: what pairs over 80 voxels apart count
         serve: each window drawn is used in so many steps, 8 steps apart, turned and mirrored another way each time (where drawing is slower than the card)
@@ -30,9 +30,17 @@
 
 /* ---- the net ---- */
 static int CE = 2, OL;   /* a cell of the labels and the answer, voxels; the level it comes from: 1 / 2, 1 / 4 .. */
-static int LV = 5, EW[8] = {16, 64, 128, 192, 320}, EN[8] = {0, 1, 2, 2, 2}, DE[8] = {0, 1, 1, 1}, ATW = 384, RB;
+static int LV = 5, EW[8] = {16, 64, 128, 192, 320}, EN[8] = {0, 1, 2, 2, 2}, DE[8] = {0, 1, 1, 1}, ATW = 384, RB, NORMS = 5;   /* NORMS: 1, the way up has a cellnorm in front of every change of level; 2, the first layer one and a silu too; 4, the tokens one before they join the cells */
 static void bside(int64_t s) { if (s < 1 << LV || s % (1 << LV) || s > 1536) die("--side: a multiple of 2^levels, up to 1536", nullptr); S = s, H = s / CE, H3 = H * H * H, S3 = S * S * S; }
 static int ints(const char *s, int *o, int m) { int n = 0; for (char *e; *s && n < m; s = *e ? e + 1 : e) { o[n++] = (int)strtol(s, &e, 10); if (e == s) die("not a list of numbers:", s); } return n; }
+/* --watch N: every Nth step the size (rms) and the mean of the maps between the layers, for watch.tsv */
+enum { NW = 96 };
+static struct { char nm[24]; nt v, m; } WM[NW];
+static int NWM = -1;   /* -1: not looking */
+static nt look_(nt x, const char *nm, int l) { if (NWM >= 0 && NWM < NW) snprintf(WM[NWM].nm, sizeof WM->nm, l < 0 ? "%s" : "%s%d", nm, l), WM[NWM].m = nt_mean_all(nt_detach(x)), WM[NWM++].v = nt_sqrt(nt_mean_all(nt_square(nt_detach(x)))); return x; }
+static char OFF[24];   /* `parts`: this part of the net is taken out */
+static int isoff(const char *nm, int l) { char b[24]; return OFF[0] && (snprintf(b, sizeof b, l < 0 ? "%s" : "%s%d", nm, l), !strcmp(b, OFF)); }
+static nt gone(nt x, const char *nm, int l) { return isoff(nm, l) ? nt_muls(x, 0) : x; }
 static nt cellnorm(nt x, const char *n)   /* a cell by its own channels: nothing in the net depends on the window's size */
 {
     const int64_t c = nt_dim(x, 1), sh[5] = {1, c, 1, 1, 1};
@@ -70,9 +78,11 @@ static outs bnetf(fold in, fold look, int64_t B)
 {
     char s[32];
     nt sk[8], ph = {0}, x = conv(nt_concat(2, (nt[]){in.x, in.fg}, 1), "in", EW[0], 3, 1, 1, 1);
+    if (NORMS & 2) x = nt_silu(cellnorm(x, "in.n"));
+    look_(x, "in", -1);
     for (int l = 0; l < LV; l++) {
-        if (l) snprintf(s, sizeof s, "down%d", l), x = cellnorm(conv(x, s, EW[l], 2, 2, 0, 1), J(s, "n"));
-        sk[l] = x = blocks(x, "e", l, EN[l]);
+        if (l) snprintf(s, sizeof s, "down%d", l), x = cellnorm(look_(conv(x, s, EW[l], 2, 2, 0, 1), "down", l), J(s, "n"));
+        sk[l] = x = look_(blocks(x, "e", l, EN[l]), "e", l);
     }
     if (ATT) {
         static float *pos[1537];
@@ -81,21 +91,26 @@ static outs bnetf(fold in, fold look, int64_t B)
         if (!had) pos[D] = xm(12 * (size_t)(n + W * W * W)), nt_grid_pos(pos[D], 0, (int)D, (int)D, (int)D);
         nt t = nt_transpose(nt_reshape(conv(x, "tin", ATW, 1, 1, 1, .7), 3, (int64_t[]){B, ATW, n}), 1, 2);
         if (LOOK) t = nt_concat(2, (nt[]){t, wide(look, B, D, pos[D] + 3 * n)}, 1);
-        for (int k = 0; k < ATT; k++) t = attn(t, k, pos[D]);
+        for (int k = 0; k < ATT; k++) t = look_(attn(t, k, pos[D]), "att", k);
         if (LOOK) t = cut(t, 1, 0, n);
-        x = nt_add(x, conv(nt_reshape(nt_transpose(t, 1, 2), 5, (int64_t[]){B, ATW, D, D, D}), "tout", EW[LV - 1], 1, 1, 1, .7));
+        t = nt_reshape(nt_transpose(t, 1, 2), 5, (int64_t[]){B, ATW, D, D, D});
+        if (NORMS & 4) t = cellnorm(t, "tout.n");
+        x = nt_add(x, gone(conv(t, "tout", EW[LV - 1], 1, 1, 1, .7), "att", -1));
     }
-    x = blocks(x, "rb", 0, RB);
+    x = look_(blocks(x, "rb", 0, RB), "mid", -1);
     for (int l = LV - 2; l >= OL; l--) {   /* the phase is a sum of maps, coarse to fine */
         const int64_t h = S >> (l + 2);
+        if (NORMS & 1) snprintf(s, sizeof s, "up%d.n", l), x = cellnorm(x, s);
         snprintf(s, sizeof s, "p%d", l + 1);
-        nt p = conv(x, s, 1, 1, 1, 1, .1);
+        nt p = gone(look_(conv(x, s, 1, 1, 1, 1, .1), "p", l + 1), "p", l + 1);
         ph = l == LV - 2 ? p : nt_add(nt_upsample_linear(ph, (int64_t[]){h, h, h}, 0), p);
         snprintf(s, sizeof s, "up%d", l);
-        x = blocks(nt_add(sk[l], up2(conv(x, s, EW[l], 1, 1, 0, .7))), "d", l, DE[l]);
+        x = look_(nt_add(gone(sk[l], "skip", l), up2(gone(look_(conv(x, s, EW[l], 1, 1, 0, .7), "up", l), "up", l))), "sum", l);
+        x = look_(isoff("d", l) ? x : blocks(x, "d", l, DE[l]), "d", l);
     }
     nt o = conv(nt_silu(cellnorm(x, "hn")), "out", 10, 3, 1, 1, .3);
     outs r;
+    look_(o, "out", -1);
     r.ph = nt_add(cut(o, 1, 0, 1), nt_upsample_linear(ph, (int64_t[]){H, H, H}, 0));
     r.band = cut(o, 1, 1, 2), r.sheet = cut(o, 1, 2, 3), r.sure = cut(o, 1, 3, 4), r.q = cut(o, 1, 4, 10);
     return r;
@@ -425,7 +440,7 @@ static nt bhand(nt ph, nt t, nt w, nt sw, double hand, nt circ, nt *far)
     nt a = nt_muls(r, 2 * M_PI), c = nt_div(sm(nt_mul(nt_cos(a), w)), sw), s = nt_div(sm(nt_mul(nt_sin(a), w)), sw);
     return nt_add(nt_add(l, nt_muls(*far, FAR)), nt_mul(circ, nt_sub(nt_const(1), nt_sqrt(nt_adds(nt_add(nt_square(c), nt_square(s)), 1e-6)))));
 }
-typedef struct { nt all, turn, far, band, sheet, q, sure; } blosses;
+typedef struct { nt all, turn, far, band, sheet, q, sure, flat; } blosses;   /* flat: the turns' loss of one number everywhere, on the same windows */
 static blosses blossl(const outs *o, const blab *y, const float *pen_, int64_t B, const float *circ)
 {
     nt t = y->t, ww = y->ww, wb = y->wb, wq = y->wq, ts = y->ts, q = y->q, sw = nt_adds(sm(ww), 1), nb = nt_adds(sm(wb), 1), cw = nt_input(NT_F32, 0, nullptr, circ);
@@ -443,6 +458,8 @@ static blosses blossl(const outs *o, const blab *y, const float *pen_, int64_t B
         e = nt_add(e, nt_muls(nt_mean_all(nt_div(sm(nt_mul(bce(cut(o->sure, x, 0, H - SD), g), m)), nt_adds(sm(m), 1))), 1. / 3));
     }
     l.sure = e;
+    nt no = nt_const(0);
+    l.flat = nt_detach(nt_mean_all(bhand(nt_muls(nt_detach(o->ph), 0), t, ww, sw, 1, cw, &no)));
     l.all = nt_add(nt_add(l.turn, nt_muls(l.band, .5)), nt_add(nt_add(nt_muls(l.sheet, .3), nt_muls(l.q, .5)), nt_muls(l.sure, .1)));
     return l;
 }
@@ -583,12 +600,16 @@ static void bvalidate(int64_t step, FILE *f)
         bjudge(ph, H, w, H, 0, 0, H, nullptr, g, s), bjudge(nullptr, H, w, H, 0, 0, H, nullptr, k, d);
         if (v & 1) bjudge(ph, H, w, H, 0, 0, H, w->hot, g, sh), bjudge(nullptr, H, w, H, 0, 0, H, w->hot, k, dh);
     }
-    brow(f, step, "net", s), brow(f, step, "distance", d), brow(f, step, "net, blobs", sh), brow(f, step, "dist., blobs", dh), fflush(stdout), free(ph), free(su), SURE = nullptr;
+    if (OFF[0]) { char a[64], b[64]; snprintf(a, sizeof a, "no %s", OFF), snprintf(b, sizeof b, "no %s, blobs", OFF), brow(f, step, a, s), brow(f, step, b, sh); }
+    else brow(f, step, "net", s), brow(f, step, "distance", d), brow(f, step, "net, blobs", sh), brow(f, step, "dist., blobs", dh);
+    fflush(stdout), free(ph), free(su), SURE = nullptr;
 }
 
 /* ---- options, the net's file ---- */
+static int WATCH, FLATN = 500;
+static double FLAT;   /* --flat F, 0: never: a run whose turns' loss over FLATN steps is still over F of a constant answer's, 3 FLATN steps after it began, stops with exit 4 */
 static int64_t UNTIL;   /* a run stops after so many steps, its learning rate still that of --steps: for growing in stages */
-static struct { const char *vl; int64_t warm, save, ve, side; int nw, infer; double lr, mins, wd, ema; } O = {nullptr, 200, 500, 1000, 512, 6, 0, 4e-4, 0, .01, .999};
+static struct { const char *vl; int64_t warm, save, ve, side; int nw, infer; double lr, mins, wd, ema, eps; } O = {nullptr, 200, 500, 1000, 512, 6, 0, 4e-4, 0, .01, .999, 1e-15};   /* eps: Adam's; at the usual 1e-8 the trial's nets at 512^3 had up to half of a layer's gradients under it: those weights stood still */
 static void cells(void)
 {
     if (CE != 2 && CE != 4 && CE != 8) die("--cell: 2, 4 or 8", nullptr);
@@ -605,10 +626,10 @@ static void bopts(int argc, char **argv, int i0)
     for (int i = i0; i < argc; i += 2) {
         const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : nullptr;
         if (!v) die("no value for", a);
-        const struct { const char *n; double *d; int64_t *l; int *i; } Q[] = {{"--steps", .l = &STEPS}, {"--until", .l = &UNTIL}, {"--lr", .d = &O.lr}, {"--batch", .l = &BATCH}, {"--side", .l = &O.side}, {"--att", .i = &ATT}, {"--attw", .i = &ATW}, {"--rb", .i = &RB},
+        const struct { const char *n; double *d; int64_t *l; int *i; } Q[] = {{"--steps", .l = &STEPS}, {"--until", .l = &UNTIL}, {"--lr", .d = &O.lr}, {"--batch", .l = &BATCH}, {"--side", .l = &O.side}, {"--att", .i = &ATT}, {"--attw", .i = &ATW}, {"--rb", .i = &RB}, {"--norms", .i = &NORMS},
             {"--minutes", .d = &O.mins}, {"--warmup", .l = &O.warm}, {"--hard", .d = &HARD}, {"--touch", .d = &TOUCH}, {"--gap", .d = &GAP}, {"--circ", .d = &CIRC}, {"--perm", .i = &PERM}, {"--grey", .i = &GREY}, {"--val-n", .i = &VN},
-            {"--val-every", .l = &O.ve}, {"--save", .l = &O.save}, {"--workers", .i = &O.nw}, {"--fixed", .i = &FIXED}, {"--serve", .i = &SERVE}, {"--pool", .i = &NPOOL}, {"--fresh", .i = &FRESH}, {"--round", .i = &ROUND}, {"--wd", .d = &O.wd}, {"--ema", .d = &O.ema},
-            {"--keep", .i = &KEEP}, {"--hot", .d = &HOT}, {"--hotw", .d = &HOTW}, {"--cut", .d = &CUT}, {"--far", .d = &FAR}, {"--infer", .i = &O.infer},
+            {"--val-every", .l = &O.ve}, {"--save", .l = &O.save}, {"--workers", .i = &O.nw}, {"--fixed", .i = &FIXED}, {"--serve", .i = &SERVE}, {"--pool", .i = &NPOOL}, {"--fresh", .i = &FRESH}, {"--round", .i = &ROUND}, {"--wd", .d = &O.wd}, {"--eps", .d = &O.eps}, {"--ema", .d = &O.ema},
+            {"--keep", .i = &KEEP}, {"--watch", .i = &WATCH}, {"--flat", .d = &FLAT}, {"--flat-steps", .i = &FLATN}, {"--hot", .d = &HOT}, {"--hotw", .d = &HOTW}, {"--cut", .d = &CUT}, {"--far", .d = &FAR}, {"--infer", .i = &O.infer},
             {"--um", .d = &GUM}, {"--look", .i = &LOOK}, {"--lookum", .d = &WUM}, {"--card", .i = &CARD}, {"--slots", .i = &NSLOT}};
         size_t k = 0;
         for (; k < sizeof Q / sizeof *Q && strcmp(a, Q[k].n); k++) ;
@@ -638,15 +659,17 @@ static void bconf(const char *ckpt, int write)
         fprintf(f, "enc "); for (int i = 0; i < LV; i++) fprintf(f, "%d%c", EN[i], i + 1 < LV ? ',' : '\n');
         fprintf(f, "dec "); for (int i = 0; i < LV; i++) fprintf(f, "%d%c", DE[i], i + 1 < LV ? ',' : '\n');
         fprintf(f, "cell %d\num %g\nlook %d\nlookum %g\n", CE, GUM, LOOK, WUM);
+        fprintf(f, "norms %d\n", NORMS);
         fprintf(f, "att %d\nattw %d\nrb %d\nside %lld\nbatch %lld\nsteps %lld\ntrained on %d synthetic boxes or scrolls\n", ATT, ATW, RB, (long long)S, (long long)BATCH, (long long)STEPS, NB[0]);
     } else {
         int big = 0;
         long long sd = 0;
+        NORMS = 0;   /* (a net from before 2026-12-26 says nothing of them) */
         while (fgets(l, sizeof l, f)) {
             if (!strncmp(l, "w ", 2)) LV = ints(l + 2, EW, 8);
             if (!strncmp(l, "enc ", 4)) memset(EN, 0, sizeof EN), ints(l + 4, EN, LV);
             if (!strncmp(l, "dec ", 4)) memset(DE, 0, sizeof DE), ints(l + 4, DE, LV);
-            sscanf(l, "bignet %d", &big), sscanf(l, "att %d", &ATT), sscanf(l, "attw %d", &ATW), sscanf(l, "rb %d", &RB), sscanf(l, "cell %d", &CE), sscanf(l, "um %lf", &GUM), sscanf(l, "look %d", &LOOK), sscanf(l, "lookum %lf", &WUM);
+            sscanf(l, "bignet %d", &big), sscanf(l, "att %d", &ATT), sscanf(l, "attw %d", &ATW), sscanf(l, "rb %d", &RB), sscanf(l, "norms %d", &NORMS), sscanf(l, "cell %d", &CE), sscanf(l, "um %lf", &GUM), sscanf(l, "look %d", &LOOK), sscanf(l, "lookum %lf", &WUM);
             if (sscanf(l, "side %lld", &sd) == 1) O.side = sd;
         }
         if (CE > 2) CARD = 1;
@@ -773,7 +796,7 @@ static int cmd_btrain(int argc, char **argv, int plan)
         if (plan) memset(GS[0].w.ct, 100, (size_t)(BATCH * GE * GE * GE)), memset(GS[0].w.mk, 1, (size_t)(BATCH * GC * GC * GC)), memset(GS[0].w.see, 255, (size_t)(BATCH * GC * GC * GC)), memset(GS[0].w.nv, 200, (size_t)(3 * BATCH * GC * GC * GC)), memset(GS[0].w.ph, 0, 4 * (size_t)(BATCH * GC * GC * GC));
         if (plan && LOOK) memset(GS[0].w.wd, 100, (size_t)(BATCH * GW * GW * GW));
     } else if (plan) memset(Q[0].w.u, 100, (size_t)(BATCH * S3)), memset(Q[0].w.lab, 100, (size_t)(NLAB * BATCH * H3)), memset(Q[0].w.t, 0, 4 * (size_t)(BATCH * H3));
-    float l[7];
+    float l[8];
     if (plan && O.infer) {
         float *sink = nt_host_alloc(4 * (size_t)(BATCH * H3));
         nt fg;
@@ -793,10 +816,10 @@ static int cmd_btrain(int argc, char **argv, int plan)
         snprintf(tmp, sizeof tmp, "ema.%s", REG[i].nm), A[i] = nt_state(tmp, nt_rank(P[i]), sh);
     }
     nt_opt opt;
-    nt_opt_init(&opt, NT_ADAMW, n, P), opt.wd = O.wd, opt.beta2 = .99;
+    nt_opt_init(&opt, NT_ADAMW, n, P), opt.wd = O.wd, opt.beta2 = .99, opt.eps = O.eps;
     struct stat sb;
     int64_t s0 = 0;
-    if (!plan && !stat(p, &sb)) { if (nt_load_opt(p, &opt)) die("cannot load", p); s0 = opt.t; }
+    if (!plan && !stat(p, &sb)) { if (nt_load_opt(p, &opt)) die("cannot load", p); s0 = opt.t, opt.eps = O.eps; }
     else for (int i = 0; i < n; i++) nt_param_get(P[i], hv[i]), nt_param_set(A[i], hv[i]);
     printf("bignet: %d boxes or scrolls (%d to check on), net of %.2f M parameters, side %lld, batch %lld; from step %lld of %lld\n", NB[0], NB[1], (double)np / 1e6, (long long)S, (long long)BATCH, (long long)s0, (long long)STEPS), fflush(stdout);
     const int64_t m0 = CARD ? s0 / KEEP : s0;
@@ -818,8 +841,11 @@ static int cmd_btrain(int argc, char **argv, int plan)
         snprintf(tmp, sizeof tmp, "%s/val.tsv", out), vf = fopen(tmp, "a");
         if (!lf || !vf) die("cannot write", tmp);
     }
-    double av[7] = {0}, tl = now(), tw = 0, tm = 0;
-    int na = 0;
+    double av[8] = {0}, tl = now(), tw = 0, tm = 0, f5[2] = {0};
+    int na = 0, flat = 0;
+    float *wv = calloc((size_t)(2 * NW + 4 * n), 4);
+    FILE *wf = nullptr;
+    if (!plan && WATCH > 0) { snprintf(tmp, sizeof tmp, "%s/watch.tsv", out); if (!(wf = fopen(tmp, "a"))) die("cannot write", tmp); }
     for (int64_t s = s0; s < STEPS; s++) {
         bwin *w = &Q[plan ? 0 : s % BQ].w;
         const double t0 = now();
@@ -839,6 +865,8 @@ static int cmd_btrain(int argc, char **argv, int plan)
             if (s == s0) memline(now() - t0), tm = 0;
         }
         nt_step_begin();
+        const int watch = WATCH > 0 && ((s + 1) % WATCH == 0 || s == s0);
+        NWM = watch ? 0 : -1;
         const gkeep K = CARD ? gkept(BATCH) : (gkeep){0};
         const outs o = CARD ? bnetf(gfold(K.x, K.ms, BATCH), LOOK ? gfold(K.xw, K.mw, BATCH) : (fold){0}, BATCH) : bnet(w->u, w->ms, BATCH, &fg);
         const blab Y = CARD ? glab(BATCH) : (blab){0};
@@ -848,22 +876,39 @@ static int cmd_btrain(int argc, char **argv, int plan)
         for (int i = 0; i < n; i++) s2 = nt_add(s2, nt_sum_all(nt_square(g[i])));
         nt sc = nt_min(nt_const(1), nt_rsqrt(nt_adds(s2, 1e-12)));
         for (int i = 0; i < n; i++) g[i] = nt_mul(g[i], sc);
+        if (watch) {
+            for (int i = 0; i < NWM; i++) nt_out(WM[i].v, wv + i), nt_out(WM[i].m, wv + NW + i);
+            for (int i = 0; i < n; i++) nt_out(nt_sqrt(nt_mean_all(nt_square(g[i]))), wv + 2 * NW + i), nt_out(nt_sqrt(nt_mean_all(nt_square(P[i]))), wv + 2 * NW + n + i);   /* (as the optimiser takes them: the whole scaled to 1) */
+            for (int i = 0; i < n && !opt.bits; i++) for (int k = 0; k < 2; k++) nt_out(nt_mean_all(nt_cast(nt_lt(opt.v[i], nt_const(k ? 1e-16 : 1e-14)), NT_F32)), wv + 2 * NW + (2 + k) * n + i);   /* (what is left standing at the usual eps, 1e-8) */
+        }
         nt_opt_step(&opt, g);
         nt ke = nt_input(NT_F32, 0, nullptr, &ek);
         for (int i = 0; i < n; i++) nt_assign(A[i], nt_add(A[i], nt_mul(nt_sub(P[i], A[i]), ke)));
-        nt_out(L.all, l), nt_out(L.turn, l + 1), nt_out(L.far, l + 2), nt_out(L.band, l + 3), nt_out(L.sheet, l + 4), nt_out(L.q, l + 5), nt_out(L.sure, l + 6), nt_out(s2, &gn2);
+        nt_out(L.all, l), nt_out(L.turn, l + 1), nt_out(L.far, l + 2), nt_out(L.band, l + 3), nt_out(L.sheet, l + 4), nt_out(L.q, l + 5), nt_out(L.sure, l + 6), nt_out(L.flat, l + 7), nt_out(s2, &gn2);
         nt_step_end();
         if (s == s0) memline(now() - t0), tl = now(), tw = 0;
         if (plan) return 0;
         if (!isfinite(l[0] + gn2)) die("the loss is not a number", nullptr);
         fprintf(lf, "%lld", (long long)s + 1);
-        for (int i = 0; i < 7; i++) fprintf(lf, "\t%.5f", (double)l[i]), av[i] += l[i];
-        fprintf(lf, "\t%.3f\t%.3f\n", sqrt((double)gn2), now() - t0), na++;
+        for (int i = 0; i < 7; i++) fprintf(lf, "\t%.5f", (double)l[i]);
+        for (int i = 0; i < 8; i++) av[i] += l[i];
+        fprintf(lf, "\t%.3f\t%.3f\t%.5f\n", sqrt((double)gn2), now() - t0, (double)l[7]), na++;
+        f5[0] += l[1], f5[1] += l[7];
+        if (watch) {
+            for (int i = 0; i < NWM; i++) fprintf(wf, "%lld\tmap\t%s\t%.4g\n%lld\tmean\t%s\t%.4g\n", (long long)s + 1, WM[i].nm, (double)wv[i], (long long)s + 1, WM[i].nm, (double)wv[NW + i]);
+            for (int i = 0; i < n; i++) for (int k = 0; k < 4; k++) fprintf(wf, "%lld\t%s\t%s\t%.4g\n", (long long)s + 1, ((const char *[]){"grad", "par", "under1e-7", "under1e-8"})[k], REG[i].nm, (double)wv[2 * NW + k * n + i]);
+            fflush(wf);
+        }
+        if ((s + 1 - s0) % FLATN == 0) {
+            flat = FLAT > 0 && s + 1 - s0 >= 3 * FLATN && f5[0] > FLAT * f5[1];
+            if (flat) printf("bignet: STUCK: the turns' loss over the last %d steps is %.3f of a constant answer's: stopped\n", FLATN, f5[0] / f5[1]);
+            f5[0] = f5[1] = 0;
+        }
         if (!CARD) atomic_store(&Q[s % BQ].full, 0), atomic_store(&Q[s % BQ].left, (int)BATCH);
         if (!CARD || (s + 1) % KEEP == 0) atomic_fetch_add(&DONE, 1);
-        const int end = s + 1 == STEPS || s + 1 == UNTIL || (O.mins > 0 && now() - t00 > 60 * O.mins), check = VN && ((s + 1) % O.ve == 0 || s + 1 == STEPS);
+        const int end = s + 1 == STEPS || s + 1 == UNTIL || flat || (O.mins > 0 && now() - t00 > 60 * O.mins), check = VN && ((s + 1) % O.ve == 0 || s + 1 == STEPS);
         if ((s + 1) % 50 == 0 || end) {
-            fflush(lf), printf("step %lld loss %.4f: turns %.4f (far %.4f) band %.4f sheet %.4f Q %.4f sure %.4f | %.3f s a step (waits %.3f, makes windows %.3f)\n", (long long)s + 1, av[0] / na, av[1] / na, av[2] / na, av[3] / na, av[4] / na, av[5] / na, av[6] / na, (now() - tl) / na, tw / na, tm / na), fflush(stdout);
+            fflush(lf), printf("step %lld loss %.4f: turns %.4f (far %.4f; %.3f of a constant's) band %.4f sheet %.4f Q %.4f sure %.4f | %.3f s a step (waits %.3f, makes windows %.3f)\n", (long long)s + 1, av[0] / na, av[1] / na, av[2] / na, av[1] / fmax(av[7], 1e-9), av[3] / na, av[4] / na, av[5] / na, av[6] / na, (now() - tl) / na, tw / na, tm / na), fflush(stdout);
             memset(av, 0, sizeof av), na = 0, tw = tm = 0, tl = now();
         }
         if ((s + 1) % O.save == 0 || end || check) {
@@ -884,7 +929,8 @@ static int cmd_btrain(int argc, char **argv, int plan)
     atomic_store(&STOP, 1);
     for (int i = 0; i < nth; i++) pthread_join(th[i], nullptr);
     pool_stop(), fclose(vf);
-    return fclose(lf) != 0;
+    if (wf) fclose(wf);
+    return fclose(lf) != 0 ? 1 : flat ? 4 : 0;
 }
 static int cmd_bcheck(int argc, char **argv)
 {
@@ -894,6 +940,28 @@ static int cmd_bcheck(int argc, char **argv)
     bopts(argc, argv, 4), blist(argv[3], 1);
     if (CARD) gsize();
     bvalwins(1), bready(argv[2]), bvalidate(0, nullptr);
+    return 0;
+}
+
+/* what does the net lose without a part of itself? A part that costs nothing is dead, whatever its gradients say: att (what the attention adds), upN (all that comes up into level N but the phase maps), pN (a phase map), dN (its blocks), skipN */
+static int cmd_bparts(int argc, char **argv)
+{
+    if (argc < 4) return fprintf(stderr, "usage: bignet parts CKPT LIST [--side 512] [--val-n 8]\n"), 2;
+    VN = 8, noise_init(), bconf(argv[2], 0), bopts(argc, argv, 4), blist(argv[3], 1);
+    if (CARD) gsize();
+    bvalwins(1), bready(argv[2]);
+    for (int v = 0; v < 2 && v < VN && !LOOK; v++) {   /* where the maps lie: a sum far below zero comes to nothing in the silu behind it */
+        float o[2 * NW];
+        nt fg;
+        NWM = 0, nt_step_begin(), nt_out(anet(BV[v].u, BV[v].ms, 1, &fg).ph, xm(4 * (size_t)H3));
+        for (int i = 0; i < NWM; i++) nt_out(WM[i].v, o + i), nt_out(WM[i].m, o + NW + i);
+        nt_step_end(), printf("window %d, a map's size (its mean):", v);
+        for (int i = 0; i < NWM; i++) printf(" %s %.3g (%.2g)", WM[i].nm, (double)o[i], (double)o[NW + i]);
+        printf("\n"), fflush(stdout), NWM = -1;
+    }
+    bvalidate(0, nullptr);
+    if (ATT) strcpy(OFF, "att"), bvalidate(0, nullptr);
+    for (int l = LV - 2; l >= OL; l--) for (int k = 0; k < 4; k++) if (k != 2 || DE[l]) snprintf(OFF, sizeof OFF, "%s%d", ((const char *[]){"up", "p", "d", "skip"})[k], l + (k == 1)), bvalidate(0, nullptr);
     return 0;
 }
 
@@ -1377,6 +1445,7 @@ int main(int argc, char **argv)
     if (!strcmp(c, "train") && argc > 3) return cmd_btrain(argc, argv, 0);
     if (!strcmp(c, "plan")) return cmd_btrain(argc, argv, 1);
     if (!strcmp(c, "check")) return cmd_bcheck(argc, argv);
+    if (!strcmp(c, "parts")) return cmd_bparts(argc, argv);
     if (!strcmp(c, "window")) return cmd_window(argc, argv, 0);
     if (!strcmp(c, "far")) return cmd_window(argc, argv, 1);
     if (!strcmp(c, "hard")) return cmd_hard(argc, argv);

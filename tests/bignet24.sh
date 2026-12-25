@@ -30,8 +30,14 @@ out/bignet train $T/lp $T/n $W $N --side 96 --steps 400 --val $T/vl --val-n 2 --
 grep "^val 400 net " $T/n.log; awk '/^val 400 net / { for (i = 1; i <= NF; i++) if ($i == "right") { ok = $(i + 1) > .95; exit } } END { exit !ok }' $T/n.log || fail "the next sheet is not found"
 if grep -q "programs built for one net" $T/n.log; then fail "a program for every step"; fi
 [ "$(wc -c < $T/n/net.nwc)" -lt 6000000 ] || fail "the windows went into the net's file"
-mkdir $T/g; cp $T/n/last.nwc $T/g/; out/bignet train $T/lp $T/g $W $N --side 128 --steps 410 --keep 3 > $T/g.log 2>&1 || { tail -5 $T/g.log; fail grow; }
+mkdir $T/g; cp $T/n/last.nwc $T/g/; out/bignet train $T/lp $T/g $W $N --side 128 --steps 410 --keep 3 --watch 5 > $T/g.log 2>&1 || { tail -5 $T/g.log; fail grow; }
+# (the sizes of the maps and the gradients: written, none of them nothing or endless; a run that is no better than so much of one number everywhere stops with 4, and only then)
+awk -F'\t' '$2 == "map" { m++ } $2 == "grad" { g++ } $2 == "under1e-8" { u++ } !($4 + 0 < 1e4) || ($2 == "map" && !($4 + 0 > 0)) { bad = $0 } END { if (bad || m < 20 || g < 20 || u != g) { print m, g, bad; exit 1 } }' $T/g/watch.tsv || fail "train --watch"
+r=0; out/bignet train $T/lp $T/f $W $N --side 96 --steps 60 --flat .001 --flat-steps 10 > $T/f.log 2>&1 || r=$?; [ $r = 4 ] && grep -q '^step 30 ' $T/f.log && grep -q STUCK $T/f.log || { tail -3 $T/f.log; fail "train --flat"; }
 grep -q "side 128, batch 1; from step 400 of 410" $T/g.log || fail "does not go on at a larger side"; [ "$(wc -l < $T/g/train.tsv)" = 10 ] || fail "not all steps"
+# (each part taken out in turn: the rows are as many as the parts, and the net cannot do without all of them; which one carries the count is chance)
+out/bignet parts $T/n/net.nwc $T/vl $W --side 96 --val-n 2 > $T/parts.log 2>&1 || { tail -3 $T/parts.log; fail parts; }
+awk '/^check 0 no / { n++ } /^check 0 no [a-z0-9]* / { for (i = 1; i <= NF; i++) if ($i == "right" && (x == "" || $(i + 1) < x)) x = $(i + 1) } END { if (n < 14 || x == "" || x > .9) { print n, x; exit 1 } }' $T/parts.log || fail "parts: what is taken out does not matter"
 # 5. the wide look: trains, is checked; the test of the window runs here too
 out/bignet train $T/lp $T/w $W $N --side 96 --look 32 --lookum 76.8 --steps 400 --val $T/vl --val-n 2 --val-every 400 > $T/w.log 2>&1 || { tail -5 $T/w.log; fail "the wide look"; }
 awk '/^val 400 net / { print; for (i = 1; i <= NF; i++) if ($i == "right") { ok = $(i + 1) > .95; exit } } END { exit !ok }' $T/w.log || fail "the next sheet is not found with a wide look"
