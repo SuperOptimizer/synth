@@ -69,7 +69,7 @@ static int orient2(const double *a, const double *b, const double *c, int u, int
 }
 
 /* ---- segment and triangle, closed ---- */
-typedef struct { const double *p[3]; int64_t id[3]; } tri;
+typedef struct { const double *p[3]; int64_t id[3]; double th[3]; } tri;   /* th: thickness at the corners */
 static int flat_axis(const tri *t)   /* an axis along which the triangle is not seen edge on; -1: it has no area */
 {
     for (int k = 0; k < 3; k++) if (orient2(t->p[0], t->p[1], t->p[2], (k + 1) % 3, (k + 2) % 3)) return k;
@@ -122,7 +122,7 @@ static int tri_tri(const tri *a, const tri *b)   /* do they meet anywhere but in
 /* ---- distances, f64, not exact ---- */
 static double dot(const double *a, const double *b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
 static double clamp01(double x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
-static double pt_tri2(const double *p, const tri *t)
+static double pt_tri2(const double *p, const tri *t, double *th)   /* squared; th: the triangle's thickness at the nearest place */
 {
     double best = 1e300, e0[3], e1[3], d[3];
     for (int i = 0; i < 3; i++) {   /* sides */
@@ -130,7 +130,7 @@ static double pt_tri2(const double *p, const tri *t)
         for (int k = 0; k < 3; k++) e0[k] = b[k] - a[k], d[k] = p[k] - a[k];
         const double s = clamp01(dot(d, e0) / fmax(dot(e0, e0), 1e-300));
         for (int k = 0; k < 3; k++) d[k] -= s * e0[k];
-        best = fmin(best, dot(d, d));
+        if (dot(d, d) < best) best = dot(d, d), *th = (1 - s) * t->th[i] + s * t->th[(i + 1) % 3];
     }
     for (int k = 0; k < 3; k++) e0[k] = t->p[1][k] - t->p[0][k], e1[k] = t->p[2][k] - t->p[0][k], d[k] = p[k] - t->p[0][k];
     const double a = dot(e0, e0), b = dot(e0, e1), c = dot(e1, e1), x = dot(d, e0), y = dot(d, e1), det = a * c - b * b;
@@ -138,12 +138,12 @@ static double pt_tri2(const double *p, const tri *t)
         const double u = (c * x - b * y) / det, v = (a * y - b * x) / det;
         if (u >= 0 && v >= 0 && u + v <= 1) {
             for (int k = 0; k < 3; k++) d[k] -= u * e0[k] + v * e1[k];
-            best = fmin(best, dot(d, d));
+            if (dot(d, d) < best) best = dot(d, d), *th = (1 - u - v) * t->th[0] + u * t->th[1] + v * t->th[2];
         }
     }
     return best;
 }
-static double seg_seg_d2(const double *p1, const double *q1, const double *p2, const double *q2)   /* Ericson 5.1.9 */
+static double seg_seg_d2(const double *p1, const double *q1, const double *p2, const double *q2, double *s_, double *t_)   /* Ericson 5.1.9 */
 {
     double d1[3], d2[3], r[3], s, t;
     for (int k = 0; k < 3; k++) d1[k] = q1[k] - p1[k], d2[k] = q2[k] - p2[k], r[k] = p1[k] - p2[k];
@@ -153,14 +153,23 @@ static double seg_seg_d2(const double *p1, const double *q1, const double *p2, c
     if (t < 0) t = 0, s = clamp01(-c / a);
     else if (t > 1) t = 1, s = clamp01((b - c) / a);
     for (int k = 0; k < 3; k++) r[k] += s * d1[k] - t * d2[k];
+    *s_ = s, *t_ = t;
     return dot(r, r);
 }
-static double tri_dist(const tri *a, const tri *b)
+static double tri_dist(const tri *a, const tri *b, double *half)   /* half: the two half thicknesses at the nearest places */
 {
     double m = 1e300;
     for (int i = 0; i < 3; i++) {
-        m = fmin(m, fmin(pt_tri2(a->p[i], b), pt_tri2(b->p[i], a)));
-        for (int j = 0; j < 3; j++) m = fmin(m, seg_seg_d2(a->p[i], a->p[(i + 1) % 3], b->p[j], b->p[(j + 1) % 3]));
+        double th = 0, d = pt_tri2(a->p[i], b, &th);
+        if (d < m) m = d, *half = .5 * (a->th[i] + th);
+        d = pt_tri2(b->p[i], a, &th);
+        if (d < m) m = d, *half = .5 * (b->th[i] + th);
+        for (int j = 0; j < 3; j++) {
+            const int i1 = (i + 1) % 3, j1 = (j + 1) % 3;
+            double s, t;
+            d = seg_seg_d2(a->p[i], a->p[i1], b->p[j], b->p[j1], &s, &t);
+            if (d < m) m = d, *half = .5 * ((1 - s) * a->th[i] + s * a->th[i1] + (1 - t) * b->th[j] + t * b->th[j1]);
+        }
     }
     return sqrt(m);
 }
@@ -192,8 +201,8 @@ static void qget(int64_t q, qd *o)
 {
     const int64_t c[4] = {q, q + S.h.nv, q + S.h.nv + 1, q + 1};
     for (int i = 0; i < 4; i++) for (int d = 0; d < 3; d++) o->x[i][d] = S.x[3 * c[i] + d];
-    o->t[0] = (tri){{o->x[0], o->x[1], o->x[2]}, {c[0], c[1], c[2]}};
-    o->t[1] = (tri){{o->x[0], o->x[2], o->x[3]}, {c[0], c[2], c[3]}};
+    o->t[0] = (tri){{o->x[0], o->x[1], o->x[2]}, {c[0], c[1], c[2]}, {S.t[c[0]], S.t[c[1]], S.t[c[2]]}};
+    o->t[1] = (tri){{o->x[0], o->x[2], o->x[3]}, {c[0], c[2], c[3]}, {S.t[c[0]], S.t[c[2]], S.t[c[3]]}};
     for (int i = 0; i < 2; i++) o->flat[i] = flat_axis(&o->t[i]) < 0;
 }
 static void pair(int64_t p, int64_t q, const qd *a, const float *alo, const float *ahi, tally *r)
@@ -215,13 +224,18 @@ static void pair(int64_t p, int64_t q, const qd *a, const float *alo, const floa
         pthread_mutex_unlock(&mu);
     }
     /* nearness: only between places that are not neighbours along the sheet */
-    const double ta = S.t[p], tb = S.t[q], want = .5 * (ta + tb);
+    const double ta = S.t[p], tb = S.t[q];
+    double want = .5 * (ta + tb);
     const int64_t du = llabs(p / S.h.nv - q / S.h.nv), dv = llabs(p % S.h.nv - q % S.h.nv), g = du > dv ? du : dv;
     if ((double)(g - 1) * S.h.step < 2 * fmax(ta, tb) || want <= 0) return;
     double d = 1e300;
-    if (hit) d = 0; else for (int i = 0; i < 2; i++) for (int j = 0; j < 2; j++) d = fmin(d, tri_dist(&a->t[i], &b.t[j]));
+    if (hit) d = 0; else for (int i = 0; i < 2; i++) for (int j = 0; j < 2; j++) {
+        double half = 0;
+        const double e = tri_dist(&a->t[i], &b.t[j], &half);
+        if (e < d) d = e, want = half;
+    }
     if (d < r->min) r->min = d;
-    const double rel = d / want;
+    const double rel = want > 0 ? d / want : HIST;
     if (rel < r->minrel) r->minrel = rel, r->mina = p, r->minb = q;
     const int h = (int)(rel * 20);
     if (h < HIST) r->hist[h]++;

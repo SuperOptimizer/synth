@@ -55,6 +55,7 @@ typedef struct {
     int lean;             /* the leaning map: height -> sideways; tables lz1 -> (lz2, lm) over the height */
     float zlo, dz; v3 lm; /* direction of leaning */
     v3 g;                 /* body force on a point */
+    float shz, shr, shk, shp; v3 shc;   /* the shrinking map: part of the height and of the width in this step, uneven along the height (1 / mm, phase), about a place */
     float squeeze;        /* body force towards the axis */
     float cy, cx;         /* the axis */
 } loads;
@@ -625,6 +626,11 @@ __device__ static __forceinline__ v3 warp(const dev *D, const loads *L, v3 x)
         u = mad(u, P->n, P->push * f);
         u = mad(u, P->a, P->push * P->bulge * df / P->depth * dot(sub(x, P->p), P->a));
     }
+    if (L->shz != 0 || L->shr != 0) {
+        const v3 d = sub(x, L->shc);
+        const float w = 1 + .5f * sinf(L->shk * d.x + L->shp);
+        u = sub(u, V(L->shz * d.x, L->shr * w * d.y, L->shr * w * d.z));
+    }
     if (L->lean) {
         const float a = (x.x - L->zlo) / L->dz;   /* tables over the height as it is now */
         const int i = a < 0 ? 0 : a > NT - 2 ? NT - 2 : (int)a;
@@ -718,11 +724,11 @@ static unsigned cnt(int k) { unsigned c[NCNT]; down(c, D.cnt, NCNT); return c[k]
 static void zero(int k, unsigned v) { up(D.cnt + k, &v, 1); }
 
 /* ---- what a run is ---- */
-enum { SIDE, END, LEAN, SQUEEZE, SETTLE, NKIND };
-static const char *const kname[NKIND] = {"side", "end", "lean", "squeeze", "settle"};
+enum { SIDE, END, LEAN, SHRINK, SQUEEZE, SETTLE, NKIND };   /* up to SHRINK: with a map */
+static const char *const kname[NKIND] = {"side", "end", "lean", "shrink", "squeeze", "settle"};
 typedef struct {
     int kind, steps;
-    double angle, amount;      /* degrees; side, end: part of the width or height; lean: degrees; squeeze, settle: force */
+    double angle, amount;      /* degrees; side, end: part of the width or height; shrink: part of the width, z x that of the height; lean: degrees; squeeze, settle: force */
     double tilt, ra, rb;       /* degrees; radii of the faces in mm, 0: flat */
     double z;                  /* where along the height, 0..1 */
     double crinkle;
@@ -935,18 +941,20 @@ static event ev(int kind, double amount)
     e.kind = kind, e.amount = amount, e.angle = between(0, 180), e.tilt = kind == SIDE ? between(-6, 6) : between(-4, 4), e.z = between(.2, .8);
     if (kind == SIDE && rnd() < .5) e.rb = between(150, 600);   /* a roller, pressing most at one height */
     if (kind == SIDE && rnd() < .3) e.ra = between(60, 200);
-    e.crinkle = between(0, .3);
+    e.crinkle = between(.2, 2);
     return e;
 }
 static void program(state *s, const char *list)
 {
     rs = s->seed * 0x9E3779B97F4A7C15ull + 99;
     if (!list) {
-        s->e[s->nev++] = ev(SIDE, between(.15, .5));
-        if (rnd() < .5) s->e[s->nev++] = ev(SQUEEZE, between(.0005, .002));
+        /* about what whole real scrolls show (docs/style-measured.md): flattened, wrinkled as much along the axis as round it, a middle lean of 7 - 33 degrees */
+        s->e[s->nev++] = ev(SIDE, between(.12, .45));
+        if (rnd() < .85) s->e[s->nev++] = ev(END, between(.03, .15));
+        if (rnd() < .4) s->e[s->nev++] = ev(SHRINK, between(.03, .1));
+        if (rnd() < .4) s->e[s->nev++] = ev(SQUEEZE, between(.0005, .002));
         if (rnd() < .6) { event b = ev(SIDE, between(.05, .25)); b.angle = s->e[0].angle + between(-40, 40); s->e[s->nev++] = b; }
-        if (rnd() < .6) { event b = ev(LEAN, between(20, 80)); b.angle = s->e[0].angle; s->e[s->nev++] = b; }
-        if (rnd() < .5) s->e[s->nev++] = ev(END, between(.01, .05));
+        if (rnd() < .5) { event b = ev(LEAN, between(15, 75)); b.angle = s->e[0].angle; s->e[s->nev++] = b; }
         s->e[s->nev++] = ev(SETTLE, between(.0002, .001));
         return;
     }
@@ -957,7 +965,7 @@ static void program(state *s, const char *list)
         int k = 0;
         if (eq) *eq = 0;
         while (k < NKIND && strcmp(a, kname[k])) k++;
-        if (k == NKIND || !eq) { fprintf(stderr, "crush: no load '%s' (side, end, lean, squeeze, settle: NAME=AMOUNT)\n", a); exit(2); }
+        if (k == NKIND || !eq) { fprintf(stderr, "crush: no load '%s' (side, end, lean, shrink, squeeze, settle: NAME=AMOUNT)\n", a); exit(2); }
         event e = ev(k, atof(eq + 1));
         while ((a = strtok_r(0, ":", &in))) {
             eq = strchr(a, '=');
@@ -1002,7 +1010,7 @@ static int begin(state *s, const grid *g)
             const v3 mid = e->kind == SIDE ? V(zc, 0, 0) : V(0, 0, 0);
             p->p = add(mad(mid, n, (k ? hi : lo) - dot(mid, n)), mul(along, .5f * (alo + ahi) - dot(mid, along)));
             p->ka = e->ra > 0 ? (float)(1 / e->ra) : 0, p->kb = e->rb > 0 ? (float)(1 / e->rb) : 0;
-            p->depth = e->kind == SIDE ? wide : fmin2(wide, 12);
+            p->depth = e->kind == SIDE ? wide : fmin2(wide, 12 + (float)e->z * wide);   /* from the ends: felt near them only, or right through */
             s->travel[k] = .5 * e->amount * wide;
         }
         return (int)ceil(s->travel[0] / opt.push);
@@ -1099,9 +1107,9 @@ static int put_out(const char *path, scr *s, grid *g, const state *S)   /* the f
 }
 static int usage(void)
 {
-    fprintf(stderr, "usage: crush IN.scr OUT.scr --seed N [--loads side=.4:angle=30:rb=200,lean=60,end=.03,squeeze=.001,settle=.0005] [--levels 1..3: start at 1, 2, 4 x the point distance]\n"
+    fprintf(stderr, "usage: crush IN.scr OUT.scr --seed N [--loads side=.4:angle=30:rb=200,lean=60,shrink=.05:z=.8,end=.03,squeeze=.001,settle=.0005] [--levels 1..3: start at 1, 2, 4 x the point distance]\n"
         "  [--ckpt FILE --every STEPS] [--resume FILE] [--stop STEPS | --seconds S: save, stop, write what there is, exit 3] [--iters N a step] [--rest N at the end] [--push MM a step] [--check: look for crossings after every step]\n"
-        "  [--soft S: 1 as papyrus, less is softer] [--floor F: thickness left at most pressure] [--yield K 1/mm] [--mu M]\n");
+        "  [--soft S: 1 as papyrus, less is softer] [--floor F: thickness left at most pressure] [--yield K 1/mm] [--mu M] [--wave MM: of the crinkles]\n");
     return 2;
 }
 int main(int argc, char **argv)
@@ -1121,7 +1129,7 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--ckpt")) ckpt = v; else if (!strcmp(a, "--every")) every = atoi(v); else if (!strcmp(a, "--resume")) resume = v; else if (!strcmp(a, "--stop")) stop = atoi(v);
         else if (!strcmp(a, "--seconds")) seconds = atof(v);
         else if (!strcmp(a, "--iters")) opt.iters = atoi(v); else if (!strcmp(a, "--rest")) opt.rest = atoi(v); else if (!strcmp(a, "--push")) opt.push = atof(v); else if (!strcmp(a, "--soft")) soft = atof(v);
-        else if (!strcmp(a, "--floor")) opt.floor = atof(v); else if (!strcmp(a, "--yield")) opt.yield = atof(v); else if (!strcmp(a, "--mu")) opt.mu = atof(v);
+        else if (!strcmp(a, "--floor")) opt.floor = atof(v); else if (!strcmp(a, "--yield")) opt.yield = atof(v); else if (!strcmp(a, "--wave")) opt.wave = atof(v); else if (!strcmp(a, "--mu")) opt.mu = atof(v);
         else return usage();
     }
     if (!in || !out || levels < 1 || levels > 4) return usage();
@@ -1166,7 +1174,7 @@ int main(int argc, char **argv)
         for (int i = 0; i < S.nev; i++) {
             event *e = &S.e[i];
             const double w = fmax(s.h.hi[1] - s.h.lo[1], s.h.hi[2] - s.h.lo[2]), hh = s.h.hi[0] - s.h.lo[0];
-            if (!e->steps) e->steps = e->kind == SIDE ? (int)ceil(.5 * e->amount * w / opt.push) : e->kind == END ? (int)ceil(.5 * e->amount * hh / opt.push) : e->kind == LEAN ? (int)ceil(e->amount / 180 * M_PI * .25 * hh / (2 * opt.push)) : 40;
+            if (!e->steps) e->steps = e->kind == SIDE ? (int)ceil(.5 * e->amount * w / opt.push) : e->kind == END ? (int)ceil(.5 * e->amount * hh / opt.push) : e->kind == LEAN ? (int)ceil(e->amount / 180 * M_PI * .25 * hh / (2 * opt.push)) : e->kind == SHRINK ? (int)ceil(e->amount / .002) : 40;
             if (e->steps < 1) e->steps = 1;
             S.total += e->steps;
             printf("load %d: %s %.4g, angle %.0f, tilt %.1f, radii %.0f %.0f, height %.2f, crinkle %.2f, %d steps\n", i, kname[e->kind], e->amount, e->angle, e->tilt, e->ra, e->rb, e->z, e->crinkle, e->steps);
@@ -1199,10 +1207,11 @@ int main(int argc, char **argv)
                 S.pl[k].p = L.pl[k].p;
             }
             if (e->kind == LEAN) lean_table(&S, e, e->amount * M_PI / 180 * S.at, e->amount * M_PI / 180 * (S.at + part), &L);
+            if (e->kind == SHRINK) L.shz = (float)(e->amount * e->z * part), L.shr = (float)(e->amount * (1 - .5 * e->z) * part), L.shk = (float)(2 * M_PI / 40), L.shp = (float)(e->angle * M_PI / 90), L.shc = V(.5f * (float)(S.zlo + S.zhi), 0, 0);
             if (e->kind == SQUEEZE) L.squeeze = (float)(e->amount * g.h * g.h / .09);
             if (e->kind == SETTLE) L.g = mul(S.pl[0].n, (float)(-e->amount * g.h * g.h / .09));
             find(0);
-            if (e->kind <= LEAN) {
+            if (e->kind <= SHRINK) {
                 zero(C_WARP, 0);
                 D.L = L;
                 RUN(k_warp, D.n, D, 1, 0);
