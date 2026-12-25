@@ -1,0 +1,85 @@
+"""styles.py targets M.json OUT.json            the figures of tools/measure.py over a scan's boxes made one set a style: M.json's names are STYLE_xN; middle of the boxes that have the figure
+styles.py fit OUT.json UM WORK [STYLE..] [--rounds 3] [--write styles]    the style files whose drawn boxes measure like the real ones, for every style of OUT.json at about UM (2.4 or 9.6)
+styles.py check UM WORK [--n 3]                 the same search on styles drawn at random, whose dials are known: how well each dial is found again
+
+How: one scroll (roll, breakup; made in WORK) is drawn in three boxes with the starting style and with each dial moved by itself; that gives how every figure answers to every dial. For each style the dials are then
+solved for (least squares, each figure in units of how well it is known, each dial held weakly to its start), the scroll drawn with them, and what is still off put into the next solution.
+Only the look is fitted: grey, scanner, texture. How a sheet lies (roll, crush, breakup) is not a style's business, nor is the thickness of the sheet.
+Needs out/render, out/roll, out/breakup. GPU: a prefix for the renderer, a lock say; BATCH: how many seconds of drawing it may hold at a time (100). JOBS: how many boxes are measured at once (3)."""
+import json, os, subprocess, sys, time, numpy as np
+from concurrent.futures import ProcessPoolExecutor
+H = os.path.dirname(os.path.abspath(__file__)); X = ".exe" if os.name == "nt" else ""; OUT = os.path.abspath(H + "/../out"); sys.path.insert(0, H)
+import measure
+NAN = float("nan")
+# dial: start at 2.4 and at 9.6 um, low, high, kind (l: by factors, s: a share), step for the slopes, how weakly it is held
+DIALS = {"air": (42, 54, 5, 90, "n", 4, 40), "sheet": (165, 165, 90, 255, "n", 12, 60), "blur": (1.5, .9, .3, 3.5, "l", .2, .6), "fringe": (.4, .9, .02, 3, "l", .4, .8), "fringe_wide": (2.2, 1.6, .6, 6, "l", .25, .4), "noise": (3, 2.4, .3, 12, "l", .3, 2),
+         "noise_sheet": (6, 5, .5, 25, "l", .4, .7), "noise_wide": (1.5, 1.1, .3, 3, "l", .2, 1), "hollow": (.6, .6, .1, .92, "s", .6, .7), "fuzz": (.3, .3, .03, .9, "s", .7, .7), "fibre_dense": (1.05, 1.05, .6, 1.8, "l", .15, .15), "grain_rate": (8, 8, .2, 80, "l", .7, 1.5), "rough": (12, 12, 3, 30, "l", .5, .4)}
+# figure: how, and how well it is known (one unit of the misfit)
+FIGS = {"air": ("n", 2), "pap": ("n", 4), "in_10": ("n", 5), "in_90": ("n", 5), "bright": ("b", .6), "n_air": ("l", .15), "a2": ("l", .3), "a3": ("l", .7), "p_sd": ("l", .12), "p2": ("l", .3), "p3": ("l", .7), "e_wide": ("l", .1), "e_dip": ("n", .03), "e_over": ("n", .05)}
+ORG = {9.6: ("256,256,256", ("3,-2.9,-1.2", "5,-5.3,-1.2", "6,.9,-1.2")), 2.4: ("256,384,384", ("3,-2.5,-.4", "5,-3.9,-.4", "6,1.6,-.4"))}
+def fwd(k, v): c = DIALS[k][4]; return v if c == "n" else np.log(v) if c == "l" else np.log(v / (1 - v))
+def inv(k, x): c = DIALS[k][4]; return float(x if c == "n" else np.exp(x) if c == "l" else 1 / (1 + np.exp(-x)))
+def figs(r): return np.array([NAN if not np.isfinite(r.get(k, NAN)) else r[k] if h == "n" else np.log(r[k] + .1) if h == "b" else np.log(max(r[k], 1e-7)) for k, (h, _) in FIGS.items()])
+def text(x, um, note=""): return f"# {note}\n" * bool(note) + f"um {um}\n" + "".join(f"{k} {inv(k, v):.4g}\n" for k, v in zip(DIALS, x))
+def middle(L): return {k: float(np.median(v)) for k in FIGS for v in [[r[k] for r in L if np.isfinite(r.get(k, NAN))]] if v}
+def one(d): return measure.measure(d, 256, 12000, True)
+def draw(S, um, work):   # S: name -> dials. Draws and measures; name -> figures
+    os.makedirs(work, exist_ok=True); scr = work + "/s.scr"; n, org = ORG[um]; J = []
+    if not os.path.exists(scr):
+        env = dict(os.environ, SYNTH_THREADS="4"); subprocess.run([f"{OUT}/roll{X}", work + "/s0.scr", *"--seed 3 --like tight --mm-high 12 --turns 22 --step .12 --thick .125 --core 1".split()], check=True, env=env, stdout=subprocess.DEVNULL); subprocess.run([f"{OUT}/breakup{X}", work + "/s0.scr", scr, "--seed", "3"], check=True, env=env, stdout=subprocess.DEVNULL)
+    for nm, x in S.items():
+        d = f"{work}/{nm}"; os.makedirs(d, exist_ok=True); t = text(x, um)
+        if os.path.exists(d + "/fig.json") and open(d + "/style.txt").read() == t: continue
+        open(d + "/style.txt", "w", newline="\n").write(t); open(d + "/list", "w", newline="\n").write("".join(f"{d}/b{i} {o} {n}\n" for i, o in enumerate(org))); J.append(nm)
+        if os.path.exists(d + "/fig.json"): os.remove(d + "/fig.json")
+    todo = list(J)
+    while todo:   # a script a hold of the lock: goes on until its time is up
+        open(work + "/go.sh", "w", newline="\n").write("t=$(date +%s)\n" + "".join(f"[ $(($(date +%s) - t)) -lt {os.environ.get('BATCH', '100')} ] || exit 0\n{OUT}/render{X} {scr} --um {um} --list {work}/{q}/list --style {work}/{q}/style.txt --labels 0 > {work}/{q}/log 2>&1 && : > {work}/{q}/drawn\n".replace("\\", "/") for q in todo))
+        [os.path.exists(f"{work}/{q}/drawn") and os.remove(f"{work}/{q}/drawn") for q in todo]; subprocess.run([*os.environ.get("GPU", "").split(), "sh", work + "/go.sh"], check=True); left = [q for q in todo if not os.path.exists(f"{work}/{q}/drawn")]
+        if len(left) == len(todo): sys.exit(f"nothing was drawn: see {work}/{todo[0]}/log")
+        done = [q for q in todo if q not in left]; todo = left
+        with ProcessPoolExecutor(int(os.environ.get("JOBS", "3"))) as e: R = list(e.map(one, [f"{work}/{q}/b{i}" for q in done for i in range(len(org))]))
+        for i, q in enumerate(done):
+            json.dump(R[i * len(org):(i + 1) * len(org)], open(f"{work}/{q}/fig.json", "w")); [os.remove(f"{work}/{q}/b{j}/ct.u8") for j in range(len(org)) if q not in os.environ.get("KEEP", "").split()]
+        print(f"{len(done)} drawn, {len(todo)} to go", flush=True)
+    return {nm: figs(middle(json.load(open(f"{work}/{nm}/fig.json")))) for nm in S}
+class Search:
+    def __init__(s, um, work):
+        s.um, s.work = um, work; s.x0 = np.array([fwd(k, v[0 if um < 3 else 1]) for k, v in DIALS.items()]); st = np.array([v[5] for v in DIALS.values()]); s.hold = np.array([v[6] for v in DIALS.values()]); s.tol = np.array([v[1] for v in FIGS.values()]); s.lo, s.hi = (np.array([fwd(k, v[i]) for k, v in DIALS.items()]) for i in (2, 3))
+        S = {"start": s.x0} | {"d-" + k: s.x0 + st * (np.arange(len(st)) == i) for i, k in enumerate(DIALS)}; F = draw(S, um, work); s.f0 = F["start"]; s.J = np.nan_to_num(np.array([(F["d-" + k] - s.f0) / st[i] for i, k in enumerate(DIALS)]).T)
+    def solve(s, want, x, f, J):   # the dials whose figures, by the slopes from (x, f), come nearest to want
+        g = np.isfinite(want) & np.isfinite(f); A = np.r_[J[g] / s.tol[g, None], np.diag(1 / s.hold)]; free = np.ones(len(x), bool); y = x.copy()
+        for _ in range(len(x)):
+            b = np.r_[(want - f)[g] / s.tol[g] - (J[g] / s.tol[g, None])[:, ~free] @ (y - x)[~free], (s.x0 - x) / s.hold]; b[g.sum():][~free] = 0; q = np.linalg.lstsq(A[:, free], b, rcond=None)[0]; y[free] = x[free] + q; o = (y < s.lo) | (y > s.hi); y = np.clip(y, s.lo, s.hi)
+            if not (o & free).any(): break
+            free &= ~o
+        return y
+    def fit(s, W, rounds):   # W: name -> wanted figures
+        X = {q: s.x0.copy() for q in W}; F = {q: s.f0 for q in W}; J = {q: s.J.copy() for q in W}; best = {q: (s.miss(s.f0, w), s.x0, s.f0) for q, w in W.items()}
+        for r in range(rounds):
+            Y = {q: s.solve(w, best[q][1], best[q][2], J[q]) for q, w in W.items()}; Y = {q: best[q][1] + np.clip(y - best[q][1], -1.5 * s.span(), 1.5 * s.span()) for q, y in Y.items()}; G = draw({f"{q}-{r}": y for q, y in Y.items()}, s.um, s.work)
+            for q, w in W.items():
+                y, f, (m, xb, fb) = Y[q], G[f"{q}-{r}"], best[q]; dx = (y - xb) / s.hold; e = np.nan_to_num(f - fb - J[q] @ (y - xb)); J[q] = J[q] + np.outer(e, dx / s.hold) / max(dx @ dx, 1e-9); n = s.miss(f, w)   # (Broyden: the slopes made to agree with what the step did)
+                if n < m: best[q] = (n, y, f)
+            print(f"round {r}: misfit " + ", ".join(f"{q} {b[0]:.2f}" for q, b in best.items()), flush=True)
+        return best
+    def span(s): return np.array([v[5] for v in DIALS.values()]) * 2
+    def miss(s, f, w): g = np.isfinite(w); d = np.where(np.isfinite(f), (f - w) / s.tol, 3)[g]; return float((np.minimum(abs(d), 6) ** 2).mean() ** .5)
+def main():
+    A = sys.argv[1:]; op = lambda k, d: A.pop(A.index(k) + 1) if k in A else d; rounds, wr, n = int(op("--rounds", 3)), op("--write", H + "/../styles"), int(op("--n", 3)); A = [a for a in A if not a.startswith("--")]
+    if A[:1] == ["targets"] and len(A) == 3:
+        M = json.load(open(A[1])); G = {}
+        for k, r in M.items(): G.setdefault(k.rsplit("_", 1)[0], []).append(r)
+        json.dump({k: dict(um=v[0]["um"], boxes=len(v), **middle(v)) for k, v in G.items()}, open(A[2], "w"), indent=1); print(len(G), "styles")
+    elif A[:1] == ["fit"] and len(A) >= 4:
+        T = json.load(open(A[1])); um = float(A[2]); T = {k: v for k, v in T.items() if (v["um"] < 3) == (um < 3) and (len(A) == 4 or k in A[4:])}; s = Search(um, A[3]); B = s.fit({k: figs(v) for k, v in T.items()}, rounds); os.makedirs(wr, exist_ok=True)
+        for k, (m, x, f) in B.items():
+            w = figs(T[k]); off = [f"{q} {(a - b) / t:+.1f}" for q, a, b, t in zip(FIGS, f, w, s.tol) if np.isfinite(a - b) and abs(a - b) > 1.5 * t]
+            open(f"{wr}/{k}.txt", "w", newline="\n").write(f"# fitted by tools/styles.py to {T[k]['boxes']} boxes measured at {T[k]['um']:.2f} um; misfit {m:.2f} (1: as near as the figures are known)" + (f"; still off, in those units: {', '.join(off)}" if off else "") + "\n" + text(x, T[k]["um"])); print(f"{k}: misfit {m:.2f}; off: {', '.join(off) or 'nothing'}")
+    elif A[:1] == ["check"] and len(A) == 3:
+        um = float(A[1]); s = Search(um, A[2]); rng = np.random.default_rng(5); K = {f"known{i}": np.clip(s.x0 + rng.uniform(-1, 1, len(s.x0)) * s.span() * .8, s.lo, s.hi) for i in range(n)}; W = draw(K, um, A[2]); B = s.fit(W, rounds); bad = 0
+        print(f"{'dial':12s}" + "".join(f"{'true':>9s}{'found':>8s}" for _ in K) + "   middle error, share of the range it was drawn from")
+        for i, k in enumerate(DIALS): e = np.median([abs(B[q][1][i] - K[q][i]) for q in K]) / (1.6 * s.span()[i]); print(f"{k:12s}" + "".join(f"{inv(k, K[q][i]):9.3g}{inv(k, B[q][1][i]):8.3g}" for q in K) + f"   {e:.2f}")
+        m = [b[0] for b in B.values()]; print("misfit", [round(v, 2) for v in m]); sys.exit(max(m) > 1.5)
+    else: sys.exit(__doc__)
+if __name__ == "__main__": main()

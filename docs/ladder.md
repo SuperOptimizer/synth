@@ -46,3 +46,17 @@ with the net, so it comes second, for nets that did not lose the rule above.
     python tools/ladder.py score DIR v3=TILES/v3 new=TILES/new old=TILES/old --json out.json
     sh tools/canary.sh OUT LIST                   # all of it, training included
 
+## Where WSM v3 stands (24 December 2026)
+
+Share of pairs wrong, in %, 75 tiles a rung; `distance` in brackets.
+
+| rung | round, 60 | round, 120 | along, 60 | along, 120 | two sheets | turns kept, or step |
+|---|---|---|---|---|---|---|
+| `r1-0139` | 1.2 +- .1 (28) | 2.1 +- .3 (60) | 5.2 +- .3 (30) | 7.4 +- .5 (66) | 28.7 +- 3.4 (62) | .95 |
+| `r2-1667` | 1.6 +- .2 (23) | 3.0 +- .4 (60) | 6.9 +- .7 (51) | 8.9 +- .9 (79) | 38.2 +- 5.0 (60) | 1.04 |
+| `r3-0009B` | 4.5 +- .4 (49) | 7.1 +- .8 (77) | 5.2 +- .4 (47) | 7.0 +- .5 (75) | | 1.27 |
+| `r4-0814` | 10.9 +- .8 (42) | 16.1 +- 1.3 (74) | 10.4 +- .6 (41) | 18.1 +- 1.4 (74) | | .94 |
+| `r5-0841` | 9.6 +- .8 (57) | 15.7 +- 1.4 (80) | 12.7 +- 1.7 (59) | 16.8 +- 2.4 (80) | | .82 |
+
+The two pressed rolls are the two hard ones, as meant. Even on loose sheets v3 miscounts the turns between two sheets in a quarter of the pairs or more: that is where most is to be won.
+Not run yet: the old generator's net (`tools/canary.sh` trains it) and the faults a centimetre, which need the box unrolled as a whole.

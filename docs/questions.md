@@ -9,15 +9,15 @@ Nothing here is settled unless it says so.
 |---|---|---|---|
 | A1 | What counts as success? | D | **settled: it replaces WSM v3.** First on the ladder of real boxes, better than v3 by the ladder's own scores, beyond their errors; then PHerc0332 unrolled better than our best unroll made with v3, by fibres followed round and along the scroll and hand-followed sheets; then a look by people |
 | A2 | What may touch real data? | D | **settled:** measuring, and the painter's training. The unrolling networks may not learn from real scrolls. Choosing between nets only on development boxes, never on PHerc0332 |
-| A3 | Which real boxes are for development? | D | a ladder of five or so from other scrolls, from loose upright sheets to crushed leaning ones, fixed before the first training |
+| A3 | Which real boxes are for development? | D | **fixed 24 December 2026:** PHerc0139, 1667, 0009B, 0814, 0841: docs/ladder.md |
 | A4 | May a net learn the look from real CT? | D | **settled: yes,** a diffusion painter. It may not move a sheet, and is tested for that box by box |
 
 ## B. The sheet
 
 | | question | kind | how it gets settled |
 |---|---|---|---|
-| B1 | How thick is a sheet, by scroll and within one? | M | fibres followed right round a scroll give the spacing of turns without any net; profiles across single loose sheets at 2.4 um give the thickness. An earlier generator failed for having it half too thin |
-| B2 | How thick are the two layers, and what lies between them? | M | the same profiles |
+| B1 | How thick is a sheet, by scroll and within one? | M | **measured:** whole loose sheets 107 um in the middle (10 - 90 % of boxes: 62 - 193), turns 157 um apart (132 - 198), by the crosswise fibres of the two layers at 2.4 um, no net: docs/style-measured.md. .2 mm is too thick for all scrolls but one |
+| B2 | How thick are the two layers, and what lies between them? | M | **measured:** one layer about 1.8 times the other (the direction turns at .36 of the thickness); single layers 71 um (32 - 171). What lies between them: air wherever they have parted, else no seam that stands out |
 | B3 | How wide are strips and fibres, how do they overlap and wander? | M | flattened 2.4 um pieces of single sheets |
 | B4 | How do glued joins look, how far apart are they? | M | published surfaces; the literature on papyrus making |
 | B5 | How long and how high are real rolls? | M | the literature; published unwraps |
@@ -33,14 +33,14 @@ Nothing here is settled unless it says so.
 | C5 | Where do long leaning and flat stretches come from? | B | end-on pressing, and turns sliding along the axis; whichever gives real tilt maps |
 | C6 | In what order do rolling, crushing, burning, breaking and fusing happen? | B | the order above first; changed if sections look wrong |
 | C7 | Is .3 mm between points enough for tight folds? | B | the same small roll at .3, .15 and .08 mm; finer only where it bends hard |
-| C8 | How do we know the shapes are real ones? | M | the same figures from both: spacing, tilt, bending in the slice and along z, air share, how long sheets touch |
+| C8 | How do we know the shapes are real ones? | M | **measured:** the table of docs/style-measured.md; rolled, uncrushed scrolls bend a third to a half as much as real ones. To be asked again of every crush |
 
 ## D. Damage
 
 | | question | kind | how it gets settled |
 |---|---|---|---|
-| D1 | How often do layers part, how far, over what length? | M | 2.4 um boxes, looked at by eye and counted |
-| D2 | What does a fused pair look like, and does 2.4 um show a seam that 9.6 um hides? | M | the same place in both scans |
+| D1 | How often do layers part, how far, over what length? | M | **measured:** of loose pieces at 2.4 um 27 % (7 - 77 % by box) are seen to be whole sheets; up to 7 in 10 are single layers. Half of all gaps along the normal are under 24 um. Over what length: not measured |
+| D2 | What does a fused pair look like, and does 2.4 um show a seam that 9.6 um hides? | M | **measured** at four places of PHerc0139 in both scans: gaps over 12 um show at 9.36 um (80 %; over 16 um 96 %), under 8 um 93 % are gone. Pairs with no seam at 2.4 um either: a quarter of neighbouring ridges |
 | D3 | How are cracks, holes, loose pieces and grit spread? | M | counts on whole slices |
 | D4 | What is the right label where a sheet is gone, or loose and belongs to no turn? | D | missing: the turn is still defined; a loose flake: no turn |
 | D5 | What should the net say where the CT holds no answer? | D | "cannot tell"; the renderer knows how much contrast is left at each place, and the loss asks for no more than that |
@@ -50,8 +50,8 @@ Nothing here is settled unless it says so.
 | | question | kind | how it gets settled |
 |---|---|---|---|
 | E1 | How fine must the material be for 2.4 um to look right? | B | cells and fibres drawn at 1.2 um or finer, averaged down; compared with coarser |
-| E2 | What does the scanner do: blur, fringes, noise, rings, slow changes of grey, grey window? | M | open air, and edges of loose sheets, scan by scan |
-| E3 | Is 9.6 um from averaging the 2.4 um scan the same as a scan made at 9 um? | M | a scroll that has both. Probably not: treated as two scanners |
+| E2 | What does the scanner do: blur, fringes, noise, rings, slow changes of grey, grey window? | M | **measured** for 47 scans: docs/style-measured.md; as the renderer's dials: styles/ |
+| E3 | Is 9.6 um from averaging the 2.4 um scan the same as a scan made at 9 um? | M | **measured: no.** On four places in both scans of PHerc0139 the 9.36 um scan is the averaged one times a curve: 1.3 - 1.4 at .125 cycles a voxel, half at .28, nothing over .4; its noise is twice as strong |
 | E4 | Can a render and a real box be told apart? | B | a small classifier, and people. What it uses to tell them is the next thing to mend, geometry before texture |
 | E5 | Can the net cheat, by reading the turn off some pattern of ours? | B | tests that try to guess the turn from grey values alone, and that find grids and seams |
 
