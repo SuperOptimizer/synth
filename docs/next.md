@@ -1,0 +1,82 @@
+# Next: one rented RTX 5090
+
+Three things, in this order: a full-size crush, the painter's real training, the canary with three arms. **Budget: at most $90 at $.75 an hour; the plan below is about $23, and stops at $37 if every step hits its limit** (a second seed of the canary: $7 more, $11 at its limit).
+
+Nothing here has run on a 5090. Hours come from a laptop's RTX 5080 (16 GB), taken as they are: a 5090 should be quicker, but by how much is not known. **Look at the first ten minutes of every step and work the hours out again.**
+
+## The machine
+
+32 GB on the card (24 would do), 16 cores or more, 64 GB of memory, 120 GB of disk, Linux, fast network. Everything runs under `nohup`, one after another; every program goes on where it stopped when its command is given again.
+Copy what a step leaves (last column) off the machine as soon as it ends.
+
+    export MCCDIR=.. NWC=.. MAX=.. V3=$MAX/data/wsm3-enc.pt.zst PYTHON=python3 NWC_TUNE=0 NWC_SEARCH=0      # MAX: a checkout of max with out/wsm, out/uw, out/synscroll built. V3: WSM v3's weights, a yardstick only
+    sh build.sh && sh tests/run.sh                                                                         # 15 minutes, all ok, or nothing below is started
+
+## The steps
+
+| | what | hours, plan (limit) | card | leaves |
+|---|---|---|---|---|
+| 0 | building, tests, fetching 12 GB + 1.1 GB of real boxes | 1 (2) | - | |
+| 1 | full-size scroll | 3 (6) | 6 GB at first, more as contacts grow | S, C, B.scr: .63 GB each |
+| 2 | painter, 40,000 steps | 5 (8) | about 7 GB, reckoned | painter.net .1 GB, loss.tsv |
+| 3 | ten smaller scrolls, drawn and painted | 3 (6) | 1 GB; painting 3 GB | boxes, 1 GB a scroll or less |
+| 4 | the old generator's boxes (CPU) | 2 (4) | - | boxes |
+| 5 | canary, three arms | 9 (15) | 5.4 GB, measured | net.nwc of each arm, canary.txt |
+| 6 | WSM v3 and three nets on the ladder | 1 (2) | 3 GB | arms.json |
+| | **together** | **24: $18 (43: $32)**, and $5 of slack for disk and network | | |
+
+Steps 1 and 2 fit on the card side by side; that saves hours only if neither slows much, so measure before relying on it.
+
+### 1. A full-size scroll
+
+    ROLL="--radius 24 --mm-high 200 --thick .115 --pitch .165" STYLE=none sh make.sh /data/full 11
+
+22 million points, 119 turns. On the laptop, shared with other work: rolled in 30 s, the exact test for crossings 3.6 minutes on the CPU (it runs twice, slower on a crushed scroll), the crush's first 12 of 239 steps at .54 s a round. The smaller crush below took 46 rounds a step: 11,000 rounds,
+so 1.7 hours at that pace, more as contacts multiply. It saves itself every 20 steps.
+
+**Stop when** `crush.txt` shows: not enough memory; a longest edge over 1.05; `map` under 1 for ten steps on end (steps being cut short); or step 80 not reached after two hours. **It has failed when** `cross` finds a crossing or `tests/crushstat.py S.scr C.scr --ok` fails. Then the canary goes on with
+the smaller scrolls, which have crushed cleanly; it does not depend on this step.
+
+### 2. The painter
+
+    python3 tools/realbox.py check && python3 tools/realbox.py painter 6 /data/paint
+    out/paint train --list data/painter.tsv --data /data/paint --out /data/painter --patch 96 --batch 8 --steps 40000 --lr 2e-4 --warm 1000 --save 1000 --threads 8
+
+**Stop when** the loss is not under .4 by step 5,000 (the trial had .25 after 6,000 smaller steps), is not a number, or the mean over 2,000 steps has not fallen for 10,000. At steps 10,000 and 40,000 paint 24 boxes of a crushed scroll: `make.sh` with `NET`, step 3's command with one seed.
+**It is good enough when** at least 9 of 10 boxes pass the check, and `paintcheck.py like` tells painted from real boxes less surely than simple ones by more than .05 of AUC (now: .992 against .999). If the first fails, `--rs 1.2`, and if that fails too, the painted arm is left out. If only the second fails,
+the arm is run all the same: the canary decides, not the classifier.
+
+### 3. Scrolls to train on
+
+    for s in 21 22 23 24 25 26 27 28 31 32; do
+      ROLL="--radius 16 --mm-high 80" UMS=9.6 BOXES=24 SIDE=256 NET=/data/painter/painter.net sh make.sh /data/s$s $s || echo "$s failed"
+    done
+    cat /data/s2?/boxes.txt | grep /simple-  > simple.txt;  cat /data/s2?/boxes.txt | grep /painted- > painted.txt;  cat /data/s3?/boxes.txt | grep /simple- > val.txt
+
+Eight scrolls of 24 boxes, as many as the old generator's arm gets, and two to check on. One such scroll (3.5 million points) crushed in some 8 minutes of the laptop's card. Thickness and spacing are drawn by the seed. Every box's style is a fitted one of no ladder scroll.
+**Stop when** more than two seeds fail, or painted.txt has under 170 boxes: then the arms are no longer alike; take the same boxes out of simple.txt.
+**Before step 5:** `python3 tools/measure.py` on five boxes of each scroll against docs/style-measured.md, and a look at them. The leak test (can the turn be read off the greys alone?) has only been run on plain spirals (`tests/render.sh`); do it again here on crushed boxes.
+
+### 4 and 5. The canary
+
+    VAL=val.txt PAINTED=painted.txt sh tools/canary.sh /data/canary simple.txt        # arms: new (simple), painted, old
+
+It first makes the old generator's scrolls on the CPU, then trains the same net three times, 60,000 steps of two windows of 192^3 at 9.6 um from the same seed. Measured on the laptop: .17 s a step, 2.8 hours an arm. `SEEDS="1 2"` for a second seed, if the first leaves two arms within two errors of each other.
+
+**Stop an arm when** its loss is not a number, when its share of wrong steps on `val.txt` has not fallen between 15,000 and 30,000, or when a step takes over .3 s. An arm that is stopped is reported so, not scored as if it had finished.
+
+### 6. The ladder
+
+The same command goes on to fetch the five real boxes and score all arms and WSM v3 on them; `canary.txt` ends with the verdicts by docs/ladder.md's rule, which is **frozen from the moment step 5 starts.**
+
+| what comes out | what it means | then |
+|---|---|---|
+| simple or painted beats old | the 3D scrolls are worth it | more scrolls (16, 64), longer, 256^3 windows |
+| painted beats simple | the look matters | the painter's training goes on; else it is dropped |
+| all three lose the turns | the nets fail on real CT whatever they learn from | docs/questions.md, H, in its order: first the synthetic boxes of `val.txt` |
+| new loses to old | our shapes or damage are wrong | parted layers and strands first (docs/questions.md, "What still looks wrong") |
+| any arm beats WSM v3 | not expected from 3 hours of a small net | a second seed before a word is said about it |
+
+**What is likely to hold it back:** real sheets part into strands and ours do not; real scans are coded with loss in cubes of 16^3, whose faces show, and our boxes, painted ones too, have none; the .3 mm between points cannot carry the finest crinkles of real papyrus.
+
+PHerc0332 is not touched in any of this.

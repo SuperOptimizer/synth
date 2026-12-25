@@ -8,6 +8,32 @@ papyrus and scanners look like, to train the painter (a diffusion network that g
 A real sheet of papyrus is modelled flat, rolled up, crushed, carbonised and broken by simulation, and then scanned by a simulated scanner. Every point keeps its place on the flat sheet
 throughout, so the labels are exact. There is no ink in here.
 
-State: being built. [docs/design.md](docs/design.md) is the design, [docs/questions.md](docs/questions.md) every open question and how it gets settled, [docs/interfaces.md](docs/interfaces.md) the files and programs.
+## One command
+
+    MCCDIR=.. NWC=.. sh build.sh                       # mcc and mcuda: github.com/SuperOptimizer/microc; the nets also need a built nwc (github.com/SuperOptimizer/nwc)
+    sh make.sh OUT SEED                                # roll, crush, test for crossings, break, test again, draw boxes at 9.6 and 2.4 um; paint them too with NET=painter.net
+    MCCDIR=.. NWC=.. PYTHON=.. sh tests/run.sh         # every quick test, CPU only: 13 minutes on 6 threads
+
+`make.sh` goes on where it stopped; its first lines list the settings (size, boxes, style). The default size is a whole roll, 48 mm across and 200 mm high, and takes a card hours; a small one takes a minute:
+
+    ROLL="--turns 12 --mm-high 24" BOXES=6 sh make.sh out/small 1
+
+## State, 25 December 2026
+
+| part | works | not yet |
+|---|---|---|
+| roll | full size (22 million points, 119 turns, 9.8 m) in 30 s, no crossings | |
+| crush | 3.5 million points (69 turns, 84 mm high, thickness .115 mm) without a crossing, area kept to .2 %; some 8 minutes on a laptop's RTX 5080 | full size begun and stopped: no more than its first 12 of 239 steps have run. In the slice it bends half as much as real papyrus |
+| breakup | cracks, holes, parted layers, fused sheets, flakes | real sheets part into many thin strands, ours hardly: the plainest difference to real CT |
+| render | exact labels, tested against formulas; 256^3 at 9.6 um in 1 - 1.6 s on the laptop | |
+| paint | trains, draws, moves no sheet in 12 of 12 crushed boxes | trained for minutes only; its pictures are still told from real ones at once |
+| cube net | trains on these boxes, .17 s a step; writes the tiles max's unroller reads | no real training on crushed scrolls yet, so **nothing here has unwrapped anything real** |
+| slice net | | not begun |
+| ladder | five real boxes, a frozen rule, WSM v3's figures | our nets' figures |
+
+What comes next, with commands, hours and costs: [docs/next.md](docs/next.md).
+
+[docs/design.md](docs/design.md) is the design, [docs/questions.md](docs/questions.md) every open question, how it gets settled, and what still looks wrong, [docs/interfaces.md](docs/interfaces.md) the files and programs, [docs/ladder.md](docs/ladder.md) how nets are judged,
+[docs/painter.md](docs/painter.md) and [docs/nets.md](docs/nets.md) the nets, [docs/style.md](docs/style.md) and [docs/style-measured.md](docs/style-measured.md) the look and what real scrolls measure.
 
 MIT licence.
