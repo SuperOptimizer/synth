@@ -43,7 +43,7 @@ HD float wrapf(float a) { return a - floorf(a + .5f); }   /* to -.5 .. .5 */
 
 /* ---- noise: a function of whole numbers ---- */
 HD unsigned mix(unsigned h) { h ^= h >> 16, h *= 0x7feb352du, h ^= h >> 15, h *= 0x846ca68bu, h ^= h >> 16; return h; }
-HD unsigned hash3(int a, int b, int c, unsigned s) { return mix((unsigned)c * 0x9e3779b1u + mix((unsigned)b * 0x85ebca6bu + mix((unsigned)a * 0xc2b2ae35u + s))); }
+HD unsigned hash3(int a, int b, int c, unsigned s) { return mix(((unsigned)a * 0x9e3779b1u ^ (unsigned)b * 0x85ebca6bu) + (unsigned)c * 0xc2b2ae35u + s * 0x27d4eb2fu); }
 HD float unit(unsigned h) { return (float)(h >> 8) * 5.9604644775390625e-8f; }
 HD float ease(float f) { return f * f * (3 - 2 * f); }
 HD float noise1(double x, unsigned s)
@@ -65,6 +65,22 @@ HD float noise3(double x, double y, double z, unsigned s)
     const double k = floor(z);
     const float f = ease((float)(z - k));
     return noise2(x, y, s + 0x51ed27u * (unsigned)(int)k) * (1 - f) + noise2(x, y, s + 0x51ed27u * (unsigned)((int)k + 1)) * f;
+}
+
+/* the same over places in whole 1/64 um, cells of s um: 32-bit arithmetic is exact over a whole scroll where a float is not, and a GPU's doubles are slow */
+#define FX 64
+HD float cell_of(int x, float s, int *i) { const int c = (int)(s * FX); *i = x / c; return (float)(x - *i * c) / (float)c; }
+HD float wave1(int x, float sx, unsigned s) { int i; const float f = ease(cell_of(x, sx, &i)); return unit(hash3(i, 7, 1, s)) * (1 - f) + unit(hash3(i + 1, 7, 1, s)) * f; }
+HD float wave2(int x, float sx, int y, float sy, unsigned s)
+{
+    int i, j;
+    const float f = ease(cell_of(x, sx, &i)), g = ease(cell_of(y, sy, &j));
+    return (unit(hash3(i, j, 2, s)) * (1 - f) + unit(hash3(i + 1, j, 2, s)) * f) * (1 - g) + (unit(hash3(i, j + 1, 2, s)) * (1 - f) + unit(hash3(i + 1, j + 1, 2, s)) * f) * g;
+}
+HD float wave3(int x, float sx, int y, float sy, float z, unsigned s)
+{
+    const float k = floorf(z), f = ease(z - k);
+    return wave2(x, sx, y, sy, s + 0x51ed27u * (unsigned)(int)k) * (1 - f) + wave2(x, sx, y, sy, s + 0x51ed27u * (unsigned)((int)k + 1)) * f;
 }
 
 /* ---- the surface ---- */
@@ -162,14 +178,15 @@ HD int solve(const tri *t, f3 p, float *l1, float *l2, float *d)   /* 1: p lies 
     return last < 1e-2f && a >= -EDGE && b >= -EDGE && a + b <= 1 + EDGE;
 }
 
-HD int present(const geo *g, const quad *q, float a, float b)   /* is there papyrus at this place of the quad? Broken edges are ragged */
+HD int present(const geo *g, const quad *q, float a, float b, float d)   /* is there papyrus at this place of the quad, d mm from the middle? Broken edges are ragged, each leaf of the sheet on its own */
 {
     if (!(q->q & Q_RAGGED)) return 1;
     const double u = ((double)q->i + a) * g->step, v = ((double)q->j + b) * g->step;
     const float e = .5f * noise2(u * 14, v * 14, g->seed + 11) + .3f * noise2(u * 40, v * 40, g->seed + 12) + .2f * noise2(u * 110, v * 110, g->seed + 13) - .5f;
-    const float bump = 16 * a * (1 - a) * b * (1 - b), own = q->q & SQ_MISSING ? -.5f : .5f;
-    if (bil(q->occ, a, b) + own * bump + .7f * e < .5f) return 0;
-    const float w = .010f + .03f * (e + .3f);   /* half a crack, mm */
+    const float leaf = noise2(u * 5, v * 5, g->seed + 14 + 97u * (unsigned)((int)floorf(d * 40) + 64)) - .5f;   /* leaves of 25 um */
+    const float bump = 16 * a * (1 - a) * b * (1 - b), own = q->q & SQ_MISSING ? -.25f : .25f;
+    if (bil(q->occ, a, b) + own * bump + .68f * e + .3f * leaf < .5f) return 0;
+    const float w = .010f + .03f * (e + .3f) + .02f * leaf;   /* half a crack, mm */
     if (q->q & SQ_CUT_U && (1 - a) * g->step < w) return 0;
     if (q->q & Q_CUT_U0 && a * g->step < w) return 0;
     if (q->q & SQ_CUT_V && (1 - b) * g->step < w) return 0;
@@ -295,7 +312,7 @@ __global__ void k_rast(geo g, lat L, const item *it, unsigned n, u64 *key)
         u64 kk;
         if (ad <= hx) {
             if (kind) continue;
-            const int pr = present(&g, q, qa, qb);
+            const int pr = present(&g, q, qa, qb, d);
             if (!pr && !g.label) continue;
             kk = key_of(pr ? 0 : 2, ad / hx * .999f, e.q, e.m);
         } else {
@@ -547,11 +564,10 @@ __global__ void k_cut(lat L, int pad, int nz, int ny, int nx, lab a, lab b)   /*
 #define X(k, d) float k;
 typedef struct { STYLE(X) } style;
 #undef X
-DEV float cells(double A, double B, float C, float sa, float sb, float sc, float hollow, float wall, float fine, unsigned seed)   /* hollow cells: A B C counted in cells, sa sb sc their sizes in um as pressed */
+DEV float cells(int ia, float A, int ib, float B, float C, float sa, float sb, float sc, float hollow, float wall, float fine, unsigned seed)   /* hollow cells: ia + A, ib + B, C: the place counted in cells, sa sb sc their sizes in um as pressed */
 {
-    const double fa = floor(A), fb = floor(B);
-    const int ia = (int)fa, ib = (int)fb, ic = (int)floorf(C);
-    const f3 p = F3((float)(A - fa), (float)(B - fb), C - ic);
+    const int ic = (int)floorf(C);
+    const f3 p = F3(A, B, C - ic);
     float d1 = 1e9f, d2 = 1e9f;
     f3 p1 = F3(0, 0, 0), p2 = p1;
     unsigned h1 = 0;
@@ -573,39 +589,40 @@ DEV float material(const geo *g, const style *y, const hit *h, float fine)   /* 
     const int w = h->d > 0;
     if (ad < .5f * ply) return 0;
     const float dep = ad - .5f * ply, press = clampf(t / (g->thick * 1000), .2f, 1.3f);   /* um from the middle, as pressed */
-    const double u = ((double)q->i + h->a) * g->step * 1000, v = ((double)q->j + h->b) * g->step * 1000;
+    const int u = (int)((((double)q->i + h->a) * g->step * 1000 + 8192) * FX), v = (int)((((double)q->j + h->b) * g->step * 1000 + 8192) * FX);   /* 1/64 um, never below 0 */
     const unsigned s = g->seed + (w ? 1000u : 0u);
     const int fused = q->q & (w ? SQ_FUSED_OUT : SQ_FUSED_IN) ? 1 : 0;
     /* faces: pits and bumps */
     if (!fused) {
-        const float r = noise2(u / 45, v / 45, s + 21) * .5f + noise2(u / 160, v / 160, s + 22) * .5f, lim = half - y->rough * 2 * maxf(r - .25f, 0);
+        const float r = wave2(u, 45, v, 45, s + 21) * .5f + wave2(u, 160, v, 160, s + 22) * .5f, lim = half - y->rough * 2 * maxf(r - .25f, 0);
         if (dep > lim) return 0;
     }
-    const double a = w ? v : u;             /* recto: fibres along u; verso: along v */
-    double b = w ? u : v;
-    b += 60 * noise1(a / 3000, s + 31) + 25 * noise2(a / 900, b / 700, s + 32);
+    const int a = w ? v : u;             /* recto: fibres along u; verso: along v */
+    int b = w ? u : v;
+    b += (int)(FX * (60 * wave1(a, 3000, s + 31) + 25 * wave2(a, 900, b, 700, s + 32)));
     const float z = minf(dep / half, 1) * rest, sq = half / rest;   /* depth in the unpressed layer, um */
     /* leaves: the layer splits at two depths */
     if (y->slit > 0) for (int l = 0; l < 2; l++) {
-        const float at = (l ? .70f : .36f) + .2f * (noise2(a / 2500, b / 800, s + 41 + l) - .5f) + .14f * (noise2(a / 420, b / 260, s + 47 + l) - .5f), f = .65f * noise2(a / 1400, b / 330, s + 43 + l) + .35f * noise2(a / 420, b / 120, s + 45 + l);
+        const float at = (l ? .70f : .36f) + .2f * (wave2(a, 2500, b, 800, s + 41 + l) - .5f) + .14f * (wave2(a, 420, b, 260, s + 47 + l) - .5f), f = .65f * wave2(a, 1400, b, 330, s + 43 + l) + .35f * wave2(a, 420, b, 120, s + 45 + l);
         const float open = (f - (.72f - .5f * y->slit)) * 5;
-        if (open > 0 && fabsf(dep - at * half) < .5f * y->slit_open * minf(open, 1) * clampf(2.2f * press - 1.0f, .1f, 1)) return 0;
+        if (open > 0 && fabsf(dep - at * half) < .5f * minf(y->slit_open, .25f * half) * minf(open, 1) * clampf(2.2f * press - 1.0f, .1f, 1)) return 0;
     }
     /* strips: a groove where one ends, denser where the next overlaps it */
-    const double sb = b / y->strip_wide + .02 * noise1(a / 20000, s + 51), sf = floor(sb);
-    const float se = (float)(sb - sf) * y->strip_wide;
+    int sf, ca, cb2, bk;
+    const float se = cell_of(b + (int)(FX * .02f * y->strip_wide * wave1(a, 20000, s + 51)), y->strip_wide, &sf) * y->strip_wide;
     float d = 1;
     if (se < 14 && z > .4f * rest) return 0;
     /* pressed, the cells close: the same mass in less room */
     const float hollow = y->hollow * clampf((press - .45f) / .55f, 0, 1.2f);
-    d = cells(a / y->cell_long, b / y->cell_wide + .5 * floor(z / y->cell_high), z / y->cell_high, y->cell_long, y->cell_wide, y->cell_high * sq, hollow, y->wall, fine, s + 61);
+    const float fa = cell_of(a, y->cell_long, &ca), fb = cell_of(b, y->cell_wide, &cb2);
+    d = cells(ca, fa, cb2, fb, z / y->cell_high, y->cell_long, y->cell_wide, y->cell_high * sq, hollow, y->wall, fine, s + 61);
     /* bundles of fibres */
-    const double bk = floor(b / y->fibre_pitch);
+    const float bf = cell_of(b, y->fibre_pitch, &bk) * y->fibre_pitch;
     for (int k = -1; k <= 1; k++) {
-        const unsigned e = hash3((int)bk + k, (int)sf, 3, s + 71);
+        const unsigned e = hash3(bk + k, sf, 3, s + 71);
         if ((e & 15) > 6) continue;
-        const float r = y->fibre_radius * (.6f + .9f * unit(e) * unit(mix(e + 1))) * (.85f + .3f * noise1(a / 2000 + (e & 1023), s + 72));
-        const float cb = (float)(b - (bk + k + .15 + .7 * unit(mix(e + 2))) * y->fibre_pitch) + 30 * (noise1(a / 5000 + (e >> 10 & 1023), s + 73) - .5f);
+        const float r = y->fibre_radius * (.6f + .9f * unit(e) * unit(mix(e + 1))) * (.85f + .3f * wave1(a, 2000, e));
+        const float cb = bf - (k + .15f + .7f * unit(mix(e + 2))) * y->fibre_pitch + 30 * (wave1(a, 5000, e + 1) - .5f);
         const float cz = (z - (.25f + .5f * unit(mix(e + 3))) * rest) * (.4f + .6f * sq), rr = sqrtf(cb * cb + cz * cz);
         const float in = clampf((r - rr) / fine + .5f, 0, 1);
         if (in <= 0) continue;
@@ -617,22 +634,23 @@ DEV float material(const geo *g, const style *y, const hit *h, float fine)   /* 
         d = d * (1 - in) + f * in;
     }
     if (se < 900) d *= 1.08f;
-    d *= 1 + y->fuzz * (noise3(a / 22, b / 9, z / 6, s + 85) + noise3(a / 9, b / 4, z / 3.5, s + 86) - 1);   /* ash is not smooth */
+    d *= 1 + y->fuzz * (wave3(a, 22, b, 9, z / 6, s + 85) + wave3(a, 9, b, 4, z / 3.5f, s + 86) - 1);   /* ash is not smooth */
     if (q->q & SQ_CRUSHED) {   /* broken across: short cracks */
-        const float c = noise2(a / 60, b / 200, s + 81), c2 = noise2(a / 25, b / 60, s + 82);
+        const float c = wave2(a, 60, b, 200, s + 81), c2 = wave2(a, 25, b, 60, s + 82);
         if (fabsf(c - .5f) < .03f && c2 > .4f) return 0;
     }
-    d *= 1 + y->uneven * (2 * (.6f * noise2(u / 2600, v / 2600, s + 91) + .4f * noise2(u / 500, v / 500, s + 92)) - 1);
+    d *= 1 + y->uneven * (2 * (.6f * wave2(u, 2600, v, 2600, s + 91) + .4f * wave2(u, 500, v, 500, s + 92)) - 1);
     /* mineral grains */
     const float gc = 110;
-    const double gu = floor(u / gc), gv = floor(v / gc), depth = h->d * 1000;
+    int gu, gv;
+    const float fu = cell_of(u, gc, &gu) * gc, fv = cell_of(v, gc, &gv) * gc, depth = h->d * 1000;
     const float many = y->grain_rate * gc * gc * t * 1e-9f;
     for (int k = 0; k < 9 && many > 0; k++) {
-        const int ku = (int)gu + k / 3 - 1, kv = (int)gv + k % 3 - 1;
-        const unsigned e = hash3(ku, kv, 5, g->seed + 95);
+        const int ku = k / 3 - 1, kv = k % 3 - 1;
+        const unsigned e = hash3(gu + ku, gv + kv, 5, g->seed + 95);
         if (unit(e) >= many) continue;
         const float e1 = unit(mix(e + 1)), r = y->grain_size * (.5f + 1.8f * e1 * e1 * e1);
-        const float du = (float)(u - (ku + (double)unit(mix(e + 2))) * gc), dv = (float)(v - (kv + (double)unit(mix(e + 3))) * gc), dz = (float)depth - (unit(mix(e + 4)) - .5f) * maxf(t - 2 * r, 0);
+        const float du = fu - (ku + unit(mix(e + 2))) * gc, dv = fv - (kv + unit(mix(e + 3))) * gc, dz = depth - (unit(mix(e + 4)) - .5f) * maxf(t - 2 * r, 0);
         const float rr = sqrtf(du * du + dv * dv * (1 + unit(mix(e + 5))) + dz * dz), in = clampf((r - rr) / fine + .5f, 0, 1);
         d = d * (1 - in) + y->grain_dense * in;
     }
@@ -988,7 +1006,7 @@ static struct {
     style y;
     unsigned seed;
     scan s;
-} opt = {.um = 0, .tile = 256, .ct = 1, .reach = 1};
+} opt = {.um = 0, .ct = 1, .reach = 1};
 typedef struct { float *T, *ph, *uv, *w; int8_t *n; uint8_t *m, *see, *ct; } out;   /* host arrays of a layer of pieces */
 static dbuf B[40];
 enum { B_Q, B_SIDE, B_PT, B_GS, B_GI, B_LIST, B_CNT, B_ITEM, B_KEY, B_D0, B_D1, B_D2, B_D3, B_WT, B_R, B_LT, B_LP, B_LUV, B_LW, B_LN, B_LM, B_LSEE, B_LST, B_T2, B_P2, B_S2, B_CC, B_CT, B_O, B_SLOT, B_VT };
@@ -1169,6 +1187,7 @@ static void box(const char *dir, const double org[3], const double nn[3])
         if (n[d] < 2 || n[d] & 1) die("%s: --n takes even numbers", dir);
         if (fabs(org[d]) > 1e4 || fabs((double)(o[d]) + n[d]) * opt.sub > 2e9) die("%s: too far out", dir);
     }
+    const int side = opt.tile ? opt.tile : n[0] <= 64 ? 512 : 256;   /* how large a piece is made at once */
     mkdir(dir, 0777);
     char path[4096];
     enum { NF = 8 };
@@ -1179,14 +1198,14 @@ static void box(const char *dir, const double org[3], const double nn[3])
         snprintf(path, sizeof path, "%s/%s", dir, name[k]);
         if (!(k == 7 ? opt.ct : opt.labels)) { remove(path); continue; }   /* one of an earlier run would not belong to this box */
         f[k] = fopen(path, "wb"); if (!f[k]) die("cannot write %s", path); setvbuf(f[k], NULL, _IOFBF, 1 << 20); }
-    const size_t layer = (size_t)mini(opt.tile, n[0]) * n[1] * n[2];
+    const size_t layer = (size_t)mini(side, n[0]) * n[1] * n[2];
     void *h[NF] = {0};
     for (int k = 0; k < NF; k++) if (f[k]) h[k] = xalloc(el[k] * (k == 7 ? layer : layer / 8));
     const out H = {h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7]};
-    for (int z = 0; z < n[0]; z += opt.tile) {
-        const int nz = mini(opt.tile, n[0] - z);
-        for (int y = 0; y < n[1]; y += opt.tile) for (int x = 0; x < n[2]; x += opt.tile)
-            piece((int[3]){o[0] + z, o[1] + y, o[2] + x}, (int[3]){nz, mini(opt.tile, n[1] - y), mini(opt.tile, n[2] - x)}, H, (int[2]){y, x}, (int[2]){n[1], n[2]});
+    for (int z = 0; z < n[0]; z += side) {
+        const int nz = mini(side, n[0] - z);
+        for (int y = 0; y < n[1]; y += side) for (int x = 0; x < n[2]; x += side)
+            piece((int[3]){o[0] + z, o[1] + y, o[2] + x}, (int[3]){nz, mini(side, n[1] - y), mini(side, n[2] - x)}, H, (int[2]){y, x}, (int[2]){n[1], n[2]});
         const size_t c = (size_t)nz * n[1] * n[2];
         for (int k = 0; k < NF; k++) if (f[k] && fwrite(h[k], el[k], k == 7 ? c : c / 8, f[k]) != (k == 7 ? c : c / 8)) die("%s: cannot write", dir);
     }
@@ -1244,7 +1263,7 @@ int main(int argc, char **argv)
     }
     if (!pos[0] || !(opt.um > 0) || (!list && (!pos[1] || !org || !nn))) die("render IN.scr OUTDIR --um U --org Z,Y,X --n NZ,NY,NX [--style FILE --seed N --labels 1 --ct 1 --list FILE --sub N --reach MM --tile N --times]");
     if (!opt.sub) opt.sub = opt.um < 3.5 ? 2 : 4;
-    if (opt.sub < 1 || opt.sub > 16 || opt.tile < 16 || opt.tile & 1 || !(opt.reach >= .1 && opt.reach <= 10)) die("--sub 1 .. 16, --tile even and at least 16, --reach .1 .. 10");
+    if (opt.sub < 1 || opt.sub > 16 || (opt.tile && opt.tile < 16) || opt.tile & 1 || !(opt.reach >= .1 && opt.reach <= 10)) die("--sub 1 .. 16, --tile even and at least 16, --reach .1 .. 10");
 #define X(n, d) opt.y.n = (float)(d);
     STYLE(X)
 #undef X

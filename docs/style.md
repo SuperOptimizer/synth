@@ -15,7 +15,7 @@ Lengths in micrometres on the unpressed sheet unless said otherwise. **Grey** is
 | `fibre_dense` | 1.05 | their density; 1: solid papyrus |
 | `strip_wide` | 14000 | the strips each layer is laid from |
 | `slit` | .6 | share of the sheet's area where a layer has split into leaves inside |
-| `slit_open` | 30 | how far such a split opens at most |
+| `slit_open` | 30 | how far such a split opens at most, never more than an eighth of the sheet |
 | `rough` | 12 | height of the faces' pits and bumps |
 | `uneven` | .12 | slow changes of density along the sheet, relative |
 | `grain_rate` | 8 | bright mineral grains per cubic mm of papyrus |

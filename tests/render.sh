@@ -36,6 +36,11 @@ r "$O/w.scr" "$O/wc" --um 2.4 --org 2.0352,-2.6112,-3.0144 --n 4,64,64 --labels 
 r "$O/w.scr" "$O/wd" --um 2.4 --org 2.04,-2.5728,-2.9856 --n 2,24,40 --labels 1 --tile 22; t same "$O/wc" "$O/wd" 2 16 12
 t look "$O/wa"
 
+echo "the turn is not in the grey"
+l=
+for k in 1 2 3 4 5; do "$m" spiral "$O/q.scr" seed=$k > "$O/log"; r "$O/q.scr" "$O/q$k" --um 9.6 --org 2,-.4,1.2 --n 4,80,192 --labels 1; l="$l $O/q$k"; done
+t turns $l
+
 if [ "${GPU:-0}" = 1 ]; then
   echo "the GPU against the CPU"
   g() { if [ -n "${GPULOCK:-}" ]; then flock "$GPULOCK" "$@"; else "$@"; fi; }

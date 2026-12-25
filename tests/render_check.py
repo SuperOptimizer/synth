@@ -123,20 +123,30 @@ def marks(box, r0=1.0, pitch=.21):
     say("crack", ((m[g] & 1) == 0).mean() > .5, f"{100 * ((m[g] & 1) == 0).mean():.0f} % of its line is open")
 
 
-def look(box):
-    """no grey without papyrus, and the turn is not to be read from the grey"""
-    r = read(box)
+def by_cell(r):
     c = np.array(r["ct"]).astype(np.float32)
-    h = c.reshape(c.shape[0] // 2, 2, c.shape[1] // 2, 2, c.shape[2] // 2, 2).mean((1, 3, 5))
-    on, off = (r["m"] & 1) > 0, (r["m"] & 1) == 0
-    say("grey", h[on].mean() > h[off].mean() + 25 and c.min() >= 0, f"papyrus {h[on].mean():.0f}, air {h[off].mean():.0f}")
-    g = on & ~np.isnan(r["T"])
-    t = r["T"][g]
-    b = np.array([h[g][(t >= k) & (t < k + 1)].mean() for k in range(int(t.min()) + 1, int(t.max()))])
-    say("grey by turn", b.std() < 6, f"mean grey of a whole turn varies by {b.std():.1f}")
+    return c.reshape(c.shape[0] // 2, 2, c.shape[1] // 2, 2, c.shape[2] // 2, 2).mean((1, 3, 5))
+
+
+def look(box):
+    r = read(box)
+    h, on = by_cell(r), (r["m"] & 1) > 0
+    say("grey", h[on].mean() > h[~on].mean() + 25, f"papyrus {h[on].mean():.0f}, air {h[~on].mean():.0f}")
+
+
+def turns(*boxes):
+    """the turn is not to be read from the grey: one place of one spiral with several seeds. The turns' mean greys differ from each other, over the seeds, no more than one turn does from seed to seed"""
+    g = []
+    for b in boxes:
+        r = read(b)
+        h, on, k = by_cell(r), (r["m"] & 1) > 0, np.floor(np.nan_to_num(r["T"], nan=-9))
+        g.append([h[on & (k == t)].mean() for t in range(2, 9)])
+    g = np.array(g)
+    F = len(g) * g.mean(0).var(ddof=1) / g.var(0, ddof=1).mean()
+    say("grey by turn", F < 5.5, f"F(6, {7 * (len(g) - 1)}) = {F:.2f}; by chance over 5.5 once in 1000; turns' means spread by {g.std(1).mean():.1f} grey")
 
 
 if __name__ == "__main__":
     a = sys.argv[2:]
-    {"spiral": spiral, "same": lambda *p: same(p[0], p[1], *[int(v) for v in p[2:5]], ct="noct" not in p), "coarse": lambda p, q, l: coarse(p, q, float(l)), "fold": fold, "marks": marks, "look": look}[sys.argv[1]](*a)
+    {"spiral": spiral, "same": lambda *p: same(p[0], p[1], *[int(v) for v in p[2:5]], ct="noct" not in p), "coarse": lambda p, q, l: coarse(p, q, float(l)), "fold": fold, "marks": marks, "look": look, "turns": turns}[sys.argv[1]](*a)
     sys.exit(bad > 0)
