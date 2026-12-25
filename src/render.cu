@@ -378,14 +378,15 @@ __global__ void k_rast(geo g, lat L, const item *it, unsigned n, u64 *key)
         atomicMin(&key[at], kk);
     }
 }
-typedef struct { const quad *q; const side *sd; float a, b, d, h; f3 n; stack k; leaf f; } hit;   /* where a sample is */
+typedef struct { const quad *q; const side *sd; float a, b, d, h; f3 n; stack k; leaf f; f3 by; } hit;   /* where a sample is */
 DEV int hit_of(const geo *g, const lat *L, u64 key, int z, int y, int x, hit *h)
 {
     if (key == NOKEY) return 0;
     const unsigned qi = (unsigned)(key >> 11) & 0xfffffffu, m = (unsigned)key & 2047u;
     const quad *q = g->q + qi;
     const tri t = tri_of(g, qi, (int)m);
-    const f3 p = was(g, z, y, x, F3((float)((z + .5) * L->s - q->o[0]), (float)((y + .5) * L->s - q->o[1]), (float)((x + .5) * L->s - q->o[2])));
+    const f3 here = F3((float)((z + .5) * L->s - q->o[0]), (float)((y + .5) * L->s - q->o[1]), (float)((x + .5) * L->s - q->o[2])), p = was(g, z, y, x, here);
+    h->by = sub(p, here);
     float l1 = 0, l2 = 0, d = 0;
     if (!solve(&t, p, &l1, &l2, &d)) { if (!(l1 > -.1f && l2 > -.1f && l1 + l2 < 1.1f)) return 0; }
     const float l0 = 1 - l1 - l2;
@@ -786,7 +787,7 @@ __global__ void k_cut(lat L, int pad, int nz, int ny, int nx, lab a, lab b)   /*
 /* ---- the material: density at a place of the sheet, 1: solid papyrus ---- */
 #define FRAYED opt.frayed   /* render --fray 1 */
 #define STYLE(X) /* the defaults at 9.6 um and at 2.4 um: the middles of the fitted styles of docs/style-measured.md, none of a scroll of the ladder */ \
-    X(um, 0, 0) X(cell_long, 100, 85) X(cell_wide, 30, 25) X(cell_high, 15, 16) X(wall, 3.5, 3.5) X(hollow, .56, .6) X(fuzz, .32, .32) X(streak, 0, 1.7) X(fibre_pitch, 260, 260) X(fibre_radius, 34, 34) X(fibre_dense, 1.04, 1) \
+    X(um, 0, 0) X(cell_long, 100, 85) X(cell_wide, 30, 25) X(cell_high, 15, 16) X(wall, 3.5, 3.5) X(hollow, .56, .6) X(fuzz, .32, .32) X(streak, 0, 1.7 - .8 * FRAYED) X(bundle, FRAYED, FRAYED) X(bundle_pitch, 230, 230) X(perish, .9, .9) X(relief, .45, .45) X(pith, .8, .8) X(lines, 1.7, 1.7) X(fibre_pitch, 260, 260) X(fibre_radius, 34, 34) X(fibre_dense, 1.04, 1) \
     X(strip_wide, 14000, 14000) X(slit, .6, .6) X(slit_open, 30, 30) X(rough, 12, 12.8) X(uneven, .12, .12) X(grain_rate, 73, 20) X(grain_size, 14, 14) X(grain_dense, 3, 3) \
     X(blur, .88, 1.84) X(fringe, .9, .46) X(fringe_wide, 1.45, 2.25) X(noise, 1.6, 3.8) X(noise_sheet, 5.3, 11.6) X(noise_wide, 2, 2.46) X(noise_fine, 0, .75) X(noise_fine_wide, 1.3, 1.27) X(ring, .7, .7) X(drift, 3, 3) X(drift_mm, 8, 8) \
     X(air, 58, 42) X(sheet, 170, 172) X(mask_mm, 1.5, 1.5) \
@@ -812,6 +813,7 @@ DEV float cells(int ia, float A, int ib, float B, float C, float sa, float sb, f
     const float in = clampf((to - .5f * wall) / fine + .5f, 0, 1), full = unit(mix(h1 + 5));
     return 1 - in * hollow * (full < .15f ? .15f : .6f + .55f * full);
 }
+DEV f3 quad_mean(const f3 *c, float a, float b) { return add(mul(add(mul(c[0], 1 - a), mul(c[1], a)), 1 - b), mul(add(mul(c[3], 1 - a), mul(c[2], a)), b)); }
 DEV float material(const geo *g, const style *y, const hit *h, float fine)   /* fine: um, the samples' distance */
 {
     const quad *q = h->q;
@@ -846,8 +848,36 @@ DEV float material(const geo *g, const style *y, const hit *h, float fine)   /* 
     /* pressed, the cells close: the same mass in less room */
     const float hollow = y->hollow * clampf((press - .45f) / .55f, 0, 1.2f);
     const float fa = cell_of(a, y->cell_long, &ca), fb = cell_of(b, y->cell_wide, &cb2);
-    d = cells(ca, fa, cb2, fb, z / y->cell_high, y->cell_long, y->cell_wide, y->cell_high * sq, hollow, y->wall, fine, s + 61);
-    /* bundles of fibres */
+    if (!(y->bundle > 0)) d = cells(ca, fa, cb2, fb, z / y->cell_high, y->cell_long, y->cell_wide, y->cell_high * sq, hollow, y->wall, fine, s + 61);
+    if (y->bundle > 0) {   /* two different things. Ribbons: straight straps of fibres, flat tubes that run on for centimetres, full of fine lines, standing out of the layer; ground: pith, cells without a direction, lower than the ribbons, with holes */
+        /* a ribbon is stiff: where the bends push the sheet along itself, it does not follow */
+        const f3 tu = quad_mean(q->U, h->a, h->b), tv = quad_mean(q->V, h->a, h->b);
+        const int du = (int)(-FX * 1000 * dot(h->by, tu) / sqrtf(maxf(dot(tu, tu), 1e-12f))), dv = (int)(-FX * 1000 * dot(h->by, tv) / sqrtf(maxf(dot(tv, tv), 1e-12f))), ar = w ? v + dv : u + du, br = (w ? u + du : v + dv) + (int)(FX * 150 * wave1(ar, 25000, s + 70));
+        const float P = y->bundle_pitch, f0 = cell_of(br, P, &bk), many = .42f + .55f * wave2(ar, 12000, br, 1100, s + 77);   /* some alone, some side by side */
+        float strap = 0, dens = 0, beside = 1e9f;
+        for (int k = -1; k <= 1; k++) {
+            const unsigned c = hash3(bk + k, 11, 6, s + 72);
+            int seg;
+            const float fe = cell_of(ar + (int)(FX * 30000 * unit(c)), 30000, &seg) * 30000;
+            const unsigned e = hash3(bk + k, seg, 7, c);
+            const float e1 = unit(mix(e + 1)), e2 = unit(mix(e + 2)), e3 = unit(mix(e + 3)), end = minf(fe, 30000 * (.55f + .45f * unit(mix(e + 6))) - fe);   /* um to where it ends, cut off square */
+            if (unit(e) > many) continue;
+            const float hw = P * (.15f + .42f * e2 * sqrtf(e2) + .05f * e1), rv = rest * (.24f + .18f * e3), cb = (f0 - k - .5f - .3f * (unit(mix(e + 4)) - .5f)) * P, cz = z - (rest - rv - (rest - 2 * rv) * .5f * unit(mix(e + 5)));
+            const float x = cb / hw, zz = cz / rv, x4 = x * x * x * x, z2 = zz * zz, rr = sqrtf(sqrtf(x4 * x4 + z2 * z2)), in = minf(clampf((1 - rr) * rv / maxf(fine, 2) + .5f, 0, 1), clampf(end / 8, 0, 1));
+            if (end > 0) beside = minf(beside, maxf(fabsf(cb) - hw, 0));
+            if (in > strap) strap = in, dens = .74f + .36f * e1 * e1 + .14f * minf(x4, 1);   /* denser at its edges */
+        }
+        const float hole = .6f * wave2(u, 900, v, 900, s + 75) + .4f * wave2(u, 260, v, 260, s + 76), gone = clampf((hole - 1 + .42f * y->perish) * 7, 0, 1), low = .5f * wave2(u, 420, v, 420, s + 78) + .5f * wave2(u, 130, v, 130, s + 79);
+        const float high = rest * (1 - (1 - .4f * fused) * minf(y->relief * (.35f + low) + .25f * clampf(1 - beside / 16, 0, 1) * (beside < 1e8f), .8f)) * (1 - gone), there = clampf((high - z) / maxf(fine, 2) + .5f, 0, 1);
+        int cu, cv;
+        const float fu = cell_of(u, 46, &cu), fv = cell_of(v, 40, &cv), pith = there <= 0 ? 0 : y->pith * there * cells(cu, fu, cv, fv, z / (1.3f * y->cell_high), 46, 40, 1.3f * y->cell_high * sq, hollow, y->wall, fine, s + 61) * (.55f + .9f * low);
+        if (strap > 0) {
+            dens *= maxf(1 + y->lines * (.55f * wave3(ar, 9000, br, 26, z / 22, s + 73) + .45f * wave3(ar, 5000, br, 12, z / 12, s + 74) - .5f), .05f);
+            if (y->streak > 0) dens *= maxf(1 + y->streak * (.5f * wave3(ar, 220, br, 13, z / 11, s + 87) + .5f * wave3(ar, 140, br, 8, z / 7, s + 88) - .5f), 0);
+        }
+        d = pith * (1 - strap) + dens * strap;
+        if (d <= 0) return 0;
+    } else {   /* as they were */
     const float bf = cell_of(b, y->fibre_pitch, &bk) * y->fibre_pitch;
     for (int k = -1; k <= 1; k++) {
         const unsigned e = hash3(bk + k, sf, 3, s + 71);
@@ -864,9 +894,10 @@ DEV float material(const geo *g, const style *y, const hit *h, float fine)   /* 
         }
         d = d * (1 - in) + f * in;
     }
+    }
     if (se < 900) d *= 1.08f;
     d *= 1 + y->fuzz * (wave3(a, 22, b, 9, z / 6, s + 85) + wave3(a, 9, b, 4, z / 3.5f, s + 86) - 1);   /* ash is not smooth */
-    if (y->streak > 0) d *= maxf(1 + y->streak * (.5f * wave3(a, 90, b, 13, z / 11, s + 87) + .5f * wave3(a, 60, b, 8, z / 7, s + 88) - .5f), 0);   /* cell walls run along the fibres */
+    if (y->streak > 0 && !(y->bundle > 0)) d *= maxf(1 + y->streak * (.5f * wave3(a, 90, b, 13, z / 11, s + 87) + .5f * wave3(a, 60, b, 8, z / 7, s + 88) - .5f), 0);   /* cell walls run along the fibres */
     if (q->q & SQ_CRUSHED) {   /* broken across: short cracks */
         if (g->fray > 0) {   /* each leaf on its own, so a crack through all of them is rare and never straight */
             const unsigned l = s + (fr6 ? 7u * (unsigned)h->f.i : 0);
