@@ -22,7 +22,7 @@ if T:
     for w in order: D[h_, w] = {v + (p == "crushed") * 1000 * max(per, 1): D[p, w][v] for p, v in P if v in D.get((p, w), {})}
 order.sort(key=lambda w: w.startswith("distance")); rng = np.random.default_rng(0)
 Q = (("off, 12 voxels", "off12", "n12"), ("off, 32", "off32", "n32"), ("off, 64", "off64", "n64"), ("next sheet wrong", None, "next_n"),
-     ("not sure of the next", ("next_n", "sure_n"), "next_n"), ("wrong where sure", ("sure_n", "sure_right"), "sure_n"), ("wrong, else distance", ("next_n", "mixed_right"), "next_n"))
+     ("not sure of the next", ("next_n", "sure_n"), "next_n"), ("wrong where sure", ("sure_n", "sure_right"), "sure_n"), ("wrong, else distance", ("next_n", "mixed_right"), "next_n"), ("turns counted / true", "kept", "turns"))
 for p in places:
     W = [w for w in order if (p, w) in D]; V = sorted(set.intersection(*[set(D[p, w]) for w in W])); G = np.array([v % per if per else v for v in V]); U = np.unique(G)
     if not V: continue

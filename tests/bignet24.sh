@@ -40,6 +40,12 @@ awk '/^check 0 (net|distance) / { for (i = 1; i <= NF; i++) if ($i == "right") n
 #    (at its own side it knows a plain spiral; in a larger window emptied outside, which it never saw, better than half)
 for m in 0 1; do out/bignet window $T/n/net.nwc $T/vl $T/w$m.tsv --sides 96 --outer 128 --empty $m --n 1 --rad 24 > $T/wi.log 2>&1 || { tail -3 $T/wi.log; fail window; }
 awk -F'\t' -v m=$m '$2 == "plain" && $4 == "distance" { d = $17 > 1000 && $17 == $18 } $2 == "plain" && $3 == 96 { e = $18 > (m ? .5 : .95) * $17; u = $22 > 0 && $23 >= $22 && $23 <= $17 } $2 ~ /^blank/ && $3 == 96 { b = $17 > 10 } END { if (!(d && e && b && u)) { print d, e, b, u; exit 1 } }' $T/w$m.tsv || fail "the window's table, --empty $m"; done
+#    (split by the way from turn to turn, 269 um in this box: every pair under a limit above it, over one below it)
+for x in 1000,2000:pressed 100,1000:middling 10,20:loose; do out/bignet window $T/n/net.nwc $T/vl $T/ws.tsv --sides 96 --outer 128 --n 1 --rad 24 --split ${x%:*} > $T/ws.log 2>&1 || { tail -3 $T/ws.log; fail "window --split"; }
+awk -F'\t' -v k=${x#*:} '$4 != "net" { next } $2 == "plain" { a = $5 ":" $17 ":" $20 } $2 == "plain " k { b = $5 ":" $17 ":" $20 } $2 ~ /^plain ./ { n++ } END { exit !(a != "" && a == b && n == 1) }' $T/ws.tsv || fail "--split $x"; done
+out/bignet window $T/n/net.nwc $T/vl $T/w12.tsv --sides 96 --outer 128 --n 2 --rad 24 > /dev/null 2>&1; out/bignet window $T/n/net.nwc $T/vl $T/w2.tsv --sides 96 --outer 128 --n 2 --from 1 --rad 24 > /dev/null 2>&1
+awk '$1 != 0' $T/w12.tsv | cmp - $T/w2.tsv || fail "window --from"
+awk '/turn to turn/ { ok = $7 > 255 && $11 < 290 } END { exit !ok }' $T/ws.log || fail "the way from turn to turn: $(grep 'turn to turn' $T/ws.log)"
 # 6. tiles: a scan at the net's voxel, turned about, and one twice as coarse
 out/bignet tiles $T/n/net.nwc $T/v/ct.u8 136 136 136 $T/vt --tile 64 --overlap 16 --margin 8 --tta 0,13 > $T/t.log 2>&1 || { tail -3 $T/t.log; fail tiles; }
 "$P" tests/bigtiles.py $T/v $T/vt .95; "$P" tests/bigtiles.py $T/v $T/vt/t13 .95
