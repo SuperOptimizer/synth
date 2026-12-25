@@ -7,22 +7,25 @@ One file type for scrolls, `NAME.scr` (`include/scroll.h`), and one for boxes. C
     breakup IN.scr OUT.scr --seed N [--damage ..]                            cracks, holes, flakes, parted layers, fusing
     cross  IN.scr                                                            exact test: prints crossings, exit 1 if any
     render IN.scr OUTDIR --um 9.6|2.4 --org Z,Y,X --n NZ,NY,NX [--style FILE --seed N] [--labels 1]
-    paint  SIMPLEDIR OUTDIR --style NAME --seed N                            the look of real CT on a simple render
+    boxes  IN.scr DIR --n COUNT --um U --side VOXELS --seed N                where to render: lines for render --list, each box round a random place of the sheet
+    paint  SIMPLEDIR OUTDIR --net FILE --style NAME [--seed N]               the look of real CT on a simple render; the seed is the scroll's own unless given
     cube   train|tiles ..                                                    the unrolling net; `tiles` writes max's `wsm tiles` files
+
+`make.sh OUT SEED` runs them all, from a seed to a list of boxes.
 
 **A box** is a folder, arrays raw, C order z y x. A program may also hand it on in memory, same contents.
 
 | file | type | |
 |---|---|---|
-| `box.txt` | text | `um U`, `org Z Y X` (mm), `n NZ NY NX`, `scroll NAME`, `seed N`, one a line |
+| `box.txt` | text | `um U`, `org Z Y X` (mm), `n NZ NY NX`, `scroll NAME`, `seed N`, `grey AIR PAPYRUS` (the renderer's: what the painter takes for air and papyrus), one a line. In a painted box also `painted STYLE SEED ..`, and `checked ok` or `checked FAILED` once `paintcheck.py check` has seen it: `cube` refuses a painted box without `checked ok` |
 | `ct.u8` | u8 [n] | the picture; 0: outside |
 | `T.f32` | f32 [n/2] | the running turn, also in the gaps; NaN: no turn (outside the scroll, inside the core) |
 | `ph.f32` | f32 [n/2] | the sheet coordinate: a whole number on a sheet's middle, one more on the next sheet outwards, constant along a sheet apart from the step at the winding's start line. T = ph + angle / 2 pi of the material. A net learns cos and sin of 2 pi ph and its differences |
 | `uv.f32` | f32 [n/2][2] | place on the flat sheet, mm; NaN: no papyrus |
 | `w.f32` | f32 [n/2] | depth in the sheet, -.5 recto .. .5 verso; NaN: no papyrus |
-| `n.i8` | i8 [n/2][3] | the sheet's normal towards verso x 127, z y x; in the gaps the nearest sheet's |
+| `n.i8` | i8 [n/2][3] | the sheet's normal towards verso x 127, z y x; in the gaps the nearest sheet's; 0 0 0 where none is within reach |
 | `m.u8` | u8 [n/2] | 1 papyrus, 2 touches the next sheet inwards, 4 outwards, 8 fused, 16 layers parted here, 32 crushed, 64 flake (no turn), 128 papyrus missing here |
-| `see.u8` | u8 [n/2] | 0..255: how much contrast is left to tell this sheet from its neighbours at this resolution. 0: cannot be told |
+| `see.u8` | u8 [n/2] | 0..255: how much contrast is left to tell this sheet from its neighbours at this resolution. 0: cannot be told: also in air over .1 mm from the last sheet present where the next one is lost, in wide hollows, and where the turn jumps between neighbours at a sharp fold |
 
 n / 2: every even voxel's 2^3 cell, value at the cell's middle.
 
