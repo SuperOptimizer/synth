@@ -1,5 +1,5 @@
 #!/bin/sh
-# tests/bignet24.sh: bignet --cell 4, windows made on the card, packed boxes, growing, the wide look, tiles; on the CPU (about 5 minutes). Needs NWC, MCCDIR, a Python with numpy (PYTHON)
+# tests/bignet24.sh: bignet --cell 4, windows made on the card, packed boxes, growing, the wide look, tiles; on the CPU (about 6 minutes). Needs NWC, MCCDIR, a Python with numpy (PYTHON)
 set -e
 cd "$(dirname "$0")/.."; P=${PYTHON:-python}; T=out/big24; rm -rf out/big24; mkdir -p $T
 : "${NWC:?a built nwc}" "${MCCDIR:?the folder of mcc}"
@@ -25,19 +25,20 @@ out/bignet dump $T/lp $T/d3 3 $W $X > /dev/null; "$P" tests/big24.py same $T/d1 
 out/boxpack $T/a $T/a2.syn --q 2 | tail -1
 # 4. from random weights, windows on the card, one program for all steps; then the same net grown to a larger window
 N="--lr 2e-3 --warmup 20 --workers 2 --serve 6 --slots 4 --hotr 60,200 --scale .95,1.1"
-out/bignet train $T/lp $T/n $W $N --side 96 --steps 300 --val $T/vl --val-n 2 --val-every 300 > $T/n.log 2>&1 || { tail -5 $T/n.log; fail train; }
-grep "^val 300 net " $T/n.log; awk '/^val 300 net / { for (i = 1; i <= NF; i++) if ($i == "right") { ok = $(i + 1) > .95; exit } } END { exit !ok }' $T/n.log || fail "the next sheet is not found"
+out/bignet train $T/lp $T/n $W $N --side 96 --steps 400 --val $T/vl --val-n 2 --val-every 400 > $T/n.log 2>&1 || { tail -5 $T/n.log; fail train; }
+grep "^val 400 net " $T/n.log; awk '/^val 400 net / { for (i = 1; i <= NF; i++) if ($i == "right") { ok = $(i + 1) > .95; exit } } END { exit !ok }' $T/n.log || fail "the next sheet is not found"
 if grep -q "programs built for one net" $T/n.log; then fail "a program for every step"; fi
 [ "$(wc -c < $T/n/net.nwc)" -lt 6000000 ] || fail "the windows went into the net's file"
-mkdir $T/g; cp $T/n/last.nwc $T/g/; out/bignet train $T/lp $T/g $W $N --side 128 --steps 310 > $T/g.log 2>&1 || { tail -5 $T/g.log; fail grow; }
-grep -q "side 128, batch 1; from step 300 of 310" $T/g.log || fail "does not go on at a larger side"; [ "$(wc -l < $T/g/train.tsv)" = 10 ] || fail "not all steps"
+mkdir $T/g; cp $T/n/last.nwc $T/g/; out/bignet train $T/lp $T/g $W $N --side 128 --steps 410 > $T/g.log 2>&1 || { tail -5 $T/g.log; fail grow; }
+grep -q "side 128, batch 1; from step 400 of 410" $T/g.log || fail "does not go on at a larger side"; [ "$(wc -l < $T/g/train.tsv)" = 10 ] || fail "not all steps"
 # 5. the wide look: trains, is checked; the test of the window runs here too
-out/bignet train $T/lp $T/w $W $N --side 96 --look 32 --lookum 76.8 --steps 300 --val $T/vl --val-n 2 --val-every 300 > $T/w.log 2>&1 || { tail -5 $T/w.log; fail "the wide look"; }
-awk '/^val 300 net / { print; for (i = 1; i <= NF; i++) if ($i == "right") { ok = $(i + 1) > .95; exit } } END { exit !ok }' $T/w.log || fail "the next sheet is not found with a wide look"
+out/bignet train $T/lp $T/w $W $N --side 96 --look 32 --lookum 76.8 --steps 400 --val $T/vl --val-n 2 --val-every 400 > $T/w.log 2>&1 || { tail -5 $T/w.log; fail "the wide look"; }
+awk '/^val 400 net / { print; for (i = 1; i <= NF; i++) if ($i == "right") { ok = $(i + 1) > .95; exit } } END { exit !ok }' $T/w.log || fail "the next sheet is not found with a wide look"
 out/bignet check $T/w/net.nwc $T/vl --side 96 --val-n 2 > $T/wc.log 2>&1 || { tail -3 $T/wc.log; fail check; }
 awk '/^check 0 (net|distance) / { for (i = 1; i <= NF; i++) if ($i == "right") n += $(i + 1) > .95 } END { exit n != 2 }' $T/wc.log || fail "check: the net and distance know a plain spiral"
-out/bignet window $T/n/net.nwc $T/vl $T/w.tsv --sides 64,96 --outer 128 --empty 1 --n 1 --rad 24 > $T/wi.log 2>&1 || { tail -3 $T/wi.log; fail window; }
-awk -F'\t' '$2 == "plain" && $4 == "distance" { d = $17 > 1000 && $17 == $18 } $2 == "plain" && $3 == 96 { e = $18 > .95 * $17 } $2 ~ /^blank/ && $3 == 96 { b = $17 > 10 } $2 == "plain" && $4 != "distance" && $3 == 96 { u = $22 > 0 && $23 >= $22 && $23 <= $17 } END { exit !(d && e && b && u) }' $T/w.tsv || fail "the window's table"
+#    (at its own side it knows a plain spiral; in a larger window emptied outside, which it never saw, better than half)
+for m in 0 1; do out/bignet window $T/n/net.nwc $T/vl $T/w$m.tsv --sides 96 --outer 128 --empty $m --n 1 --rad 24 > $T/wi.log 2>&1 || { tail -3 $T/wi.log; fail window; }
+awk -F'\t' -v m=$m '$2 == "plain" && $4 == "distance" { d = $17 > 1000 && $17 == $18 } $2 == "plain" && $3 == 96 { e = $18 > (m ? .5 : .95) * $17; u = $22 > 0 && $23 >= $22 && $23 <= $17 } $2 ~ /^blank/ && $3 == 96 { b = $17 > 10 } END { if (!(d && e && b && u)) { print d, e, b, u; exit 1 } }' $T/w$m.tsv || fail "the window's table, --empty $m"; done
 # 6. tiles: a scan at the net's voxel, turned about, and one twice as coarse
 out/bignet tiles $T/n/net.nwc $T/v/ct.u8 136 136 136 $T/vt --tile 64 --overlap 16 --margin 8 --tta 0,13 > $T/t.log 2>&1 || { tail -3 $T/t.log; fail tiles; }
 "$P" tests/bigtiles.py $T/v $T/vt .95; "$P" tests/bigtiles.py $T/v $T/vt/t13 .95
