@@ -84,10 +84,21 @@ def straps(p, um):
     ok &= nd.gaussian_filter(q, 25 / um) > .45; tr = J[0] + J[1]; c = np.hypot(J[0] - J[1], 2 * J[2]) / np.maximum(tr, 1e-12); th = .5 * np.arctan2(2 * J[2], J[0] - J[1])   # the slope's direction, from the first axis
     L = ok & (c > .5); e4 = np.exp(4j * th) * L; m = [nd.uniform_filter(v.astype("f4"), int(1000 / um), mode="constant") for v in (e4.real, e4.imag)]; ref = np.arctan2(m[1], m[0]); dv = np.degrees(np.abs(np.angle(np.exp(1j * (4 * th - ref))))) / 4
     a = np.abs(np.cos(th[L] - np.angle(e4.sum()) / 4)) > .707 if L.any() else np.zeros(1); return dict(area=ok.sum() * (um * 1e-3) ** 2, lined=L.sum() / max(ok.sum(), 1), plain=(ok & (c < .2)).sum() / max(ok.sum(), 1), both=min(a.mean(), 1 - a.mean()), wander=np.percentile(dv[L], [50, 90]) if L.any() else [np.nan] * 2, edge=1000 * np.percentile(np.sqrt(tr[ok]), 90) / um if ok.any() else np.nan)
+def body(u, um):
+    """the cut across the sheets, by the greys alone. A sheet's body: what is brighter than half way from air to papyrus at 5 um, with every opening narrower than 40 um closed. empty: share of the body that is not bright; solid: share of the whole box that is bright;
+    thick: length of the body's runs across the sheets, um, 10, 50, 90 %; fine: relative unevenness inside bright papyrus at 5 - 15 um"""
+    c = max(1, round(4.8 / um)); n = [k // c * c for k in u.shape]; s = u[:n[0], :n[1], :n[2]].reshape(n[0] // c, c, n[1] // c, c, n[2] // c, c).mean((1, 3, 5), dtype="f4"); w = um * c; s = nd.gaussian_filter(s, 2.5 / w)
+    H, e = np.histogram(s[s > 0], 200); H = nd.gaussian_filter1d(H.astype("f8"), 2); top = s[s > 0]; low = e[:-1] < .5 * (np.percentile(top, 1) + np.percentile(top, 80)); air = e[int(np.where(low, H, 0)[:int(low.sum())].argmax())]; pap = np.median(top[top > (air + np.percentile(top, 95)) / 2]); on = s > (air + pap) / 2
+    r = 20 / w; far = nd.distance_transform_edt(~on) <= r; b = nd.distance_transform_edt(far) > r; m = int(r) + 2; b, on, s = (v[m:-m, m:-m, m:-m] for v in (b, on, s)); g = [np.abs(np.diff(s, axis=k)).mean() for k in (1, 2)]; v = (b if g[1] > g[0] else b.transpose(0, 2, 1)).reshape(-1, b.shape[2] if g[1] > g[0] else b.shape[1])[::7]
+    q = np.diff(np.pad(v.astype("i1"), ((0, 0), (1, 1))), axis=1); lo, hi = np.argwhere(q == 1), np.argwhere(q == -1); k = (lo[:, 1] > 0) & (hi[:, 1] < v.shape[1]); f = s - nd.gaussian_filter(s, 15 / w); deep = nd.distance_transform_edt(on) * w > 12
+    return dict(air=float(air), papyrus=float(pap), empty=float((b & ~on).sum() / b.sum()), solid=float(on.mean()), thick=np.percentile((hi - lo)[k, 1] * w, [10, 50, 90]), fine=float(f[deep].std() / (pap - air)))
 def main():
     a = sys.argv[1:]; op = lambda k, d: a.pop(a.index(k) + 1) if k in a else d; pre, most, js = op("--out", ""), int(op("--n", "3")), op("--json", ""); a = [v for v in a if v[:2] != "--"]; J = {}
     if a[:1] == ["bundles"]:   # flat.py bundles UM FILE.npy ..
         for k, v in (table([np.load(f) for f in a[2:]], float(a[1])) or {"no tile": "full of papyrus"}).items(): print(f"{k:14s}", v if isinstance(v, str) else "%.3g" % v)
+        return
+    if a[:1] == ["body"]:   # flat.py body BOX ..
+        for d in a[1:]: print(f"{d[-24:]:24s}", " ".join(f"{k} {np.array2string(np.asarray(v), precision=3)}" for k, v in body(*load(d)).items()), flush=True)
         return
     if a[:1] == ["straps"]:   # flat.py straps UM FILE.npy ..
         for f in a[2:]: print(f"{os.path.basename(f)[:-4]:22s}", " ".join(f"{k} {np.array2string(np.asarray(v), precision=3)}" for k, v in straps(np.load(f), float(a[1])).items()), flush=True)

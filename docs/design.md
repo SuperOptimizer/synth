@@ -98,16 +98,21 @@ Later the same day, for 2.4 um: openings became slits along the fibres that run 
 
 `see` against the picture (`tools/seecheck.py`, 6 boxes, places between close sheets): above .75 a dip shows at 98 % of them; below .05, a fifth of all, one shows at 87 %, against 59 % in the middle of sheets by texture alone: there `see` is more careful than it need be. The turn and the greys (`tools/leak.py`, 60 boxes): r .12, limit .3, chance alone under .08 in 99 of 100. Where it comes from: the inner third of the scroll (r .22 over whole scrolls, .29 within a box), and there from the shape. With the sheets' curvature, thickness, spacing and share of air taken out by a flexible regression fitted on the other scrolls, .03 and .02 are left (chance: .11 and .08): near the core sheets are more strongly curved, in real scrolls too. Over all turns r .11 (chance .10) and .105 within a box (chance .06) stay after the same regression; that rest is small and **not explained**. So nets are to be trained on differences of turns, not on their number. Measured at 9.6 um only. A 256^3 box at 9.6 um takes about 6 s on the laptop with the card shared, against some 1.5 s for whole sheets.
 
-**Fibres** (25 December 2026, `--fray 1` with the style `bundle 1`, `streak .9`; **off by default**: from the face it looks right, but in cuts the ribbons lie loose in the air like bricks and the sheets are too thin; being mended). Laid flat (`tools/flat.py`, by the greys alone, real and ours alike), a real sheet at 2.4 um is two different things: *ribbons*, straight straps of fibres some 100 to 250 um wide by eye, full of fine lines, seen right across 2.4 mm, and *pith* between them, without lines, lower, with holes. Ours was fine wavy lines everywhere. Now each layer is drawn so: ribbons are flat tubes, unevenly spaced, up to 3 cm long, some cut off square, dark beside their edges; the pith lies lower and goes first, so ribbons bridge holes. A ribbon is stiff: the renderer's bends push the sheet sideways by up to .2 mm, and the ribbons are drawn where they were before that push. Only the material changes: every label is the same byte for byte.
+**Fibres** (25 December 2026, `--fray 1`; `bundle 0` with `streak 1.7` gives the drawing of before). A real sheet at 2.4 um is two different things: *ribbons*, straight straps of fibres some 100 to 250 um wide by eye, full of fine lines, seen right across 2.4 mm; and *pith* between them, soft, without lines from the face, lower, with holes. In a cut the layer whose fibres run along it is a bundle of long fine lines, the other one is lumpy. Ours was fine wavy lines everywhere. Now each layer is drawn so: ribbons are rounded, rooted in the ground and standing a little out of it, unevenly spaced, up to 3 cm long, some cut off square; the pith is in thin plies, long along the fibres and narrow across them. A ribbon is stiff: the renderer's bends push the sheet sideways by up to .2 mm, and the ribbons are drawn where they were before that push. Only the material changes; of the labels only the mark for holes is new (`LM_HOLE`).
 
-| 2.4 um, middle (lowest - highest surface) | real, 3 scrolls, 18 | before, 3 places, 12 | now, 12 |
-|---|---|---|---|
-| share without a direction | .15 (.10 - .23) | .09 (.05 - .12) | .14 (.05 - .21) |
-| share with lines | .42 (.25 - .53) | .47 (.36 - .61) | .46 (.37 - .73) |
-| lines turn from the usual direction, degrees | 7.9 (5.3 - 14) | 13.2 (8.6 - 15.5) | 7.6 (5.0 - 12.2) |
-| steepest slopes | 33 (24 - 37) | 31 (26 - 34) | 37 (31 - 47) |
+A first drawing looked right from the face and was wrong in the cut: ribbons lay loose in the air like bricks. So every change is judged by both: `tools/flat.py` lays sheets flat (`straps`) and measures the cut (`body`), by the greys alone, real and ours alike. Middle (lowest - highest):
 
-One box a real scroll (Paris 4, MANB, 0500P2, raw), and the dials were set on these same boxes. What it costs: papyrus is darker in the middle (some 50 greys over air, 80 before), and of the voxels labelled papyrus a third are nearer to air's grey, a fifth before: `m` tells the sheet's room, not its pith's holes. Still different: ribbons a little too bright against the pith, the pith too even, both directions seen in one view less often than in real sheets.
+| 2.4 um, raw scans | real, dials set on these: Paris 4, MANB, 0500P2 | real, not used: MANBp | 0343P | ours before, 3 places | ours now |
+|---|---|---|---|---|---|
+| face: share with lines | .42 (.25 - .53) | .56 (.43 - .64) | .36 (.25 - .44) | .47 (.36 - .61) | .40 (.31 - .54) |
+| face: share without a direction | .15 (.10 - .23) | .11 (.07 - .14) | .17 (.13 - .24) | .09 (.05 - .12) | .17 (.09 - .23) |
+| face: lines turn from the usual direction, degrees | 7.9 (5.3 - 14) | 8.4 (6.2 - 11) | 10 (8.4 - 12) | 13 (8.6 - 16) | 11 (5.2 - 15) |
+| face: steepest slopes | 33 (24 - 37) | 49 (46 - 53) | 31 (27 - 34) | 31 (26 - 34) | 36 (29 - 42) |
+| cut: share of the sheets' body without material | .22 .25 .26 | .37 | .17 | .27 - .29 | .29 - .33 |
+| cut: bodies' thickness, middle, um | 66 - 77 | 86 | 80 | 106 - 134 | 91 - 110 |
+| cut: papyrus over air, greys | 64 - 79 | 81 | 64 | 89 - 98 | 80 - 85 |
+
+One box a real scroll, so its spread within a scroll is not known. Still different: wide air beside clusters of sheets, and sheets pressed together without a line between them (0343P: .75 of the box is papyrus, ours .53 - .60); loose bits curled up in the gaps; ribbons fewer and softer than in Paris 4 and 0500P2. The turn and the greys (`tools/leak.py`, 60 boxes at 9.6 um): r .03 - .09 (limit .3), on the drawing just before the last small change of density and edges; not measured at 2.4 um.
 
 ### Where real unrolls fail, measured
 

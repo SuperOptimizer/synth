@@ -787,7 +787,7 @@ __global__ void k_cut(lat L, int pad, int nz, int ny, int nx, lab a, lab b)   /*
 /* ---- the material: density at a place of the sheet, 1: solid papyrus ---- */
 #define FRAYED opt.frayed   /* render --fray 1 */
 #define STYLE(X) /* the defaults at 9.6 um and at 2.4 um: the middles of the fitted styles of docs/style-measured.md, none of a scroll of the ladder */ \
-    X(um, 0, 0) X(cell_long, 100, 85) X(cell_wide, 30, 25) X(cell_high, 15, 16) X(wall, 3.5, 3.5) X(hollow, .56, .6) X(fuzz, .32, .32) X(streak, 0, 1.7) X(bundle, 0, 0) X(bundle_pitch, 230, 230) X(perish, .9, .9) X(relief, .45, .45) X(pith, .8, .8) X(lines, 1.7, 1.7) X(fibre_pitch, 260, 260) X(fibre_radius, 34, 34) X(fibre_dense, 1.04, 1) \
+    X(um, 0, 0) X(cell_long, 100, 85) X(cell_wide, 30, 25) X(cell_high, 15, 16) X(wall, 3.5, 3.5) X(hollow, .56, .6) X(fuzz, .32, .32) X(streak, 0, 1.7 - .8 * FRAYED) X(bundle, FRAYED, FRAYED) X(bundle_pitch, 230, 230) X(perish, .55, .55) X(relief, .3, .3) X(pith, .8, .8) X(specks, .15, .15) X(plies, .8, .8) X(lines, 1.7, 1.7) X(fibre_pitch, 260, 260) X(fibre_radius, 34, 34) X(fibre_dense, 1.04, 1) \
     X(strip_wide, 14000, 14000) X(slit, .6, .6) X(slit_open, 30, 30) X(rough, 12, 12.8) X(uneven, .12, .12) X(grain_rate, 73, 20) X(grain_size, 14, 14) X(grain_dense, 3, 3) \
     X(blur, .88, 1.84) X(fringe, .9, .46) X(fringe_wide, 1.45, 2.25) X(noise, 1.6, 3.8) X(noise_sheet, 5.3, 11.6) X(noise_wide, 2, 2.46) X(noise_fine, 0, .75) X(noise_fine_wide, 1.3, 1.27) X(ring, .7, .7) X(drift, 3, 3) X(drift_mm, 8, 8) \
     X(air, 58, 42) X(sheet, 170, 172) X(mask_mm, 1.5, 1.5) \
@@ -853,7 +853,9 @@ DEV float material(const geo *g, const style *y, const hit *h, float fine)   /* 
         /* a ribbon is stiff: where the bends push the sheet along itself, it does not follow */
         const f3 tu = quad_mean(q->U, h->a, h->b), tv = quad_mean(q->V, h->a, h->b);
         const int du = (int)(-FX * 1000 * dot(h->by, tu) / sqrtf(maxf(dot(tu, tu), 1e-12f))), dv = (int)(-FX * 1000 * dot(h->by, tv) / sqrtf(maxf(dot(tv, tv), 1e-12f))), ar = w ? v + dv : u + du, br = (w ? u + du : v + dv) + (int)(FX * 150 * wave1(ar, 25000, s + 70));
-        const float P = y->bundle_pitch, f0 = cell_of(br, P, &bk), many = .42f + .55f * wave2(ar, 12000, br, 1100, s + 77);   /* some alone, some side by side */
+        const float P = y->bundle_pitch, f0 = cell_of(br, P, &bk), many = clampf(.70f + 1.5f * (.6f * wave2(ar, 14000, br, 2600, s + 77) + .4f * wave2(ar, 9000, br, 900, s + 69) - .5f), .1f, .97f);   /* some alone, some side by side */
+        const float hole = .6f * wave2(u, 900, v, 900, s + 75) + .4f * wave2(u, 260, v, 260, s + 76), gone = clampf((hole - 1 + .42f * y->perish) * 7, 0, 1), low = .5f * wave2(u, 420, v, 420, s + 78) + .5f * wave2(u, 130, v, 130, s + 79);
+        const float high = rest * (1 - (1 - .6f * fused) * y->relief * minf(.3f + 1.1f * low, 1));   /* the ground's height over the sheet's middle */
         float strap = 0, dens = 0, beside = 1e9f;
         for (int k = -1; k <= 1; k++) {
             const unsigned c = hash3(bk + k, 11, 6, s + 72);
@@ -862,16 +864,20 @@ DEV float material(const geo *g, const style *y, const hit *h, float fine)   /* 
             const unsigned e = hash3(bk + k, seg, 7, c);
             const float e1 = unit(mix(e + 1)), e2 = unit(mix(e + 2)), e3 = unit(mix(e + 3)), end = minf(fe, 30000 * (.55f + .45f * unit(mix(e + 6))) - fe);   /* um to where it ends, cut off square */
             if (unit(e) > many) continue;
-            const float hw = P * (.15f + .42f * e2 * sqrtf(e2) + .05f * e1), rv = rest * (.24f + .18f * e3), cb = (f0 - k - .5f - .3f * (unit(mix(e + 4)) - .5f)) * P, cz = z - (rest - rv - (rest - 2 * rv) * .5f * unit(mix(e + 5)));
-            const float x = cb / hw, zz = cz / rv, x4 = x * x * x * x, z2 = zz * zz, rr = sqrtf(sqrtf(x4 * x4 + z2 * z2)), in = minf(clampf((1 - rr) * rv / maxf(fine, 2) + .5f, 0, 1), clampf(end / 8, 0, 1));
-            if (end > 0) beside = minf(beside, maxf(fabsf(cb) - hw, 0));
-            if (in > strap) strap = in, dens = .74f + .36f * e1 * e1 + .14f * minf(x4, 1);   /* denser at its edges */
+            const float hw = P * (.15f + .42f * e2 * sqrtf(e2) + .05f * e1) * (.75f + .5f * wave1(ar, 3500, e + 9)), top = rest * (1 - .12f * unit(mix(e + 5))), bot = minf(top - rest * (.45f + .4f * e3), high - .3f * rest), rv = .5f * (top - bot), cb = (f0 - k - .5f - .3f * (unit(mix(e + 4)) - .5f)) * P, cz = z - .5f * (top + bot);   /* rooted in the ground, rounded, standing out of it */
+            if (end > 0) beside = minf(beside, maxf(fabsf(cb) - hw * .9f, 0));
+            const float x = cb / hw, zz = cz / rv, x4 = x * x * x * x, z2 = zz * zz, rr = sqrtf(x4 + z2), in = minf(clampf((1 - rr) * rv / maxf(fine, 2) + .5f, 0, 1), clampf(end / 8, 0, 1));
+            if (in > strap) strap = in, dens = .78f + .34f * e1 * e1 + .12f * minf(x4, 1);   /* denser at its edges */
         }
-        const float hole = .6f * wave2(u, 900, v, 900, s + 75) + .4f * wave2(u, 260, v, 260, s + 76), gone = clampf((hole - 1 + .42f * y->perish) * 7, 0, 1), low = .5f * wave2(u, 420, v, 420, s + 78) + .5f * wave2(u, 130, v, 130, s + 79);
-        const float high = rest * (1 - (1 - .4f * fused) * minf(y->relief * (.35f + low) + .25f * clampf(1 - beside / 16, 0, 1) * (beside < 1e8f), .8f)) * (1 - gone), there = clampf((high - z) / maxf(fine, 2) + .5f, 0, 1);
+        const float there = clampf(((high - .2f * rest * (1 - fused) * clampf(1 - beside / 16, 0, 1)) * (1 - gone) - z) / maxf(fine, 2) + .5f, 0, 1);
         int cu, cv;
-        const float fu = cell_of(u, 46, &cu), fv = cell_of(v, 40, &cv), pith = there <= 0 ? 0 : y->pith * there * cells(cu, fu, cv, fv, z / (1.3f * y->cell_high), 46, 40, 1.3f * y->cell_high * sq, hollow, y->wall, fine, s + 61) * (.55f + .9f * low);
+        const float fu = cell_of(u, 46, &cu), fv = cell_of(v, 40, &cv);
+        float pith = there <= 0 ? 0 : y->pith * there * cells(cu, fu, cv, fv, z / (1.3f * y->cell_high), 46, 40, 1.3f * y->cell_high * sq, hollow, y->wall, fine, s + 61) * (.35f + .8f * low + .5f * wave2(u, 210, v, 210, s + 68));
+        /* thin plies through the depth, long along the fibres and narrow across them: long fine lines in a cut along, lumps in a cut across, hardly to be seen from the face; and a denser skin on the face */
+        const float ply1 = .6f * wave3(ar, 2200, br, 150, z / 11, s + 66) + .4f * wave3(ar, 900, br, 70, z / 5.5f, s + 67) - .5f, skin = clampf(1 - (high - z) / 7, 0, 1) * (z <= high);
+        pith *= maxf(1 + y->plies * 2 * ply1, .1f) * (1 + .35f * skin);
         if (strap > 0) {
+            dens *= maxf(1 + .5f * y->plies * 2 * ply1, .2f);
             dens *= maxf(1 + y->lines * (.55f * wave3(ar, 9000, br, 26, z / 22, s + 73) + .45f * wave3(ar, 5000, br, 12, z / 12, s + 74) - .5f), .05f);
             if (y->streak > 0) dens *= maxf(1 + y->streak * (.5f * wave3(ar, 220, br, 13, z / 11, s + 87) + .5f * wave3(ar, 140, br, 8, z / 7, s + 88) - .5f), 0);
         }
@@ -909,6 +915,15 @@ DEV float material(const geo *g, const style *y, const hit *h, float fine)   /* 
         }
     }
     d *= 1 + y->uneven * (2 * (.6f * wave2(u, 2600, v, 2600, s + 91) + .4f * wave2(u, 500, v, 500, s + 92)) - 1);
+    if (y->bundle > 0 && y->specks > 0) {   /* fine bright specks, 3 to 8 um */
+        int su, sv;
+        const float fu = cell_of(u, 40, &su) * 40, fv = cell_of(v, 40, &sv) * 40;
+        const unsigned e = hash3(su, sv, 9, g->seed + 96);
+        if (unit(e) < y->specks) {
+            const float r = 3 + 5 * unit(mix(e + 1)) * unit(mix(e + 2)), x = fu - 10 - 20 * unit(mix(e + 3)), z1 = fv - 10 - 20 * unit(mix(e + 4)), z2 = dm - (unit(mix(e + 5)) - .5f) * t, in = clampf((r - sqrtf(x * x + z1 * z1 + z2 * z2)) / fine + .5f, 0, 1);
+            d = d * (1 - in) + 2.4f * in;
+        }
+    }
     /* mineral grains */
     const float gc = 110;
     int gu, gv;
@@ -926,6 +941,13 @@ DEV float material(const geo *g, const style *y, const hit *h, float fine)   /* 
     return d;
 }
 
+__global__ void k_holes(geo g, lat L, const u64 *key, style y, float fine, uint8_t *m)   /* papyrus's room where the material has nothing in the middle of the cell: holes and low ground, slits, pits, cracks: both bits, LM_HOLE */
+{
+    const size_t k = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (k >= (size_t)L.n[0] * L.n[1] * L.n[2] || !(m[k] & LM_SHEET)) return;
+    hit h;
+    if (hit_of(&g, &L, key[k], L.o[0] + (int)(k / L.n[2] / L.n[1]), L.o[1] + (int)(k / L.n[2] % L.n[1]), L.o[2] + (int)(k % L.n[2]), &h) && material(&g, &y, &h, fine) <= 0) m[k] |= LM_MISSING;
+}
 /* ---- the scanner ---- */
 typedef struct {
     double um, cy, cx;        /* voxel, um; the axis of the rings, voxels */
@@ -1503,6 +1525,7 @@ static void piece(const int o[3], const int n[3], out H, const int at[2], const 
         if (leaves_to) { leaves_out(&g, &Q, nl_); return; }
         lab a = {room(&B[B_LT], 4 * m), room(&B[B_LP], 4 * m), room(&B[B_LUV], 8 * m), room(&B[B_LW], 4 * m), room(&B[B_LN], 3 * m), room(&B[B_LM], m), room(&B[B_LSEE], m), room(&B[B_LST], m), room(&B[B_LG], 4 * m)};
         k_label RUN(m)(g, L, key, a, (float)opt.um, Tend);
+        if (g.fray > 0 && opt.y.bundle > 0) k_holes RUN(m)(g, L, key, opt.y, (float)(opt.um / opt.sub), a.m);
         cutc c;
         crude cr = {.cell = CC};
         for (int d = 0; d < 3; d++) c.o[d] = cr.o[d] = (int)floor(L.o[d] * L.s / CC) - 1, c.n[d] = cr.n[d] = (int)floor((L.o[d] + L.n[d]) * L.s / CC) + 3 - c.o[d];

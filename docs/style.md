@@ -13,12 +13,14 @@ The defaults are the middles of the fitted styles, none of a scroll of the ladde
 | `wall` | 3.5 | thickness of a cell's wall |
 | `hollow` | .56; .6 | how empty the cells are: 0 solid, 1 air |
 | `fuzz` | .32 | fine unevenness of the burnt material, relative |
-| `streak` | 0; 1.7 (with `bundle 1`: .9) | fine streaks along the fibres (cell walls), some 7 to 13 um wide, 60 to 90 long: relative unevenness. Where there are ribbons: in them only, 140 to 220 um long |
+| `streak` | 0; 1.7 (.9 with `--fray 1`) | fine streaks along the fibres (cell walls), some 7 to 13 um wide, 60 to 90 long: relative unevenness. Where there are ribbons: in them only, 140 to 220 um long |
 | `fibre_pitch` `fibre_radius` | 260 34 | the bundles of fibres: distance from one to the next, middle radius |
-| `bundle` | 0 | being mended, not to be used yet: across the sheet its ribbons lie loose in the air like bricks. Over 0: each layer is ribbons of fibres in soft pith; 0: evenly spread round bundles, as before |
-| `bundle_pitch` | 230 | um from one place for a ribbon to the next; 4 to 10 of 10 places are taken; ribbons are .3 to 1.2 of it wide |
+| `bundle` | 0; 1 with `--fray 1` | over 0: each layer is ribbons of fibres in soft pith; 0: evenly spread round bundles, as before (then `streak` 1.7) |
+| `bundle_pitch` | 230 | um from one place for a ribbon to the next; 1 to nearly 10 of 10 places are taken, by region; ribbons are some .3 to 1.2 of it wide |
 | `lines` | 1.7 | the fine lines along a ribbon, 12 and 26 um wide: relative unevenness |
-| `pith` `relief` `perish` | .8 .45 .9 | the ground between the ribbons: its density over a cell wall's; how much lower than the ribbons it lies, share of the layer; how much of it has holes |
+| `pith` `relief` `perish` | .8 .3 .55 | the ground between the ribbons: its density over a cell wall's; how much lower than the ribbons it lies, share of the layer; how much of it has holes |
+| `plies` | .8 | thin plies through the depth of a layer, long along the fibres, narrow across them: relative unevenness |
+| `specks` | .15 | fine bright specks, 3 to 8 um: share of the places, 40 um apart, that have one |
 | `fibre_dense` | 1.04; 1 | their density; 1: solid papyrus |
 | `strip_wide` | 14000 | the strips each layer is laid from |
 | `slit` | .6 | share of the sheet's area where a layer has split into leaves inside |

@@ -8,5 +8,6 @@ enum {
     LM_PARTED = 16,   /* its layers have parted here; without LM_SHEET: the air between them */
     LM_CRUSHED = 32,
     LM_FLAKE = 64,    /* a loose piece: papyrus, no turn */
-    LM_MISSING = 128  /* the sheet's place, but the papyrus is gone */
+    LM_MISSING = 128, /* the sheet's place, but the papyrus is gone */
+    LM_HOLE = LM_SHEET | LM_MISSING   /* both: inside a sheet's body, but no material here: a hole, or low ground between ribbons. (m & LM_HOLE) == LM_SHEET: papyrus indeed */
 };

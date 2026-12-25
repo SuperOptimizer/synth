@@ -27,4 +27,11 @@ a, d = sys.argv[1:]; assert open(a + "/ct.u8", "rb").read() == open(d + "/ct.u8"
 p, q = np.fromfile(a + "/ph.f32", "f4").reshape(8, 32, 32), np.fromfile(d + "/ph.f32", "f4").reshape(4, 16, 16); s = np.stack([p[i::2, j::2, k::2] for i in (0, 1) for j in (0, 1) for k in (0, 1)])
 e = abs(s.mean(0) - q)[(s.max(0) - s.min(0)) < .2]; assert len(e) > 200 and np.median(e) < .02, (len(e), np.median(e)); print(f"labels of 4 voxels against those of 2: {len(e)} cells, middle difference {np.median(e):.4f} turns: ok")
 P
+printf 'bundle 0\n' > "$O/plain.txt"; r "$O/s.scr" "$O/e" --um 9.6 --org 2.0352,.4224,1.6128 --n 16,64,64 --labels 1 --fray 1 --style "$O/plain.txt"
+for f in T.f32 ph.f32 uv.f32 w.f32 n.i8 see.u8; do cmp "$O/a/$f" "$O/e/$f"; done
+"$PY" - "$O/a" "$O/e" <<'P'
+import sys, numpy as np
+a, e = sys.argv[1:]; m, k = (np.fromfile(d + "/m.u8", "u1") for d in (a, e)); c = np.fromfile(a + "/ct.u8", "u1").reshape(8, 2, 32, 2, 32, 2).mean((1, 3, 5)).ravel(); hole, pap = (m & 129) == 129, (m & 129) == 1
+assert ((k & 129) != 129).all() and (np.where(hole, m & 127, m) == k).all(), "ribbons change more of m.u8 than the mark for holes"; assert hole.sum() > 50 and c[hole].mean() < c[pap].mean() - 20, (hole.sum(), c[hole].mean(), c[pap].mean()); print(f"ribbons and pith: labels as without them, {hole.sum()} holes marked, grey {c[hole].mean():.0f} there, {c[pap].mean():.0f} on papyrus: ok")
+P
 echo "fray: ok"
