@@ -31,7 +31,7 @@ m stack $O/s.scr sheets=8 gap=.25 n=24 nv=24;        c "a flat stack" $O/s.scr e
 m spiral $O/s.scr turns=4 r0=1.2 pitch=.24 high=6;   c "four turns from the side" $O/s.scr side=.5:angle=30:$F --rest 60
 cp $O/b.scr $O/once.scr;                             c "the same again" $O/s.scr side=.5:angle=30:$F --rest 60
 cmp $O/b.scr $O/once.scr && echo "ok: the same seed gives the same bytes"
-out/crush $O/s.scr $O/b.scr --seed 1 --loads side=.5:angle=30:$F --rest 60 --ckpt $O/ck --stop 3 > /dev/null; out/crush $O/s.scr $O/b.scr --resume $O/ck > /dev/null
+out/crush $O/s.scr $O/b.scr --seed 1 --loads side=.5:angle=30:$F --rest 60 --ckpt $O/ck --stop 3 > /dev/null || true; out/crush $O/s.scr $O/b.scr --resume $O/ck > /dev/null
 cmp $O/b.scr $O/once.scr && echo "ok: stopped after three steps and gone on: the same bytes"
 c "crinkled, then leaning" $O/s.scr side=.3:angle=0:crinkle=.3,lean=50:angle=0:z=.5 --rest 60
 c "pressed from the ends" $O/s.scr end=.1:$F --rest 60
