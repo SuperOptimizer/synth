@@ -26,14 +26,14 @@ Nothing here is settled unless it says so.
 
 | | question | kind | how it gets settled |
 |---|---|---|---|
-| C1 | Can 20 million points in contact be simulated without sheets passing through each other? | B | **the largest risk.** A small roll first (ten turns), then full size; an exact test for crossings after every run |
+| C1 | Can 20 million points in contact be simulated without sheets passing through each other? | B | **works so far:** 3.5 million points (69 turns, 84 mm high) crushed without a crossing by the exact test. Full size (22 million, 119 turns) is rolled and its crush begun, not finished: docs/next.md |
 | C2 | How stiff is papyrus, along and across, and when does it fold rather than bend? | M, B | bend radii and fold shapes on real scans; stiffness is chosen so that the simulated ones match |
 | C3 | Was it soft (wet, hot) when it was crushed? | B | both ways, compared with real sections: soft gives round folds, brittle gives cracks |
 | C4 | What pressed it, from where? | M | outlines and tilt by height of whole real scrolls; loads drawn at random over that range |
 | C5 | Where do long leaning and flat stretches come from? | B | end-on pressing, and turns sliding along the axis; whichever gives real tilt maps |
 | C6 | In what order do rolling, crushing, burning, breaking and fusing happen? | B | the order above first; changed if sections look wrong |
 | C7 | Is .3 mm between points enough for tight folds? | B | the same small roll at .3, .15 and .08 mm; finer only where it bends hard |
-| C8 | How do we know the shapes are real ones? | M | **measured:** the table of docs/style-measured.md; rolled, uncrushed scrolls bend a third to a half as much as real ones. To be asked again of every crush |
+| C8 | How do we know the shapes are real ones? | M | **measured:** the table of docs/style-measured.md; rolled, uncrushed scrolls bend a third to a half as much as real ones. Crushed ones (seed 7, 8 boxes): 1.7 a mm along the axis (real 2.0), .95 in the slice (real 2.0): still half as crumpled in the slice as real ones |
 
 ## D. Damage
 
@@ -52,7 +52,7 @@ Nothing here is settled unless it says so.
 | E1 | How fine must the material be for 2.4 um to look right? | B | cells and fibres drawn at 1.2 um or finer, averaged down; compared with coarser |
 | E2 | What does the scanner do: blur, fringes, noise, rings, slow changes of grey, grey window? | M | **measured** for 47 scans or levels: docs/style-measured.md; as the renderer's dials: styles/ |
 | E3 | Is 9.6 um from averaging the 2.4 um scan the same as a scan made at 9 um? | M | **measured: no.** On four places in both scans of PHerc0139 the 9.36 um scan is the averaged one times a curve: 1.3 - 1.4 at .125 cycles a voxel, half at .28, nothing over .4; its noise is twice as strong |
-| E4 | Can a render and a real box be told apart? | B | a small classifier, and people. What it uses to tell them is the next thing to mend, geometry before texture |
+| E4 | Can a render and a real box be told apart? | B | **yes, easily:** AUC .999 simple, .992 painted by the trial net (docs/painter.md); people see it at once (below). A small classifier, and people. What it uses to tell them is the next thing to mend, geometry before texture |
 | E5 | Can the net cheat, by reading the turn off some pattern of ours? | B | tests that try to guess the turn from grey values alone, and that find grids and seams |
 
 ## F. Style
@@ -84,3 +84,16 @@ In this order, each with its own test:
 2. **Does a synthetic box fitted to that very real box work?** If not, the place is hard, not strange.
 3. **Do errors go with spacing, tilt, gaps, damage or grey style?** That names the stage to mend.
 4. **Does a net trained on real scans do well on the synthetic box?** If it finds it much easier or harder than the real one, the box is not like it.
+
+## What still looks wrong, by eye (25 December 2026)
+
+A crushed and broken scroll of seed 7 (69 turns, about 27 x 36 mm across) beside PHerc1451, a real one of the same size, whole slices and boxes at 9 and 2.4 um. Greys, noise, blur and grit look alike. The rest does not, most telling first:
+
+1. **Our sheets stay whole.** Real ones part into many thin leaves and single strands that cross the gaps, end and join others; ours run on as clean bands, their layers parted only here and there. At 2.4 um it shows most.
+2. **Ours keep an even distance** and follow each other for centimetres; real ones wander, bunch and leave gaps of every size. Fused blocks of ours have straight, sudden ends; real ones fade in.
+3. **Too few small crumples in the slice** (the figures above); our bends are wide and smooth, or one kink passed on through many turns.
+4. **No crumbled places:** real boxes have stretches with no sheet to follow at all.
+5. **The outline** is an oval with corners; real ones have deep dents and folded flanks.
+6. Cracks are drawn as short, straight, dark cuts across a sheet, more regular than any seen in the real boxes.
+
+The first is the one to mend first: a net that has only seen whole bands has never seen what most of a real slice is made of.

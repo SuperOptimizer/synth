@@ -1,7 +1,7 @@
 # The ladder: five real boxes
 
-Every unrolling net is judged on the same five boxes of real CT, easy to hard. They were chosen from pictures of the CT and fixed (24 December 2026) before any net was trained here, without looking at a net's result on them.
-They judge only: no net learns from them, neither the unroller nor the painter, and no style is fitted to rungs 2 to 5. PHerc0332 is not among them; it is the last test. Nothing comes from the thirteen Grand Prize scrolls.
+Every unrolling net is judged on the same five boxes of real CT, easy to hard. They were chosen from pictures of the CT (24 December 2026), without looking at a net's result on them. Boxes and rule were not fixed before every training: small trial nets had been trained by then, and one had been scored on `r1-0139` before the rule was written down. The rule below was mended once more on 25 December (point 3). **From here on it is frozen: nothing in it changes once the first canary has started.**
+They judge only: no net learns from them, neither the unroller nor the painter (`paint train` refuses their scrolls), and no style is fitted to rungs 2 to 5. Two slips, both mended: the renderer's first default greys had been set by eye on PHerc0841 (the defaults are now the middles of other scrolls' fitted styles), and the shape table of docs/style-measured.md takes in ladder scrolls (without them the figures the crush is tuned to are the same within a tenth). PHerc0332 is not among them; it is the last test. Nothing comes from the thirteen Grand Prize scrolls.
 
 | rung | scroll | voxel um | what makes it hard | proof |
 |---|---|---|---|---|
@@ -30,10 +30,10 @@ A net gives each tile of 192 voxels (overlap 38, from the box's corner, the same
 
 1. **One sheet.** Two points of one fibre, 60 and 120 voxels apart along it. *Wrong* when their phases differ by more than half a turn. Fibres round the scroll (H) and along it (V) are counted apart.
 2. **Two sheets** (rungs 1 and 2). Points on two windings 1 to 6 turns apart and 20 to 110 voxels from each other. *Wrong* when the phase's difference is not within half a turn of the true one; one sign a tile, the better one, since a phase has no outside.
-3. **Turns kept.** The phase's own turns over the true ones (rungs 1, 2), or its step a voxel times the usual spacing in the CT (`spacing` of `data/ladder.tsv`; rungs 3 to 5). A phase pressed flat is right on every fibre: **a net below .8 of WSM v3's figure on a rung has lost that rung,** whatever its share of wrong pairs.
+3. **Turns kept.** The phase's own turns over the true ones (rungs 1, 2), or, on rungs 3 to 5, the net advance over a way of 64 voxels along the CT's own normal, over 64 / the usual spacing (`spacing` of `data/ladder.tsv`). A phase that runs up and down again keeps none; its mere step, which was used at first, called it nearly whole. A phase pressed flat is right on every fibre: **a net below .8 of WSM v3's figure on a rung has lost that rung,** whatever its share of wrong pairs.
 
 **Errors** come from drawing blocks of 2 x 2 neighbouring tiles anew, 1000 times, 27 blocks a box; tiles overlap and a sheet runs through many, so single pairs would make them far too small. A difference between two nets is resampled as a pair.
-One net beats another on a rung when the difference is more than twice its own error in the 120-voxel lines of H and V, and it is not worse by that much in any other line. The ladder is won with more rungs won than lost, and none lost by more than a quarter of v3's figure.
+One net beats another on a rung when the difference is more than twice its own error in the 120-voxel lines of H and V, and it is not worse by that much in any other line. The ladder is won with more rungs won than lost, and none lost by more than a quarter of v3's figure. `ladder.py score` prints the verdict by this rule; `ladder.py verdict out.json` prints it again.
 
 **Yardsticks,** always beside the net: WSM v3 (it learned from real scrolls, whose labels may include some of these: a yardstick, no even match); the same net trained as long on the old generator's scrolls; and *distance*: the way along the CT's own normal over the box's usual spacing, which any useful phase must beat.
 
@@ -50,13 +50,13 @@ with the net, so it comes second, for nets that did not lose the rule above.
 
 Share of pairs wrong, in %, 75 tiles a rung; `distance` in brackets.
 
-| rung | round, 60 | round, 120 | along, 60 | along, 120 | two sheets | turns kept, or step |
+| rung | round, 60 | round, 120 | along, 60 | along, 120 | two sheets | turns kept |
 |---|---|---|---|---|---|---|
 | `r1-0139` | 1.2 +- .1 (28) | 2.1 +- .3 (60) | 5.2 +- .3 (30) | 7.4 +- .5 (66) | 28.7 +- 3.4 (62) | .95 |
 | `r2-1667` | 1.6 +- .2 (23) | 3.0 +- .4 (60) | 6.9 +- .7 (51) | 8.9 +- .9 (79) | 38.2 +- 5.0 (60) | 1.04 |
-| `r3-0009B` | 4.5 +- .4 (49) | 7.1 +- .8 (77) | 5.2 +- .4 (47) | 7.0 +- .5 (75) | | 1.27 |
-| `r4-0814` | 10.9 +- .8 (42) | 16.1 +- 1.3 (74) | 10.4 +- .6 (41) | 18.1 +- 1.4 (74) | | .94 |
-| `r5-0841` | 9.6 +- .8 (57) | 15.7 +- 1.4 (80) | 12.7 +- 1.7 (59) | 16.8 +- 2.4 (80) | | .82 |
+| `r3-0009B` | 4.5 +- .4 (49) | 7.1 +- .8 (77) | 5.2 +- .4 (47) | 7.0 +- .5 (75) | | 1.14 |
+| `r4-0814` | 10.9 +- .8 (42) | 16.1 +- 1.3 (74) | 10.4 +- .6 (41) | 18.1 +- 1.4 (74) | | .85 |
+| `r5-0841` | 9.6 +- .8 (57) | 15.7 +- 1.4 (80) | 12.7 +- 1.7 (59) | 16.8 +- 2.4 (80) | | .68 |
 
 The two pressed rolls are the two hard ones, as meant. Even on loose sheets v3 miscounts the turns between two sheets in a quarter of the pairs or more: that is where most is to be won.
 Not run yet: the old generator's net (`tools/canary.sh` trains it) and the faults a centimetre, which need the box unrolled as a whole.

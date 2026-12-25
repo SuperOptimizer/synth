@@ -30,7 +30,7 @@ A cube of CT in (192^3 voxels at first), out at half resolution:
     cube field OUT/net.nwc LIST               # how far it sees
     cube tiles OUT/net.nwc CT NZ NY NX TILES  # max's `wsm tiles` files; then max's uw sync, field, sheets, join, turns
     python tools/score.py tiles BOX a=TILES b=TILES    # tiles against exact turns; also field, nodes, real
-    sh tools/canary.sh OUT NEW                # both arms and the ladder
+    sh tools/canary.sh OUT NEW                # the arms and the ladder
     sh tests/cube.sh                          # CPU, 4 minutes
 
 **Plain distance,** the yardstick beside every figure, is the way between two places along the mean of their two *true* normals, over the box's own best spacing. It fails only where the spacing changes.
@@ -62,6 +62,6 @@ A run that is killed leaves its boxes (`cube-PID-N`) in CUBE_TMP, and its render
 
 ## A real run
 
-    NWC=.. MCCDIR=.. MAX=.. V3=.. sh tools/canary.sh OUT NEW      # 60,000 steps, side 192, batch 2, w 32, both arms, then the ladder
+    NWC=.. MCCDIR=.. MAX=.. V3=.. sh tools/canary.sh OUT NEW      # 60,000 steps, side 192, batch 2, w 32, the arms, then the ladder
 
-Side 192, batch 1 took 2.84 GB and .10 - .16 s a step on the laptop. **Batch 2 and a 5090 have not been run**: from the laptop's figure, at most .2 - .3 s a step, 3.5 - 5.5 h an arm, and about 6 GB. Measure the first 500 steps.
+Side 192, batch 2 took 5.4 GB and .17 s a step on a laptop's RTX 5080 (300 steps on 24 simple and painted boxes of `make.sh`, loss 4.28 to 3.25, 25 December): 2.8 h an arm. **A 5090 has not been run.** The whole plan: docs/next.md.

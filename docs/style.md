@@ -3,37 +3,39 @@
 `render --style FILE`: text, one `key value` a line, `#` starts a comment. A key left out keeps its default; a key not listed here stops the program. Measured ones: `styles/NAME.txt`.
 Lengths in micrometres on the unpressed sheet unless said otherwise. **Grey** is the 8-bit grey of `ct.u8`. The scanner's widths are in voxels of the render, so a style belongs to one voxel size: say which with `um`.
 
+The defaults are the middles of the fitted styles, none of a scroll of the ladder: at 9.6 um, and at 2.4 um where that differs (any `--um` under 3.5).
+
 | key | default | |
 |---|---|---|
 | `um` | 0 | the voxel size the style was measured at; 0: any. Rendering at another size prints a warning |
 | **papyrus** | | |
-| `cell_long` `cell_wide` `cell_high` | 160 48 18 | the hollow cells of the pith: along the fibres, across them, through the sheet |
+| `cell_long` `cell_wide` `cell_high` | 100 30 15; 85 25 16 | the hollow cells of the pith: along the fibres, across them, through the sheet |
 | `wall` | 3.5 | thickness of a cell's wall |
-| `hollow` | .62 | how empty the cells are: 0 solid, 1 air |
-| `fuzz` | .3 | fine unevenness of the burnt material, relative |
+| `hollow` | .56; .6 | how empty the cells are: 0 solid, 1 air |
+| `fuzz` | .32 | fine unevenness of the burnt material, relative |
 | `fibre_pitch` `fibre_radius` | 260 34 | the bundles of fibres: distance from one to the next, middle radius |
-| `fibre_dense` | 1.05 | their density; 1: solid papyrus |
+| `fibre_dense` | 1.04; 1 | their density; 1: solid papyrus |
 | `strip_wide` | 14000 | the strips each layer is laid from |
 | `slit` | .6 | share of the sheet's area where a layer has split into leaves inside |
 | `slit_open` | 30 | how far such a split opens at most, never more than an eighth of the sheet |
-| `rough` | 12 | height of the faces' pits and bumps |
+| `rough` | 12; 12.8 | height of the faces' pits and bumps |
 | `uneven` | .12 | slow changes of density along the sheet, relative |
-| `grain_rate` | 8 | bright mineral grains per cubic mm of papyrus |
+| `grain_rate` | 73; 20 | bright mineral grains per cubic mm of papyrus |
 | `grain_size` | 14 | their middle radius |
 | `grain_dense` | 3 | their density |
 | **scanner** | | |
-| `blur` | .7 | voxels: sigma of the blur |
-| `fringe` | .9 | strength of the bright and dark lines at edges (phase contrast): out = x + fringe (x - x blurred by `fringe_wide`) |
-| `fringe_wide` | 1.6 | voxels, sigma |
-| `noise` | 3 | grey, standard deviation in open air |
-| `noise_sheet` | 6 | the same inside papyrus of density 1 |
-| `noise_wide` | .6 | voxels: sigma of the noise's own blur (the figures above are after it) |
+| `blur` | .88; 1.84 | voxels: sigma of the blur |
+| `fringe` | .9; .46 | strength of the bright and dark lines at edges (phase contrast): out = x + fringe (x - x blurred by `fringe_wide`) |
+| `fringe_wide` | 1.45; 2.25 | voxels, sigma |
+| `noise` | 1.6; 3.8 | grey, standard deviation in open air |
+| `noise_sheet` | 5.3; 11.6 | the same inside papyrus of density 1 |
+| `noise_wide` | 2; 2.46 | voxels: sigma of the noise's own blur (the figures above are after it) |
 | `ring` | .7 | grey: standard deviation of the rings round the axis |
 | `drift` | 3 | grey: slow changes over the volume |
 | `drift_mm` | 8 | mm: how slow |
 | **grey** | | |
-| `air` | 52 | grey of open air |
-| `sheet` | 160 | grey of solid papyrus, density 1: density d has air + d (sheet - air) |
+| `air` | 58; 42 | grey of open air |
+| `sheet` | 170; 172 | grey of solid papyrus, density 1: density d has air + d (sheet - air) |
 | `mask_mm` | 1.5 | mm outside the scroll's outline beyond which the volume is 0; negative: no mask |
 
 Papyrus of the default style is about .6 dense on average, its walls and fibres 1 and more, so a sheet's own mean grey is well below `sheet`.

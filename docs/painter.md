@@ -39,11 +39,13 @@ faces do not count in the training loss, so the net does not learn to draw them.
 
 ## Use
 
-    out/paint SIMPLEDIR OUTDIR --net RUN/painter.net --style STYLE --seed N --grey 52,112 [--whole 1] [--steps 8]
-    out/paint many JOBS.txt --net RUN/painter.net --grey 52,112 --whole 1      # a line a box: SIMPLEDIR OUTDIR STYLE SEED
+    out/paint SIMPLEDIR OUTDIR --net RUN/painter.net --style STYLE [--seed N] [--grey AIR,PAPYRUS] [--whole 1] [--steps 8]
+    out/paint many JOBS.txt --net RUN/painter.net --whole 1      # a line a box: SIMPLEDIR OUTDIR STYLE SEED
     python tools/paintcheck.py check SIMPLEDIR OUTDIR [SIMPLEDIR OUTDIR ..]    # exit 1: throw the failing ones out
 
-`--grey`: air and papyrus in the simple render, as this program reads them (52,112 fits the renderer's default look). It has to be the same for all boxes of a scroll; without it each box is guessed by itself, with a warning.
+**Greys** of air and papyrus are read from the `grey` line the renderer writes, the same in every box of a scroll (fitted to boxes of six styles; the painter's own reading of single boxes scatters about it by some 10). `--grey` overrules it; a box without the line is guessed by itself, with a warning.
+**Seed:** the scroll's own unless `--seed` is given, so that boxes of a scroll match.
+**The check writes its answer into the painted box:** `checked ok` or `checked FAILED`. `cube` takes no painted box without `checked ok`. A gap between two sheets filled over more than 30 cells of 2^3 voxels fails: 12 painted boxes had at most 20; 24 x 24 voxels of one gap filled gave 76. A patch of 16 x 16 gave 6 and is missed.
 
 **Lattice or whole.** Tiles of 128 overlap by 32, and small boxes pay for tiles that stick out: a box of 256^3 costs about 7 times its own volume. That is for painting stretches of a scroll that have to match. Boxes cut
 out for training need no neighbours: `--whole 1` paints each as one tile (2.3 GB for 192 x 256 x 256).
@@ -66,8 +68,9 @@ A net trained for about 6000 steps of 4 x 64^3 (seven minutes) on 35 boxes, one 
 | told from the real box of the same place by a linear classifier on 32^3 pieces (AUC, .5: not at all) | .97 at 8 steps, .87 at 16 |
 | rendered box against real boxes | .997 before painting, .997 after, **.993 after R** |
 
-The last line says that R does not make the two alike yet. Part of that is shape: the boxes are of a rolled scroll that nothing has crushed, with far more open air, against crushed real ones. It has to be measured again
-on crushed scrolls with fitted styles before anyone relies on it. Bright grains do not come out so far.
+**On crushed, broken scrolls** (25 December, same trial net, fitted styles, `make.sh`): 12 of 12 painted boxes of two scrolls pass the check, worst block .195 of a sheet's thickness (a sheet two voxels thick), at most 10 % of a block's seams closed. Told from 8 real boxes: .999 before painting, .992 after, **.911 after R** (.993 above, uncrushed). So crushing brought R nearer, and it is still not alike.
+
+The last line of the table says that R does not make the two alike yet. Part of that is shape: the boxes are of a rolled scroll that nothing has crushed, with far more open air, against crushed real ones. Bright grains do not come out so far.
 
 The check counts seams between sheets only (dips .3 to .75 of the way to the next sheet, by the labels). At first it also counted splits inside a sheet; the painter closes 1 - 3 % of those. For real boxes without labels it
 finds sheets by itself, which is less sure.

@@ -60,7 +60,7 @@ On two drawn, broken scrolls the label-free spacing is 138 um where the labels s
 
 ## Shape, for roll and crush (C8)
 
-Everything on the voxels brought to about 9.6 um. Middle (10 - 90 % of boxes):
+Everything on the voxels brought to about 9.6 um. Middle (10 - 90 % of boxes); both columns take in some boxes of ladder scrolls. The crush is tuned to the 51 boxes at 9 um of the painter's scrolls alone: bending 2.1 along z and 2.1 in the slice, 9.9 degrees, .30 without air between):
 
 | | 2.4 um scans | 8.6 - 9.6 um |
 |---|---|---|
