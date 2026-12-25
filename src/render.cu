@@ -1220,6 +1220,7 @@ static void read_style(const char *path)
 }
 int main(int argc, char **argv)
 {
+    setenv("MCUDA_SASS", "driver", 0);   /* the code mcc 7882bd4's own assembler makes of k_points faults (error 700); the driver's is right */
     const char *pos[2] = {0}, *sty = NULL, *list = NULL, *org = NULL, *nn = NULL, *seed = NULL;
     int np = 0;
     for (int k = 1; k < argc; k++) {
