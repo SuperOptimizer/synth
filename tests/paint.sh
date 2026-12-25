@@ -1,0 +1,54 @@
+#!/bin/sh
+# paint.sh: the painter and its check, on the CPU, with stand-in boxes made by formula (no real CT, no network, no GPU). Needs MCCDIR, NWC (built), NWC_MCC, NWC_CACHE, and PY: python with numpy and scipy.
+# Minutes the first time (kernels are compiled), under one after. It proves the machinery, not the look: that needs a trained net (docs/painter.md).
+set -e
+cd "$(dirname "$0")/.."
+: "${PY:=python3}" "${NWC:?a built nwc}" "${T:=out/tpaint}"
+export NWC_BACKEND=cpu MCUDA_BACKEND=cpu NWC_TUNE=0 NWC_SEARCH=0 NWC_THREADS="${NWC_THREADS:-4}" OPENBLAS_NUM_THREADS=2
+C="$PY tools/paintcheck.py"; P=out/paint; [ -e $P ] || P=out/paint.exe; n=0
+ok() { n=$((n + 1)); echo "ok $n: $1"; }
+no() { if "$@" > "$T/no.log" 2>&1; then echo "FAIL: should have been refused: $*"; exit 1; fi; }
+[ -n "$NOBUILD" ] || sh build.sh paint
+mkdir -p "$T/d"
+rm -f "$T"/net/state.nwc "$T"/net/painter.net
+
+# 1. the check itself: passes an untouched box, catches each planted fault, over loose and tight sheets
+for q in a,5,8,9,.15 b,5,1,2,.2; do
+  IFS=, read -r k z y x p <<X
+$q
+X
+  $C make "$T/$k" --org $z,$y,$x --n 128,160,160 --pitch $p
+  $C check "$T/$k" "$T/$k"
+  for f in shift lose add; do $C plant "$T/$k" "$T/$k-$f" $f; no $C check "$T/$k" "$T/$k-$f"; cat "$T/no.log"; done
+done
+ok "the check passes the untouched box and catches planted shifts, lost and added sheets"
+
+# 2. R moves no sheet
+$P coarse "$T/a" "$T/c.f32" --rn 0; mkdir -p "$T/ar"; cp "$T/a"/* "$T/ar/"
+$PY - "$T" <<'X'
+import sys, numpy as np
+t = sys.argv[1]; c = np.fromfile(t + "/c.f32", np.float32); np.clip(np.rint(85 + 40 * c), 1, 255).astype(np.uint8).tofile(t + "/ar/ct.u8")
+X
+$C check "$T/a" "$T/ar"; ok "R leaves sheets where they are"
+
+# 3. training: runs, learns, goes on where it stopped
+printf 'rank\tscroll\tvolume\tlevel\tum\tstyle\n1\tA\t1-9.362um-1.2m-113keV-masked.zarr\t0\t9.362\tone\n1\tB\t2-8.640um-1.2m-116keV-masked.zarr\t0\t8.64\ttwo\n2\tB\t2-8.640um-1.2m-116keV-masked.zarr\t0\t8.64\ttwo\n1\tB\t3-2.4um-masked.zarr\t0\t2.4\tfine\n' > "$T/list.tsv"
+for s in one two; do mkdir -p "$T/d/${s}_r1"; done; cp "$T/a/ct.u8" "$T/a/box.txt" "$T/d/one_r1/"; cp "$T/b/ct.u8" "$T/b/box.txt" "$T/d/two_r1/"
+tr="$P train --list $T/list.tsv --data $T/d --out $T/net --batch 2 --patch 32 --width 8 --lr 3e-3 --warm 5 --say 10"
+$tr --steps 40 | tee "$T/tr.log"; $tr --steps 60 | tee -a "$T/tr.log"
+grep -q 'going on from step 40' "$T/tr.log"; grep -q '2 boxes (1 more' "$T/tr.log"
+awk -F'\t' 'NR == 1 { a = $2 } { b = $2 } END { print "loss", a, "->", b; exit !(b < .9 * a) }' "$T/net/loss.tsv"
+$P styles "$T/net/painter.net" | grep -q '^two.*B:8.640um-1.2m-116keV-L0'; ok "the net trains, learns and goes on where it stopped"
+sed 's/\tA\t/\tPHerc0332\t/' "$T/list.tsv" > "$T/bad.tsv"
+no $P train --list "$T/bad.tsv" --data "$T/d" --out "$T/net2" --patch 32; grep -q 'test scroll' "$T/no.log"; ok "PHerc0332 is refused"
+
+# 4. use: the same bytes again, labels unchanged, two boxes the same where they share whole tiles (a tile reaches 28 voxels, R 9)
+$C make "$T/e" --org 5,8,9 --n 96,80,80 --pitch .15; $C make "$T/f" --org 5.0784,8,9 --n 96,80,80 --pitch .15
+use="--net $T/net/painter.net --tile 32 --halo 4 --ramp 8 --batch 8 --steps 2"
+printf '%s\n' "$T/e $T/p1 one 7" "$T/e $T/p2 one 7" "$T/f $T/p3 one 7" "$T/e $T/p4 A:8.640um-1.2m-116keV-L0 7" "$T/e $T/p5 one 8" > "$T/jobs"
+$P many "$T/jobs" $use
+cmp "$T/p1/ct.u8" "$T/p2/ct.u8"; no cmp "$T/p1/ct.u8" "$T/p4/ct.u8"; no cmp "$T/p1/ct.u8" "$T/p5/ct.u8"
+for f in ph.f32 n.i8 w.f32 m.u8; do cmp "$T/e/$f" "$T/p1/$f"; done
+grep -q '^painted one 7' "$T/p1/box.txt"; $C seam "$T/p1" "$T/p3" 38; ok "same seed, same bytes; labels untouched; neighbours agree"
+no $P "$T/a" "$T/p6" --net "$T/net/painter.net" --style nobody; ok "an unknown style is refused"
+echo "paint: all $n passed"
