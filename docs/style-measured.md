@@ -56,7 +56,7 @@ On two drawn, broken scrolls the label-free spacing is 138 um where the labels s
 | fineness of texture along a sheet: grey 10 um apart (9 um: 20) against 80 um | .61 (.53 - .66) | .59 (.54 - .63) | .70 (.67 - .72) |
 
 - White noise would have 25 % of its power under .125: noise in these copies is **soft**, and a renderer must not make it voxel by voxel.
-- PHercParis4's scan at 137 keV is the noisiest (7 grey averaged); PHerc0490A has the lightest air (86), at a contrast of 45 grey where others have 70 - 90.
+- PHercParis4's scan at 137 keV is the noisiest (7 grey averaged); The light "air" of PHerc0490A (86) and PHerc0343P (79) is no air: their boxes are pressed solid, and what is dark there is thin papyrus.
 
 ## Shape, for roll and crush (C8)
 
@@ -75,3 +75,34 @@ Everything on the voxels brought to about 9.6 um. Middle (10 - 90 % of boxes):
 
 **Sheets bend as much along the axis as round it,** at every scroll: a scroll made slice by slice, or crushed only from the side, is wrong. Boxes drawn from rolled and broken but not crushed scrolls bend .5 - 1.0 a mm along z and
 .6 - 1.4 in the slice, a third to a half of the real ones, have a normal's angle of 2.6 - 6.5 degrees, lean 2, and touch over 40 - 280 um: too smooth, too upright, too much in step. That is the crush's work to mend, and this table is its measure (`python tools/measure.py BOX..`).
+
+## As the renderer's dials
+
+`styles/SCROLL_DATE_L<level>.txt`: 47 style files of 32 scrolls, fitted by `tools/styles.py`: one scroll drawn in three boxes, its dials moved until the figures of the drawn boxes are the real ones'. The misfit is the figures' mean distance in units of how well
+each is known (air 2 grey, papyrus 4, noise 15 %, a face's rise 10 %, ..); under 1: as near as can be told. Reached: 35 files under 1, 11 from 1 to 1.5, 1 over; each file's first line says what is still off.
+
+| dial, middle (lowest - highest) | 2.2 - 2.4 um, 11 files | 8.6 - 9.4 um, 27 files | averaged from 2.4 um, 9 files |
+|---|---|---|---|
+| `air` | 41 (38 - 78) | 58 (51 - 86) | 49 (44 - 65) |
+| `sheet` | 171 (158 - 186) | 170 (143 - 193) | 164 (148 - 176) |
+| `blur` | 1.75 (1.36 - 2.24) | 0.87 (0.72 - 1.49) | 0.58 (0.50 - 0.65) |
+| `fringe` | 0.45 (0.21 - 0.68) | 0.91 (0.41 - 1.96) | 0.48 (0.32 - 0.54) |
+| `fringe_wide` | 2.25 (1.65 - 2.62) | 1.46 (1.16 - 2.06) | 1.10 (0.96 - 1.23) |
+| `noise` | 3.7 (1.41 - 11.8) | 1.69 (0.30 - 4.1) | 5.9 (1.23 - 7.2) |
+| `noise_sheet` | 11.6 (3.4 - 16.5) | 5.5 (3.9 - 7.1) | 5.6 (5.1 - 6.7) |
+| `noise_wide` | 2.52 (0.97 - 3.0) | 2.00 (0.60 - 3.0) | 2.00 (0.90 - 2.67) |
+| `hollow` | 0.61 (0.53 - 0.73) | 0.55 (0.40 - 0.63) | 0.59 (0.50 - 0.69) |
+| `cell_wide` | 25 (19.9 - 53) | 30 (17.5 - 50) | 29 (18.7 - 39) |
+| `grain_rate` | 23 (10.2 - 99) | 72 (4.7 - 200) | 49 (18.4 - 88) |
+
+**How far to trust a dial.** `styles.py check` draws styles at random, forgets their dials and looks for them: three styles at each voxel size, all brought to a misfit under .55. The middle error as a share of the range they were drawn from; leaving a dial where it starts would give about .25:
+
+| | `air` | `sheet` | `blur` | `noise` | `noise_wide` | `fringe` | `cell_wide` | `noise_sheet` | `hollow` | `fringe_wide` | `grain_rate` | `fuzz` | `fibre_dense` | `rough` | `cell_high` |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 2.4 um | .01 | .03 | .04 | .10 | .10 | .12 | .12 | .14 | .14 | .16 | .34 | .21 | .13 | .38 | .47 |
+| 9.6 um | .01 | .25 | .13 | .01 | .05 | .20 | .25 | .15 | .23 | .23 | .15 | .27 | .18 | .38 | .38 |
+
+So the scanner's dials are found; of the papyrus only `sheet`, `cell_wide` and `hollow`, and those at 2.4 um. At 9.6 um several sets of papyrus dials look the same to every figure here: the picture is matched, not the matter. `cell_high`, `fuzz`, `rough`, `fibre_dense` stay near where they began in every file: **draw those over a wide range.**
+
+**What no dial mends,** seen beside the real CT: greys, blur and fringes look alike, but the pith of real papyrus is pressed flat into thin leaves, while drawn cells stand open like a honeycomb; and drawn sheets run too evenly. The first is the renderer's (cells flattened where the sheet is thin) or the painter's, the second crush's.
+25 of the 47 styles come from boxes without open air: their noise is a guess and their air may be darker (said in the file); better take those two from a style of the same scanner. Where only one box was measured (30 styles) (the number is in the file) a style is one place's look, not the whole scan's. Fits of scans at 8.64 and 9.36 um were drawn at 9.6 um.

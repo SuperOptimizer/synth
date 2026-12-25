@@ -1,0 +1,18 @@
+# fitted by tools/styles.py to 3 boxes measured at 9.36 um; misfit 1.07 (1: as near as the figures are known); still off, in those units: a3 +1.9, tx_t -1.8, e_dip -1.8
+um 9.362
+air 59.03
+sheet 173.5
+blur 0.8615
+fringe 0.5621
+fringe_wide 1.391
+noise 1.693
+noise_sheet 5.086
+noise_wide 2.004
+hollow 0.4895
+fuzz 0.3052
+fibre_dense 1.041
+grain_rate 163.3
+cell_wide 24.03
+cell_high 13.91
+rough 11.6
+cell_long 80.12

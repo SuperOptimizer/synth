@@ -50,7 +50,7 @@ Nothing here is settled unless it says so.
 | | question | kind | how it gets settled |
 |---|---|---|---|
 | E1 | How fine must the material be for 2.4 um to look right? | B | cells and fibres drawn at 1.2 um or finer, averaged down; compared with coarser |
-| E2 | What does the scanner do: blur, fringes, noise, rings, slow changes of grey, grey window? | M | **measured** for 47 scans: docs/style-measured.md; as the renderer's dials: styles/ |
+| E2 | What does the scanner do: blur, fringes, noise, rings, slow changes of grey, grey window? | M | **measured** for 47 scans or levels: docs/style-measured.md; as the renderer's dials: styles/ |
 | E3 | Is 9.6 um from averaging the 2.4 um scan the same as a scan made at 9 um? | M | **measured: no.** On four places in both scans of PHerc0139 the 9.36 um scan is the averaged one times a curve: 1.3 - 1.4 at .125 cycles a voxel, half at .28, nothing over .4; its noise is twice as strong |
 | E4 | Can a render and a real box be told apart? | B | a small classifier, and people. What it uses to tell them is the next thing to mend, geometry before texture |
 | E5 | Can the net cheat, by reading the turn off some pattern of ours? | B | tests that try to guess the turn from grey values alone, and that find grids and seams |

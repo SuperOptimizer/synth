@@ -75,7 +75,7 @@ def main():
         T = json.load(open(A[1])); um = float(A[2]); T = {k: v for k, v in T.items() if (v["um"] < 3) == (um < 3) and (len(A) == 4 or k in A[4:])}; s = Search(um, A[3]); B = s.fit({k: figs(v) for k, v in T.items()}, rounds); os.makedirs(wr, exist_ok=True)
         for k, (m, x, f) in B.items():
             w = figs(T[k]); off = [f"{q} {(a - b) / t:+.1f}" for q, a, b, t in zip(FIGS, f, w, s.tol) if np.isfinite(a - b) and abs(a - b) > 1.5 * t]
-            open(f"{wr}/{k}.txt", "w", newline="\n").write(f"# fitted by tools/styles.py to {T[k]['boxes']} boxes measured at {T[k]['um']:.2f} um; misfit {m:.2f} (1: as near as the figures are known)" + (f"; still off, in those units: {', '.join(off)}" if off else "") + "\n" + text(x, T[k]["um"])); print(f"{k}: misfit {m:.2f}; off: {', '.join(off) or 'nothing'}")
+            open(f"{wr}/{k}.txt", "w", newline="\n").write(f"# fitted by tools/styles.py to {T[k]['boxes']} boxes measured at {T[k]['um']:.2f} um; misfit {m:.2f} (1: as near as the figures are known)" + (f"; still off, in those units: {', '.join(off)}" if off else "") + ("" if "n_air" in T[k] else "\n# no open air in the boxes: noise, noise_wide and fringe are guesses, and air may be darker") + "\n" + text(x, T[k]["um"])); print(f"{k}: misfit {m:.2f}; off: {', '.join(off) or 'nothing'}")
     elif A[:1] == ["check"] and len(A) == 3:
         um = float(A[1]); s = Search(um, A[2]); rng = np.random.default_rng(5); K = {f"known{i}": np.clip(s.x0 + rng.uniform(-1, 1, len(s.x0)) * s.span() * .8, s.lo, s.hi) for i in range(n)}; W = draw(K, um, A[2]); B = s.fit(W, rounds); bad = 0
         print(f"{'dial':12s}" + "".join(f"{'true':>9s}{'found':>8s}" for _ in K) + "   middle error, share of the range it was drawn from")

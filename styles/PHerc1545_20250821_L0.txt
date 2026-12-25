@@ -1,0 +1,19 @@
+# fitted by tools/styles.py to 1 boxes measured at 9.36 um; misfit 0.56 (1: as near as the figures are known)
+# no open air in the boxes: noise, noise_wide and fringe are guesses, and air may be darker
+um 9.362
+air 57.03
+sheet 175.5
+blur 0.9035
+fringe 1.912
+fringe_wide 1.441
+noise 3.449
+noise_sheet 6.28
+noise_wide 1.249
+hollow 0.5491
+fuzz 0.3284
+fibre_dense 0.9859
+grain_rate 74.76
+cell_wide 39.85
+cell_high 19.21
+rough 12.29
+cell_long 132.8
