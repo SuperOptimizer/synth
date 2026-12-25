@@ -7,9 +7,10 @@ Lengths in micrometres on the unpressed sheet unless said otherwise. **Grey** is
 |---|---|---|
 | `um` | 0 | the voxel size the style was measured at; 0: any. Rendering at another size prints a warning |
 | **papyrus** | | |
-| `cell_long` `cell_wide` `cell_high` | 220 70 24 | the hollow cells of the pith: along the fibres, across them, through the sheet |
-| `wall` | 4 | thickness of a cell's wall |
-| `hollow` | .55 | how empty the cells are: 0 solid, 1 air |
+| `cell_long` `cell_wide` `cell_high` | 160 48 18 | the hollow cells of the pith: along the fibres, across them, through the sheet |
+| `wall` | 3.5 | thickness of a cell's wall |
+| `hollow` | .62 | how empty the cells are: 0 solid, 1 air |
+| `fuzz` | .3 | fine unevenness of the burnt material, relative |
 | `fibre_pitch` `fibre_radius` | 260 34 | the bundles of fibres: distance from one to the next, middle radius |
 | `fibre_dense` | 1.05 | their density; 1: solid papyrus |
 | `strip_wide` | 14000 | the strips each layer is laid from |

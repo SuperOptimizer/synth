@@ -541,7 +541,7 @@ __global__ void k_cut(lat L, int pad, int nz, int ny, int nx, lab a, lab b)   /*
 
 /* ---- the material: density at a place of the sheet, 1: solid papyrus ---- */
 #define STYLE(X) \
-    X(um, 0) X(cell_long, 220) X(cell_wide, 70) X(cell_high, 24) X(wall, 4) X(hollow, .55) X(fibre_pitch, 260) X(fibre_radius, 34) X(fibre_dense, 1.05) X(strip_wide, 14000) X(slit, .6) X(slit_open, 30) \
+    X(um, 0) X(cell_long, 160) X(cell_wide, 48) X(cell_high, 18) X(wall, 3.5) X(hollow, .62) X(fuzz, .3) X(fibre_pitch, 260) X(fibre_radius, 34) X(fibre_dense, 1.05) X(strip_wide, 14000) X(slit, .6) X(slit_open, 30) \
     X(rough, 12) X(uneven, .12) X(grain_rate, 8) X(grain_size, 14) X(grain_dense, 3) X(blur, .7) X(fringe, .9) X(fringe_wide, 1.6) X(noise, 3) X(noise_sheet, 6) X(noise_wide, .6) X(ring, .7) X(drift, 3) X(drift_mm, 8) \
     X(air, 52) X(sheet, 160) X(mask_mm, 1.5)
 #define X(k, d) float k;
@@ -617,6 +617,7 @@ DEV float material(const geo *g, const style *y, const hit *h, float fine)   /* 
         d = d * (1 - in) + f * in;
     }
     if (se < 900) d *= 1.08f;
+    d *= 1 + y->fuzz * (noise3(a / 22, b / 9, z / 6, s + 85) + noise3(a / 9, b / 4, z / 3.5, s + 86) - 1);   /* ash is not smooth */
     if (q->q & SQ_CRUSHED) {   /* broken across: short cracks */
         const float c = noise2(a / 60, b / 200, s + 81), c2 = noise2(a / 25, b / 60, s + 82);
         if (fabsf(c - .5f) < .03f && c2 > .4f) return 0;
