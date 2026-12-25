@@ -35,7 +35,7 @@ What the renderer makes of this where it leaves room:
 - **Origin:** rounded to even voxels of one lattice that starts at 0 mm; `box.txt` has the rounded one. So boxes of one scroll at one size fit together, and a box cut from a larger one is the same bytes.
 - **Between two middles** `T` and `ph` rise in proportion to the distance, so where two sheets touch, `ph` is half way: also in a fold, where both sides rise (or fall) to the same value at the contact and the gap holds that value.
 - **NaN in `T` and `ph`:** outside the last turn, in the core inside the first, beyond the ends, in flakes. A hole keeps its turn (`m` 128). The air between parted layers has a turn and `m` 16 without 1.
-- **Many boxes in one run:** `--list FILE`, a line each: `OUTDIR Z,Y,X NZ,NY,NX`. `--ct 0`: labels only. `m`'s bits have names in `include/labels.h`, the look's keys are in `docs/style.md`.
+- **Many boxes in one run:** `--list FILE`, a line each: `OUTDIR Z,Y,X NZ,NY,NX [STYLE]` (a style file for this box alone). `--ct 0`: labels only. `m`'s bits have names in `include/labels.h`, the look's keys are in `docs/style.md`.
 
 # Accepted when
 
