@@ -93,6 +93,6 @@ Measured on the same laptop (6 boxes, one run of 150 steps each, times from its 
 | 256^3, batch 8 | .342 s | .164 | .067 | .11 |
 | 512^3, batch 2 | .430 s | .074 | .136 | .22 |
 
-So the windows cost over half as much as the net. Two cures were tried and left out: the loader putting a crop's axes in order (the gather stayed at 37 ms, 40 before), and fewer random fields and bounds (.11 s, but the test's toy net learnt worse with two seeds of two: next sheets right .78 and .84, against 1.00 and .97; not explained). 1024^3 has not been timed: it does not fit the laptop.
+So the windows cost over half as much as the net. **`--keep N`** makes one only every Nth step and turns it on the card for the others (two axes swapped, one mirrored; labels exact): at 512^3, batch 2, `--keep 3` took .24 s a step instead of .43 (two runs each, .237 - .247 and .427 - .435; windows .05 instead of .13, the loader never waited for). What it costs in learning has not been tried; it is off. Two cures were tried and left out: the loader putting a crop's axes in order (the gather stayed at 37 ms, 40 before), and fewer random fields and bounds (.11 s, but the test's toy net learnt worse with two seeds of two: next sheets right .78 and .84, against 1.00 and .97; not explained). 1024^3 has not been timed: it does not fit the laptop.
 
 Test: `sh tests/bignet24.sh`, CPU, 4 minutes.

@@ -1,5 +1,6 @@
 """big24.py exact BOX.. DUMP N        windows of `bignet dump --cell 4 --grey 0 --cut 0 --hot 0` (no stretch): each a turned piece of one of the boxes, voxel for voxel, its turns those between the cells
    big24.py marks DUMP N USES        greyed, stretched, damaged windows: the scan against its own labels, the normals against the turns, the wide look against the window
+   big24.py turns DUMP N KEEP          windows turned on the card (--keep): scan, turns, weights, normals' products, the mean normal and the wide look all by one turn
    big24.py same DUMP DUMP           two dumps alike but for the turn's rounding to 1 / 512 in a packed box"""
 import sys, os, numpy as np
 from itertools import product
@@ -40,3 +41,18 @@ if c == "same":
     for f in F:
         t = "u1" if f.endswith("u8") else "f4"; a, b = (np.fromfile(f"{d}/{f}", t).astype(float) for d in A); d = a - b; w = max(w, abs(d - np.round(np.median(d))).max())
     print(f"{len(F)} arrays, apart by {w:.4f} at most"); assert w < .02
+if c == "turns":
+    D, N, U = A[0], int(A[1]), int(A[2]); ways = set(); QA = ((0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2))
+    for i in range(N):
+        S = round(os.path.getsize(f"{D}/w{i:02d}.kct0.u8") ** (1 / 3)); H = S // 4; G = []
+        for k in range(U):
+            g = lambda n, t, s: np.fromfile(f"{D}/w{i:02d}.{n}{k}.{'u8' if t == 'u1' else 'f32'}", t).reshape(s); W = g("kwide", "u1", (-1,)) if os.path.exists(f"{D}/w{i:02d}.kwide{k}.u8") else np.zeros(1, "u1"); w = round(W.size ** (1 / 3))
+            G.append((g("kct", "u1", (S,) * 3), g("kt", "f4", (H,) * 3), g("klab", "f4", (11,) + (H,) * 3), W.reshape((w,) * 3), g("kdir", "f4", (-1,))))
+        u0, t0, l0, w0, d0 = G[0]
+        for k in range(1, U):
+            u, t, l, w, d = G[k]; hit = [(pm, fl) for pm in ((0, 1, 2), (0, 2, 1), (1, 0, 2), (1, 2, 0), (2, 0, 1), (2, 1, 0)) for fl in product((1, -1), repeat=3) if (u0.transpose(pm)[tuple(slice(None, None, f) for f in fl)] == u).all()]
+            assert len(hit) == 1, (i, k, hit); pm, fl = hit[0]; T = lambda x: x.transpose(pm)[tuple(slice(None, None, f) for f in fl)]; ways.add(hit[0]); assert (T(t0) == t).all() and (T(w0) == w).all() and all((T(l0[j]) == l[j]).all() for j in range(5)), "labels turned another way"
+            for j, (a, b) in enumerate(QA):
+                p, q = pm[a], pm[b]; v = T(l0[5 + QA.index((min(p, q), max(p, q)))]); s = fl[a] * fl[b]; assert (l[5 + j] == (v if s > 0 else 256 - np.maximum(v, 1))).all(), ("normals", i, k, j)
+            e = np.array([d0[pm[a]] * fl[a] for a in range(3)]); al = e @ (.33, .56, .76); assert abs(e - d[:3]).max() < 1e-6 and (d[3] > 0) == (al < 0) and (d[4] > 0) == (al > 0), "the mean normal"
+    print(f"{N * (U - 1)} turns on the card, {len(ways)} ways: scan, labels, normals and wide look alike"); assert len(ways) > 3

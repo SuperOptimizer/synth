@@ -144,6 +144,7 @@ static int gread(crop_ *w, int64_t b, int q, int64_t line, uint64_t seed)
     if (LOOK) rdbox(x, "wide.u8", 1, (int64_t[]){GW, GW, GW}, (int64_t[]){0, 0, 0}, (int64_t[]){GW, GW, GW}, w->wd + b * GW * GW * GW);
     return 0;
 }
+static double GDIR[3 * 64];   /* the normals' mean of the windows on the card, for pen */
 /* a use of crop b: its turn, stretch, place, greys and unreadable places, all in numbers. p [NG], str [6]: strides of the crop's and the wide look's axes, gain [125], pen [2] */
 static void gdraw(const crop_ *w, int64_t b, uint64_t seed, int aug, double conv_, float *p, int32_t *str, float *gain, float *pen)
 {
@@ -167,7 +168,7 @@ static void gdraw(const crop_ *w, int64_t b, uint64_t seed, int aug, double conv
         p[G_LO + a] = (float)(cx == a && !ce ? cn : -1e6), p[G_HI + a] = (float)(cx == a && ce ? (double)S - cn : 1e6);
         pw.dir[a] = f ? -w->dir[3 * b + pm[a]] : w->dir[3 * b + pm[a]];
     }
-    signpen(&pw, conv_);
+    signpen(&pw, conv_), memcpy(GDIR + 3 * b, pw.dir, sizeof pw.dir);
     p[G_GM] = (float)(g ? exp((ru(&r) - .5) * .6) : 1), p[G_NS] = (float)(g && ru(&r) < .6 ? ru(&r) * 7 : 0);
     const double sl = g && ru(&r) < .4 ? ru(&r) * .25 : 0;
     for (int i = 0; i < 125; i++) gain[i] = (float)(1 + sl * 2 * (ru(&r) - .5));
@@ -363,6 +364,35 @@ static void gstep(const crop_ *w, int64_t B, const float *p, const int32_t *str,
     nt_assign(k.lab, nt_cast(nt_adds(nt_min(nt_concat(3, (nt[]){nt_muls(g.l.ww, 40), by, nt_adds(nt_muls(g.l.q, 127), 128)}, 1), nt_const(255)), .5), NT_U8));
     if (LOOK) nt_assign(k.xw, nt_cast(nt_adds(g.rw, .5), NT_U8)), nt_assign(k.mw, nt_reshape(g.mw, 2, (int64_t[]){B, 2}));
     nt_step_end();
+}
+/* --keep: the windows on the card turned where they lie, for another step: two axes swapped and one mirrored, by op 0 .. 8 (a program each), the normals' products and pen with them. The same scan, damage and greys */
+static void gturn(int64_t B, int op, double conv_, float *pen)
+{
+    static const int SW[3][2] = {{0, 1}, {0, 2}, {1, 2}}, QS[3][6] = {{1, 0, 2, 3, 5, 4}, {2, 1, 0, 5, 4, 3}, {0, 2, 1, 4, 3, 5}}, QF[3][3] = {{1, 1, 0}, {1, 0, 1}, {0, 1, 1}};   /* q: zz yy xx zy zx yx; which change sign when an axis is mirrored */
+    const int a = SW[op % 3][0], b = SW[op % 3][1], f = op / 3;
+    const gkeep k = gkept(B);
+    int p[8] = {0, 1, 2, 3, 4, 5, 6, 7}, p5[5] = {0, 1, 2, 3, 4};
+    p[1 + a] = 1 + b, p[1 + b] = 1 + a, p[4 + a] = 4 + b, p[4 + b] = 4 + a, p5[2 + a] = 2 + b, p5[2 + b] = 2 + a;
+    nt_step_begin();
+    for (int w = 0; w < (LOOK ? 2 : 1); w++) {   /* a folded window: its eight channels are the last bit of z, y and x */
+        nt x = w ? k.xw : k.x;
+        const int64_t h = (w ? LOOK : S) / 2;
+        nt_assign(x, nt_reshape(nt_flip(nt_permute(nt_reshape(x, 7, (int64_t[]){B, 2, 2, 2, h, h, h}), p), 1u << (1 + f) | 1u << (4 + f)), 5, (int64_t[]){B, 8, h, h, h}));
+    }
+    nt_assign(k.t, nt_flip(nt_permute(k.t, p5), 1u << (2 + f)));
+    nt l = nt_flip(nt_permute(k.lab, p5), 1u << (2 + f)), c[7] = {cut(l, 1, 0, 5)};
+    for (int i = 0; i < 6; i++) {
+        nt q = cut(l, 1, 5 + QS[op % 3][i], 6 + QS[op % 3][i]);
+        c[1 + i] = i > 2 && QF[f][i - 3] ? nt_cast(nt_sub(nt_const(256), nt_max(nt_cast(q, NT_F32), nt_const(1))), NT_U8) : q;
+    }
+    nt_assign(k.lab, nt_concat(7, c, 1)), nt_step_end();
+    for (int64_t i = 0; i < B; i++) {
+        double *d = GDIR + 3 * i;
+        const double t = d[a];
+        d[a] = d[b], d[b] = t, d[f] = -d[f];
+        bwin pw = {.pen = pen + 2 * i};
+        memcpy(pw.dir, d, sizeof pw.dir), signpen(&pw, conv_);
+    }
 }
 static fold gfold(nt x, nt ms, int64_t B)
 {

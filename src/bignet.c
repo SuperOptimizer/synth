@@ -2,7 +2,7 @@
    it is asked for, and the test of whether it needs what it sees. docs/bignet.md.
 
      bignet train LIST OUT [--val LIST] [--side 512] [--batch 1] [--steps 20000] [--lr 4e-4] [--warmup 200] [--minutes M] [--w 16,64,128,192,320] [--enc 0,1,2,2,2] [--dec 0,1,1,1] [--att 8] [--attw 384] [--rb 0]
-        [--hot .08] [--hotw 2] [--cut .2] [--far 1] [--scale .9,1.25] [--hard 0] [--touch 2] [--gap .2] [--circ .2] [--perm 1] [--grey 1] [--val-n 4] [--val-every 1000] [--save 500] [--workers 6] [--serve 1] [--until N: stop there, the learning rate still that of --steps] [--seed 1] [--fixed N]
+        [--hot .08] [--hotw 2] [--cut .2] [--far 1] [--scale .9,1.25] [--hard 0] [--touch 2] [--gap .2] [--circ .2] [--perm 1] [--grey 1] [--val-n 4] [--val-every 1000] [--save 500] [--workers 6] [--serve 1] [--keep 1: at --cell 4 a window made serves so many steps, turned about] [--until N: stop there, the learning rate still that of --steps] [--seed 1] [--fixed N]
         w: channels at 1/2, 1/4 ..; enc, dec: residual blocks a level on the way in and out; att: attention blocks over all of the coarsest cells; rb: plain residual blocks in their place
         hot: the share of a window made unreadable in blobs (blanked, blurred, fused) where only the surroundings give the turn, hotw: what such a cell counts; cut: windows with a side cut off; far: what pairs over 80 voxels apart count
         serve: each window drawn is used in so many steps, 8 steps apart, turned and mirrored another way each time (where drawing is slower than the card)
@@ -501,6 +501,7 @@ static void bjudge(const float *ph, int64_t h, const bwin *w, int64_t hw, int64_
     }
 }
 static bwin *BV;
+static int KEEP = 1;   /* --cell 4: a window made serves so many steps, turned on the card between them. The loader then counts makings, not steps */
 static int CARD, NSLOT = 6;   /* CARD: windows made on the card (src/grid24.h); so many batches of crops kept for it */
 static void blist(const char *l, int q) { if (CARD) gload(l, q); else load_list(l, q); }
 static uint8_t **BL_;         /* the windows' wide looks */
@@ -607,7 +608,7 @@ static void bopts(int argc, char **argv, int i0)
         const struct { const char *n; double *d; int64_t *l; int *i; } Q[] = {{"--steps", .l = &STEPS}, {"--until", .l = &UNTIL}, {"--lr", .d = &O.lr}, {"--batch", .l = &BATCH}, {"--side", .l = &O.side}, {"--att", .i = &ATT}, {"--attw", .i = &ATW}, {"--rb", .i = &RB},
             {"--minutes", .d = &O.mins}, {"--warmup", .l = &O.warm}, {"--hard", .d = &HARD}, {"--touch", .d = &TOUCH}, {"--gap", .d = &GAP}, {"--circ", .d = &CIRC}, {"--perm", .i = &PERM}, {"--grey", .i = &GREY}, {"--val-n", .i = &VN},
             {"--val-every", .l = &O.ve}, {"--save", .l = &O.save}, {"--workers", .i = &O.nw}, {"--fixed", .i = &FIXED}, {"--serve", .i = &SERVE}, {"--pool", .i = &NPOOL}, {"--fresh", .i = &FRESH}, {"--round", .i = &ROUND}, {"--wd", .d = &O.wd}, {"--ema", .d = &O.ema},
-            {"--hot", .d = &HOT}, {"--hotw", .d = &HOTW}, {"--cut", .d = &CUT}, {"--far", .d = &FAR}, {"--infer", .i = &O.infer},
+            {"--keep", .i = &KEEP}, {"--hot", .d = &HOT}, {"--hotw", .d = &HOTW}, {"--cut", .d = &CUT}, {"--far", .d = &FAR}, {"--infer", .i = &O.infer},
             {"--um", .d = &GUM}, {"--look", .i = &LOOK}, {"--lookum", .d = &WUM}, {"--card", .i = &CARD}, {"--slots", .i = &NSLOT}};
         size_t k = 0;
         for (; k < sizeof Q / sizeof *Q && strcmp(a, Q[k].n); k++) ;
@@ -621,7 +622,7 @@ static void bopts(int argc, char **argv, int i0)
         else if (!strcmp(a, "--seed")) SEED = strtoull(v, nullptr, 10);
         else if (strcmp(a, "--scale") || sscanf(v, "%lf,%lf", &SLO, &SHI) != 2 || SLO <= 0 || SHI < SLO) die("option", a);
     }
-    if (LV < 2 || BATCH < 1 || BATCH > 64 || O.nw < 1 || O.nw > 64 || STEPS < 1 || O.save < 1 || O.ve < 1 || (ATT && ATW % 48) || SERVE < 1 || (!CARD && SERVE > (PERM ? 48 : 8)) || NSLOT < 2 || NSLOT > 64 || LOOK % 16 || (LOOK && (!ATT || !CARD)) || (CE > 2 && !CARD)) die("bad settings", nullptr);
+    if (LV < 2 || BATCH < 1 || BATCH > 64 || O.nw < 1 || O.nw > 64 || STEPS < 1 || O.save < 1 || O.ve < 1 || (ATT && ATW % 48) || SERVE < 1 || (!CARD && SERVE > (PERM ? 48 : 8)) || NSLOT < 2 || NSLOT > 64 || KEEP < 1 || KEEP > 64 || (KEEP > 1 && (!CARD || !PERM)) || LOOK % 16 || (LOOK && (!ATT || !CARD)) || (CE > 2 && !CARD)) die("bad settings", nullptr);
     cells(), bside(O.side);
 }
 static void bconf(const char *ckpt, int write)
@@ -736,10 +737,11 @@ static void *gloader(void *)
 }
 typedef struct { float *p, *gain, *pen, *rnd; int32_t *str; } guse;
 static guse gusealloc(void) { return (guse){xm(4 * NG * (size_t)BATCH), xm(500 * (size_t)BATCH), calloc((size_t)BATCH, 8), nt_host_alloc(3 * (size_t)(BATCH * (S * S + (int64_t)LOOK * LOOK))), xm(24 * (size_t)BATCH)}; }
-static void gdraws(const crop_ *w, guse *u, int64_t s)
+static int gop(int64_t s) { uint64_t r = SEED * 6700417 + (uint64_t)s * 7919; const int f = (int)(rn(&r) % 3); return 3 * f + (int)(rn(&r) % 3); }
+static void gdraws(const crop_ *w, guse *u, int64_t s, double conv_)
 {
     planes(u->rnd, BATCH, S / 2, SEED * 65537 + 2 * (uint64_t)s), planes(u->rnd + 3 * BATCH * S * S / 4, BATCH, LOOK / 2, SEED * 65537 + 2 * (uint64_t)s + 1);
-    for (int64_t b = 0; b < BATCH; b++) gdraw(w, b, SEED * 7368787 + (uint64_t)(s * BATCH + b) * 104729, 1, settle(s), u->p + b * NG, u->str + 6 * b, u->gain + 125 * b, u->pen + 2 * b);
+    for (int64_t b = 0; b < BATCH; b++) gdraw(w, b, SEED * 7368787 + (uint64_t)(s * BATCH + b) * 104729, 1, conv_, u->p + b * NG, u->str + 6 * b, u->gain + 125 * b, u->pen + 2 * b);
 }
 static void memline(double t)
 {
@@ -797,7 +799,8 @@ static int cmd_btrain(int argc, char **argv, int plan)
     if (!plan && !stat(p, &sb)) { if (nt_load_opt(p, &opt)) die("cannot load", p); s0 = opt.t; }
     else for (int i = 0; i < n; i++) nt_param_get(P[i], hv[i]), nt_param_set(A[i], hv[i]);
     printf("bignet: %d boxes or scrolls (%d to check on), net of %.2f M parameters, side %lld, batch %lld; from step %lld of %lld\n", NB[0], NB[1], (double)np / 1e6, (long long)S, (long long)BATCH, (long long)s0, (long long)STEPS), fflush(stdout);
-    atomic_store(&NEXT, CARD ? s0 : s0 * BATCH), SFROM = s0, atomic_store(&DONE, s0);
+    const int64_t m0 = CARD ? s0 / KEEP : s0;
+    atomic_store(&NEXT, CARD ? m0 : s0 * BATCH), SFROM = m0, atomic_store(&DONE, m0);
     pthread_t th[64 + 4];
     int nth = 0;
     FILE *lf = nullptr, *vf = nullptr;
@@ -820,8 +823,10 @@ static int cmd_btrain(int argc, char **argv, int plan)
     for (int64_t s = s0; s < STEPS; s++) {
         bwin *w = &Q[plan ? 0 : s % BQ].w;
         const double t0 = now();
-        while (!plan && (CARD ? atomic_load(&GS[s % NSLOT].id) != gid(s) + 1 : !atomic_load(&Q[s % BQ].full))) usleep(200);
-        if (CARD) gdraws(&GS[s % NSLOT].w, &use, s);
+        const int64_t m = s / KEEP;
+        const int make = s == s0 || s % KEEP == 0;
+        while (!plan && (CARD ? make && atomic_load(&GS[m % NSLOT].id) != gid(m) + 1 : !atomic_load(&Q[s % BQ].full))) usleep(200);
+        if (CARD && make) gdraws(&GS[m % NSLOT].w, &use, m, settle(s));
         tw += now() - t0;
         opt.lr = O.lr * (s < O.warm ? (double)(s + 1) / (double)O.warm : .02 + .98 * .5 * (1 + cos(M_PI * (double)(s - O.warm) / (double)(STEPS > O.warm ? STEPS - O.warm : 1))));
         const float cw = (float)(CIRC * fmin(fmax((double)s / (double)STEPS / .15 - 1, 0), 1)), ek = (float)(1 - fmin(O.ema, ((double)s + 1) / ((double)s + 10)));
@@ -829,7 +834,7 @@ static int cmd_btrain(int argc, char **argv, int plan)
         nt fg;
         if (CARD) {
             const double a = now();
-            gstep(&GS[s % NSLOT].w, BATCH, use.p, use.str, use.gain, use.rnd);
+            if (make) gstep(&GS[m % NSLOT].w, BATCH, use.p, use.str, use.gain, use.rnd); else gturn(BATCH, gop(s), settle(s), use.pen);
             tm += now() - a;
             if (s == s0) memline(now() - t0), tm = 0;
         }
@@ -855,7 +860,7 @@ static int cmd_btrain(int argc, char **argv, int plan)
         for (int i = 0; i < 7; i++) fprintf(lf, "\t%.5f", (double)l[i]), av[i] += l[i];
         fprintf(lf, "\t%.3f\t%.3f\n", sqrt((double)gn2), now() - t0), na++;
         if (!CARD) atomic_store(&Q[s % BQ].full, 0), atomic_store(&Q[s % BQ].left, (int)BATCH);
-        atomic_fetch_add(&DONE, 1);
+        if (!CARD || (s + 1) % KEEP == 0) atomic_fetch_add(&DONE, 1);
         const int end = s + 1 == STEPS || s + 1 == UNTIL || (O.mins > 0 && now() - t00 > 60 * O.mins), check = VN && ((s + 1) % O.ve == 0 || s + 1 == STEPS);
         if ((s + 1) % 50 == 0 || end) {
             fflush(lf), printf("step %lld loss %.4f: turns %.4f (far %.4f) band %.4f sheet %.4f Q %.4f sure %.4f | %.3f s a step (waits %.3f, makes windows %.3f)\n", (long long)s + 1, av[0] / na, av[1] / na, av[2] / na, av[3] / na, av[4] / na, av[5] / na, av[6] / na, (now() - tl) / na, tw / na, tm / na), fflush(stdout);
@@ -1254,7 +1259,7 @@ static int gdump(char **argv)
         for (int c = 0; c < SERVE; c++) {
             const int two[3] = {2, 2, 2};
             const double t2 = now();
-            gdraws(&w, &use, (int64_t)i * SERVE + c), nt_step_begin();
+            gdraws(&w, &use, (int64_t)i * SERVE + c, settle((int64_t)i * SERVE + c)), nt_step_begin();
             const gwin g = gmake(&w, 1, use.p, use.str, use.gain, use.rnd, 1);
             nt m = nt_reshape(g.ms, 5, (int64_t[]){1, 2, 1, 1, 1});
             nt_out_u8(nt_cast(nt_pixel_shuffle(nt_mul(nt_adds(nt_add(nt_div(g.x, cut(m, 1, 1, 2)), cut(m, 1, 0, 1)), .5), g.fg), two), NT_U8), u);
@@ -1267,6 +1272,22 @@ static int gdump(char **argv)
 #define GU(nm, v, z) snprintf(p, sizeof p, "w%02d." nm, i, n), wr(argv[3], p, v, (size_t)(z))
             GU("ct%s.u8", u, S3), GU("t%s.f32", t, 4 * H3), GU("lab%s.f32", lab, 4 * NLAB * H3), GU("pap%s.f32", pap, 4 * H3), GU("hot%s.f32", hot, 4 * H3), GU("use%s.f32", use.p, 4 * NG);
             if (LOOK) GU("wide%s.u8", wd, (int64_t)LOOK * LOOK * LOOK);
+            if (KEEP == 1 || c) continue;   /* the window as training keeps it, and as it lies after each of KEEP - 1 turns */
+            gstep(&w, 1, use.p, use.str, use.gain, use.rnd);
+            float dir[5];
+            for (int k = 0; k < KEEP; k++) {
+                const double t3 = now();
+                if (k) gturn(1, gop(i * KEEP + k), 1, use.pen);
+                const double t4 = now();
+                const gkeep K = gkept(1);
+                nt_step_begin(), nt_out_u8(nt_pixel_shuffle(K.x, two), u), nt_out(K.t, t), nt_out(nt_cast(K.lab, NT_F32), lab);
+                if (LOOK) nt_out_u8(nt_pixel_shuffle(K.xw, two), wd);
+                nt_step_end();
+                for (int a = 0; a < 3; a++) dir[a] = (float)GDIR[a];
+                dir[3] = use.pen[0], dir[4] = use.pen[1], snprintf(n, sizeof n, "%d", k), printf("window %d turn %d: %.3f s\n", i, k, t4 - t3);
+                GU("kct%s.u8", u, S3), GU("kt%s.f32", t, 4 * H3), GU("klab%s.f32", lab, 4 * NLAB * H3), GU("kdir%s.f32", dir, 20);
+                if (LOOK) GU("kwide%s.u8", wd, (int64_t)LOOK * LOOK * LOOK);
+            }
         }
     }
     return 0;

@@ -19,6 +19,7 @@ if out/bignet dump $T/nl $T/d 1 $W --side 96 > $T/no.log 2>&1; then fail "took a
 out/bignet dump $T/l $T/d0 12 $W --side 96 --hot 0 --cut 0 --grey 0 > /dev/null; "$P" tests/big24.py exact $T/a $T/b $T/d0 12
 X="--side 96 --serve 3 --look 32 --lookum 76.8 --hotr 100,250 --hot .3 --scale .9,1.2"
 out/bignet dump $T/l $T/d1 3 $W $X > /dev/null; out/bignet dump $T/l $T/d2 3 $W $X > /dev/null; diff -r $T/d1 $T/d2 || fail "not the same windows again"; "$P" tests/big24.py marks $T/d1 3 3
+out/bignet dump $T/l $T/dk 2 $W --side 96 --keep 7 --look 32 --lookum 76.8 > /dev/null; "$P" tests/big24.py turns $T/dk 2 7
 # 3. packed boxes: exact but for the picture, and the same windows
 for b in a b; do out/boxpack $T/$b $T/$b.syn --q 0 > /dev/null; out/boxpack test $T/$b $T/$b.syn > /dev/null || fail "packing $b"; done; printf '%s\n' $T/a.syn $T/b.syn > $T/lp
 out/bignet dump $T/lp $T/d3 3 $W $X > /dev/null; "$P" tests/big24.py same $T/d1 $T/d3
@@ -29,7 +30,7 @@ out/bignet train $T/lp $T/n $W $N --side 96 --steps 400 --val $T/vl --val-n 2 --
 grep "^val 400 net " $T/n.log; awk '/^val 400 net / { for (i = 1; i <= NF; i++) if ($i == "right") { ok = $(i + 1) > .95; exit } } END { exit !ok }' $T/n.log || fail "the next sheet is not found"
 if grep -q "programs built for one net" $T/n.log; then fail "a program for every step"; fi
 [ "$(wc -c < $T/n/net.nwc)" -lt 6000000 ] || fail "the windows went into the net's file"
-mkdir $T/g; cp $T/n/last.nwc $T/g/; out/bignet train $T/lp $T/g $W $N --side 128 --steps 410 > $T/g.log 2>&1 || { tail -5 $T/g.log; fail grow; }
+mkdir $T/g; cp $T/n/last.nwc $T/g/; out/bignet train $T/lp $T/g $W $N --side 128 --steps 410 --keep 3 > $T/g.log 2>&1 || { tail -5 $T/g.log; fail grow; }
 grep -q "side 128, batch 1; from step 400 of 410" $T/g.log || fail "does not go on at a larger side"; [ "$(wc -l < $T/g/train.tsv)" = 10 ] || fail "not all steps"
 # 5. the wide look: trains, is checked; the test of the window runs here too
 out/bignet train $T/lp $T/w $W $N --side 96 --look 32 --lookum 76.8 --steps 400 --val $T/vl --val-n 2 --val-every 400 > $T/w.log 2>&1 || { tail -5 $T/w.log; fail "the wide look"; }
