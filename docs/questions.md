@@ -8,9 +8,9 @@ Nothing here is settled unless it says so.
 | | question | kind | how it gets settled |
 |---|---|---|---|
 | A1 | What counts as unwrapped? | D | proposed: on PHerc0332, no worse than our best unroll that uses a net trained on real scans, by the same measures (fibres followed round and along the scroll, hand-followed sheets), then a look by people |
-| A2 | What may touch real data? | D | proposed: measuring yes; training no, not even without labels; choosing between nets only on development boxes, never on PHerc0332 |
+| A2 | What may touch real data? | D | **settled:** measuring, and the painter's training. The unrolling networks may not learn from real scrolls. Choosing between nets only on development boxes, never on PHerc0332 |
 | A3 | Which real boxes are for development? | D | a ladder of five or so from other scrolls, from loose upright sheets to crushed leaning ones, fixed before the first training |
-| A4 | Is a net that learns fine texture from real CT allowed in the painting? | D | proposed: not at first. Only if the look proves to be what fails |
+| A4 | May a net learn the look from real CT? | D | **settled: yes,** a diffusion painter. It may not move a sheet, and is tested for that box by box |
 
 ## B. The sheet
 

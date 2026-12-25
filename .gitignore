@@ -1,0 +1,3 @@
+out/
+*.scr
+__pycache__/

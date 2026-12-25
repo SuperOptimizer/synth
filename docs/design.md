@@ -4,7 +4,7 @@ Three rules:
 
 1. **Geometry comes only from the simulation.** Labels are read off it and are exact.
 2. **Painting only fills in material.** It never moves a sheet.
-3. **Style is a set of dials,** measured on real scans, never copied from them.
+3. **The unrolling networks never see a real scan.** The painter does, without labels.
 
 ## The scroll
 
@@ -47,6 +47,13 @@ Each of these has broken unwraps of real scrolls:
 - Their answers are joined into one winding, with "cannot tell" as an allowed answer.
 - They train at 2.4 um and 9.6 um from the same scrolls.
 
+## The painter
+
+A 3D diffusion network: a simple render in, a realistic one out. It is trained on real CT without labels or pairs. Real CT is reduced to a coarse picture (smoothed, noise taken off), and the network learns
+to put the detail back; our simple render is reduced the same way and handed to it. So where the sheets are comes from the simulation and the look from real CT. The style (scroll, scanner) is an input. Its
+noise is tied to the place in the scroll, so that boxes match where they meet. Every painted box is tested: a box in which a sheet has moved is thrown out. The unrolling networks train on painted and on
+simply rendered boxes, mixed.
+
 ## Style
 
 Three groups of dials, apart from each other: **papyrus** (sheet and layer thickness, fibre and strip width, grain), **condition** (tightness, lean, waviness, cracks, air) and **scanner** (voxel size, energy,
@@ -55,7 +62,7 @@ dials whose renders measure the same. A scroll scanned two ways tells the papyru
 
 In training half the scrolls carry one real scroll's dials; the others mix the groups freely and go beyond the measured ranges.
 
-**Real scans used for measuring** never come from the reserved thirds of the Vesuvius Challenge's Grand Prize scrolls. **PHerc0332 is the test scroll:** nothing is fitted to it.
+**Real scans used for measuring and for the painter** never come from the reserved thirds of the Vesuvius Challenge's Grand Prize scrolls. **PHerc0332 is the test scroll:** nothing is fitted to it.
 
 ## Steps
 
