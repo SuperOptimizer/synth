@@ -20,7 +20,10 @@ spacing  along the sheets' normal, on the mean of nine lines within 60 um along 
          fused: share of papyrus runs over 1.8 spacings; seamless: share of neighbouring ridges between which the grey stays over half way to the threshold; touch_len: how far along the sheet such contact goes on,
          um (where its correlation has fallen to 1/e)
 shape    lean_10 lean_50 lean_90: the sheets against the z axis, degrees (0: upright); bz_50 bz_90, bs_50 bs_90: bending along z and in the slice, 1/mm over .12 mm; crink: angle between normals .06 mm apart,
-         degrees, middle; coh: share of papyrus with one clear direction"""
+         degrees, middle; coh: share of papyrus with one clear direction
+parting  pieces of papyrus between two stretches of air, followed along the sheet, 10 um a step, up to .4 mm: _s in the slice (round the scroll), _z along the axis. pt_split: how often a piece splits in two, a mm; pt_join: how often it joins
+         the piece beside it; pt_end: how often it ends in air; pt_thin: share of the way on which it is under 60 um thick (a single layer or less); pt_len: how long such a thin stretch goes on, um; pt_w pt_w90: the pieces' thickness, um.
+         At 4.8 um a voxel (from finer boxes) or the box's own: compare only boxes of one size. Air under 6 um does not count. The public copies are coded with loss: what is finer than about 4 voxels is partly gone"""
 import json, os, sys, numpy as np
 from scipy import ndimage as nd
 NAN = float("nan")
@@ -103,6 +106,32 @@ def shape(R, g, gu, k, um, v, D, Q, N, a, c, T, air, P, gi, rng):   # spacing, b
         j = np.flatnonzero(f_ & (abs(o) > .15)); b = np.sign(o[j]); e = np.flatnonzero(b[1:] != b[:-1]); z = (j[e] + j[e + 1]) / 2; lay = np.diff(z); TU += list((lay[1:] + lay[:-1]) * st)
         for q0_, q1_, s_ in zip(z[:-1], z[1:], b[e[:-1] + 1]): (LR if s_ > 0 else LV).append(st * float((g_[int(np.ceil(q0_)):int(q1_) + 1] > (air + P) / 2).sum()))
     R |= dict(zip(("t_10", "t_50", "t_90"), pct(TU, [10, 50, 90]))) | dict(l_round=middle(LR), l_along=middle(LV), l_n=len(TU))
+def parting(v, um, T, ins, rng, most=1500, steps=40):   # pieces of papyrus followed along the sheet, 10 um a step: where they split, join and end
+    k = max(1, round(4.8 / um)); g = v if k == 1 else down(v, k); gu = um * k; gi = ins if k == 1 else down(ins, k) > .99; D = Dirs(g, 1.25 if gu > 7 else 2., 1.2); R = {}; t = np.arange(-150, 150.1, 3, np.float32) / gu; mid = len(t) // 2; ds = 10 / gu; box = np.array(g.shape) - 1; lim = int(160 / gu)
+    m = (g >= T) & gi; Q = np.argwhere(m[(slice(lim, -lim),) * 3]) + lim
+    if len(Q) < 1000: return R
+    def pieces(P, N, lat):   # the papyrus along the normals: starts and ends of runs, by line; air under 6 um and papyrus under 9 um do not count
+        x = np.mean([samp(g, P[:, None] + t[None, :, None] * N[:, None] + (e * 5 / gu * lat)[:, None]) for e in (-1, 0, 1)], 0) >= T
+        pad = np.pad(x, ((0, 0), (1, 1))); e = np.diff(pad.astype(np.int8), axis=1); return [(a[b - a >= 3], b[b - a >= 3]) for a, b in ((np.flatnonzero(r > 0), np.flatnonzero(r < 0)) for r in e)]
+    for nm, ax in (("s", 1), ("z", 0)):
+        P = Q[rng.integers(0, len(Q), most)].astype(np.float32); N, coh = D(P); f = coh > .5; P, N = P[f], N[f]; e = tang(N)[ax] * rng.choice([-1, 1], len(P))[:, None]; was = None; on = np.ones(len(P), bool); path = thin = split = join = end = tj = gapn = gapo = 0; w = []
+        for s in range(steps + 1):
+            lat = np.cross(N, e); L = pieces(P, N, lat); now = [None] * len(P)
+            for i in np.flatnonzero(on):
+                a, b = L[i]
+                if s == 0:
+                    j = np.flatnonzero((a <= mid) & (b > mid))
+                    if len(j): now[i] = (a, b, j[0], b[j[0]] - a[j[0]])
+                    else: on[i] = False
+                    continue
+                pa, pb, pj, pw = was[i]; path += 10; thin += 10 * (pw * 3 < 60); q0, q1 = pa[pj] - sh[i], pb[pj] - sh[i]; ov = np.minimum(b, q1) - np.maximum(a, q0); j = np.flatnonzero(ov >= 3)
+                if not len(j): end += 1; on[i] = False; continue
+                split += len(j) - 1; j = j[np.argmax(ov[j])]; o2 = np.minimum(b[j], pb - sh[i]) - np.maximum(a[j], pa - sh[i]); nj = int((o2 >= 3).sum()) - 1; join += max(nj, 0); now[i] = (a, b, j, b[j] - a[j]); w.append(3. * (b[j] - a[j]))
+                if pw * 3 < 60 and (b[j] - a[j]) * 3 >= 60: tj += 1
+            c = np.array([(x[0][x[2]] + x[1][x[2]]) / 2 - mid if x else 0 for x in now]); sh = c; was = now; P = P + (c * 3 / gu)[:, None] * N + ds * e; on &= ((P > 4) & (P < box - 4)).all(1); q = np.clip(np.rint(P).astype(int), 0, box); on &= gi[tuple(q.T)]
+            M, _c = D(P); M = M * np.sign((M * N).sum(1) + 1e-9)[:, None]; N = M; e = e - (e * N).sum(1)[:, None] * N; e /= np.linalg.norm(e, axis=1)[:, None] + 1e-9
+        if path > 5000: R |= {"pt_split_" + nm: 1e3 * split / path, "pt_join_" + nm: 1e3 * join / path, "pt_end_" + nm: 1e3 * end / path, "pt_thin_" + nm: thin / path, "pt_len_" + nm: thin / max(tj + end, 1), "pt_w_" + nm: float(np.median(w)), "pt_w90_" + nm: float(np.percentile(w, 90))}
+    return R
 def measure(d, side=384, n=20000, look=False):
     U, um = boxof(d); s = [slice((a - min(a, side)) // 2, (a - min(a, side)) // 2 + min(a, side)) for a in U.shape]; u = np.array(U[tuple(s)]); rng = np.random.default_rng(1); R = {"um": um}
     v = u.astype(np.float32); ins = u > 0; h = np.bincount(u[ins], minlength=256).astype(float); T = otsu(h); pap = nd.gaussian_filter(v, .7) >= T; far = nd.maximum_filter(pap, 7) == 0
@@ -124,7 +153,7 @@ def measure(d, side=384, n=20000, look=False):
     a, c = tang(N); x = (Q + .5) * k - .5; deep = nd.minimum_filter(pap, 3); q = np.rint(x).astype(int); f = deep[tuple(q.T)]; x, y = x[f], N[f]; w = np.cross(y, rng.normal(size=y.shape)); w /= np.linalg.norm(w, axis=1)[:, None]; o = samp(v, x); wide = 80 / um; near = (10 if um < 3 else 20) / um
     def far_(e, l): b = samp(v, x + e * l); return float(np.mean((b - o)[b >= T] ** 2)) ** .5 if (b >= T).sum() > 300 else NAN
     R |= dict(tx_t=far_(w, near) / far_(w, wide), tx_n=far_(y, near) / far_(y, wide))
-    if not look: shape(R, g, gu, k, um, v, D, Q, N, a, c, T, air, P, gi, rng)
+    if not look: shape(R, g, gu, k, um, v, D, Q, N, a, c, T, air, P, gi, rng); R |= parting(v, um, T, ins, np.random.default_rng(2))
     # faces and loose sheets, on the voxels as they are
     X = (Q[: min(len(Q), 12000)] + .5) * k - .5; NN, a, c = N[:len(X)], a[:len(X)], c[:len(X)]; hw = min(int(300 / um), 60 if um > 5 else 125); t = np.arange(-hw, hw + .01, .5, np.float32); lat = [(i * 10 / um, j * 10 / um) for i in (-1, 0, 1) for j in (-1, 0, 1)] if um < 5 else [(0, 0)]
     pos = X[:, None] + t[None, :, None] * NN[:, None]; inb = ((pos >= 0) & (pos <= np.array(u.shape) - 1)).all(2); one = samp(v, pos); L = np.mean([samp(v, pos + i * a[:, None] + j * c[:, None]) for i, j in lat], 0) if len(lat) > 1 else one; open_ = np.where(ins, 0, 1).astype(np.float32); out = samp(open_, pos, 0) > 0; half = (air + P) / 2; B = nd.gaussian_filter1d(L, 1.2, axis=1) > half
@@ -159,10 +188,10 @@ def measure(d, side=384, n=20000, look=False):
             for o in O[two]: o = nd.gaussian_filter1d(o, 1) * np.sign(o[:3].mean()); j = np.argmax(o < 0); at.append(np.interp(0, [-o[j - 1], -o[j]], [fr[j - 1], fr[j]]) if j else fr[0])
             R["seam"] = middle(np.minimum(at, 1 - np.array(at))) if len(at) else NAN; R["n_two"] = int(two.sum())
     return R
-KEYS = "air pap in_10 in_90 cut bright drift n_air a1 a2 a3 a4 n_col p_sd p1 p2 p3 p4 tx_t tx_n e_wide e_dip e_over s_n s_10 s_50 s_90 s_mid s_two t_two s_one seam t_10 t_50 t_90 l_round l_along p_10 p_50 p_90 run_50 run_90 air_50 air_90 void fused seamless touch_len lean_10 lean_50 lean_90 bz_50 bz_90 bs_50 bs_90 crink coh".split()
+KEYS = "air pap in_10 in_90 cut bright drift n_air a1 a2 a3 a4 n_col p_sd p1 p2 p3 p4 tx_t tx_n e_wide e_dip e_over s_n s_10 s_50 s_90 s_mid s_two t_two s_one seam t_10 t_50 t_90 l_round l_along p_10 p_50 p_90 run_50 run_90 air_50 air_90 void fused seamless touch_len lean_10 lean_50 lean_90 bz_50 bz_90 bs_50 bs_90 crink coh pt_split_s pt_join_s pt_end_s pt_thin_s pt_len_s pt_w_s pt_w90_s pt_split_z pt_join_z pt_end_z pt_thin_z pt_len_z pt_w_z pt_w90_z".split()
 def show(R):
     nm = list(R); w = max(map(len, nm)) + 1
-    for g in ("um air pap in_10 in_90 cut bright drift n_air a1 a2 a3 a4 n_col p_sd p1 p2 p3 p4 tx_t tx_n e_wide e_dip e_over", "s_n s_10 s_50 s_90 s_mid s_two t_two s_one seam t_10 t_50 t_90 l_round l_along p_10 p_50 p_90 run_50 run_90 air_50 air_90 void fused seamless touch_len", "lean_10 lean_50 lean_90 bz_50 bz_90 bs_50 bs_90 crink coh"):
+    for g in ("um air pap in_10 in_90 cut bright drift n_air a1 a2 a3 a4 n_col p_sd p1 p2 p3 p4 tx_t tx_n e_wide e_dip e_over", "s_n s_10 s_50 s_90 s_mid s_two t_two s_one seam t_10 t_50 t_90 l_round l_along p_10 p_50 p_90 run_50 run_90 air_50 air_90 void fused seamless touch_len", "lean_10 lean_50 lean_90 bz_50 bz_90 bs_50 bs_90 crink coh", "pt_split_s pt_join_s pt_end_s pt_thin_s pt_len_s pt_w_s pt_w90_s pt_split_z pt_join_z pt_end_z pt_thin_z pt_len_z pt_w_z pt_w90_z"):
         print(" " * w + "".join(f"{k:>10s}" for k in g.split())); [print(f"{n:{w}s}" + "".join(f"{R[n].get(k, NAN):10.3g}" for k in g.split())) for n in nm]
 def main():
     A = sys.argv[1:]; op = lambda k, d: A.pop(A.index(k) + 1) if k in A else d; js, side, n = op("--json", None), int(op("--side", 384)), int(op("--n", 20000)); cmp_ = "--compare" in A; look = "--look" in A; A = [a for a in A if not a.startswith("--")]
