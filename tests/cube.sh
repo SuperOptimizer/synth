@@ -48,6 +48,13 @@ out/cube train $T/l $T/n --side 64 --w 8 --att 2 --steps 300 --lr 2e-3 --warmup 
 grep "^val 300 net" $T/train.log; awk '/^val 300 net/ { for (i = 1; i <= NF; i++) if ($i == "right") { ok = $(i + 1) > .95; exit } } END { exit !ok }' $T/train.log || fail "the next sheet is not found"
 # stopped and gone on with: the step count goes on
 out/cube train $T/l $T/n --side 64 --w 8 --att 2 --steps 302 --lr 2e-3 --warmup 20 --workers 2 > $T/on.log 2>&1; grep -q "from step 300 of 302" $T/on.log || fail "does not go on from last.nwc"
+grep -q "^dead 300: .*up8 [0-9.]* .*out [0-9.]*" $T/train.log || fail "no line on dead weights at a save"; if grep "IS DEAD" $T/train.log; then fail "a part of the net has stopped learning"; fi
+# the same with what comes up from a coarser level normalised: it learns too, and what uses the net builds it so
+out/cube train $T/l $T/nb --side 64 --w 8 --att 2 --steps 300 --lr 2e-3 --warmup 20 --workers 2 --bridge 1 --eps 1e-15 --val $T/vl --val-n 3 --val-every 300 > $T/bridge.log 2>&1 || { tail -5 $T/bridge.log; fail "train --bridge 1"; }
+grep "^val 300 net" $T/bridge.log; awk '/^val 300 net/ { for (i = 1; i <= NF; i++) if ($i == "right") { ok = $(i + 1) > .95; exit } } END { exit !ok }' $T/bridge.log || fail "--bridge 1: the next sheet is not found"
+grep -q "^bridge 1" $T/nb/net.txt || fail "net.txt does not say that the bridges are normalised"; out/cube check $T/nb/net.nwc $T/vl --side 64 --val-n 3 > $T/chk.log 2>&1 || fail "check of a --bridge 1 net"
+v() { awk -v k="$1" '$1 == k && $3 == "net" { for (i = 1; i <= NF; i++) if ($i == "loss") { print $(i + 1); exit } }' $2; }
+[ "$(v val $T/bridge.log)" = "$(v check $T/chk.log)" ] || fail "check says $(v check $T/chk.log) where training said $(v val $T/bridge.log)"
 # 4. tiles as wsm tiles writes them; the net's, and the truth's through max's sync, field, sheets, join: the true turns come back
 out/cube tiles $T/n/net.nwc $T/v/ct.u8 128 128 128 $T/vt --side 64 --overlap 16 > $T/tiles.log 2>&1 || { tail -3 $T/tiles.log; fail tiles; }
 [ "$(cat $T/vt/t0000000.bin | wc -c)" = 131072 ] || fail "a tile's size"; "$P" tools/score.py tiles $T/v net=$T/vt | tee $T/score.txt

@@ -49,6 +49,8 @@ The defaults are the middles of the fitted styles, none of a scroll of the ladde
 | `fray` | 1 | how far a sheet's leaves part, 0 .. 1.5; 0: whole sheets, as the `.scr` has them |
 | `lift` | 1 | how often a strand of a layer lifts off and hangs in the sheet's own air, 0 .. 1.5 |
 | `dense` | .5 | how much of the scroll is dense masses with short openings; 0: none is closed |
+| `press` | 0 | how much of the box is pressed, 0 .. 1: masses of some millimetres where the sheets swell until they touch (.4: a third of the room, .7: five sixths). `tools/presslist.py` gives each box of a list its own |
+| `press_line` | 12 | um: how wide the line between two layers stays there at most, a sheet's own bond and the next sheet alike; in places it is not there at all |
 | `bend` | 1 | strength of the fine bends, 0 .. 1.2 |
 | `bend_mm` | .55 | their size, mm; a second set is .42 times as large |
 | `crumble` | .5 | how much of the scroll is crumbled and pressed together beyond telling, 0 .. 1.5 |

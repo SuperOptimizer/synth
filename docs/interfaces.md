@@ -29,6 +29,7 @@ One file type for scrolls, `NAME.scr` (`include/scroll.h`), and one for boxes. C
 
 n / 2: every even voxel's 2^3 cell, value at the cell's middle.
 `render --cell 4` or `8` makes the labels' cells 4 or 8 voxels wide (labels at 9.6 um beside a CT at 2.4): then `box.txt` has a line `cell C`, every [n/2] below reads [n/C], and origin and sides are multiples of C. No such line: 2.
+A box with `press` over 0 has a line `press P LINE`, the two dials it was drawn with.
 
 What the renderer makes of this where it leaves room:
 

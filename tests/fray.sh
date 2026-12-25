@@ -34,4 +34,29 @@ import sys, numpy as np
 a, e = sys.argv[1:]; m, k = (np.fromfile(d + "/m.u8", "u1") for d in (a, e)); c = np.fromfile(a + "/ct.u8", "u1").reshape(8, 2, 32, 2, 32, 2).mean((1, 3, 5)).ravel(); hole, pap = (m & 129) == 129, (m & 129) == 1
 assert ((k & 129) != 129).all() and (np.where(hole, m & 127, m) == k).all(), "ribbons change more of m.u8 than the mark for holes"; assert hole.sum() > 50 and c[hole].mean() < c[pap].mean() - 20, (hole.sum(), c[hole].mean(), c[pap].mean()); print(f"ribbons and pith: labels as without them, {hole.sum()} holes marked, grey {c[hole].mean():.0f} there, {c[pap].mean():.0f} on papyrus: ok")
 P
+# pressed on each other: the leaves cross nothing, the gaps are filled, and the turn runs on evenly from sheet to sheet
+printf 'press 1\npress_line 12\n' > "$O/press.txt"
+r "$O/s.scr" "$O/x" --um 9.6 --org 2,.4,1.6 --n 48,64,64 --fray 1 --style "$O/press.txt" --leaves "$O/spl.scr"; "$PY" tests/leaves_check.py "$O/spl.scr" "out/cross$X"
+r "$O/f.scr" "$O/x" --um 9.6 --org 2,-1,-1 --n 32,96,96 --fray 1 --style "$O/press.txt" --leaves "$O/fpl.scr"; "$PY" tests/leaves_check.py "$O/fpl.scr" "out/cross$X"
+r "$O/s.scr" "$O/p" --um 9.6 --org 2.0352,.4224,1.6128 --n 16,64,64 --labels 1 --fray 1 --style "$O/press.txt"
+"$PY" - "$O/a" "$O/p" <<'P'
+import sys, numpy as np
+R = []
+for d in sys.argv[1:]:
+    m = np.fromfile(d + "/m.u8", "u1").reshape(8, 32, 32); T, see = np.fromfile(d + "/T.f32", "f4").reshape(m.shape), np.fromfile(d + "/see.u8", "u1").reshape(m.shape); st = max(np.nanpercentile(abs(np.diff(T, axis=k)), 99.5) for k in (0, 1, 2)); R.append((((m & 1) > 0).mean(), st, see[np.isfinite(T)].mean() / 255))
+(a, sa, ea), (p, sp, ep) = R; print(f"pressed: papyrus {a:.2f} -> {p:.2f} of the room, largest step of the turn between cells {sa:.2f} -> {sp:.2f}, see {ea:.2f} -> {ep:.2f}"); assert p > a + .1 and p > .85 and sp < sa + .05 and ep > .3, "press"
+P
+# tools/spread.py: wider only where the sheets are close, no crossings, a box goes with its papyrus; tools/presslist.py: the same draw twice
+printf 'X 1.9,.3,1.5 32,64,64\nY 1.9,-1.8,-.3 32,64,64\n' > "$O/l.txt"; "$PY" tools/spread.py "$O/s.scr" "$O/w.scr" --to .22 --most 1.5 --along .5 --list "$O/l.txt" "$O/lw.txt"; "out/cross$X" "$O/w.scr" | grep "^crossings 0"
+"$PY" tools/spread.py "$O/s.scr" "$O/same.scr" --to .01 > "$O/log"
+for k in 1 2; do "$PY" tools/presslist.py "$O/lw.txt" "$O/arm"; cat "$O/arm/list.txt" "$O/arm/press.tsv" "$O/arm/styles/X.txt" > "$O/arm$k.txt"; done; cmp "$O/arm1.txt" "$O/arm2.txt"
+"$PY" - "$O" <<'P'
+import sys, numpy as np
+O = sys.argv[1]; R = lambda f: open(f"{O}/{f}.scr", "rb").read(); a, w, z = R("s"), R("w"), R("same"); nu, nv = np.frombuffer(a, "<i8", 2, 16); n = nu * nv; P = lambda b: np.frombuffer(b, "<f4", 3 * n, 256).reshape(n, 3)
+assert a[256 + 12 * n:] == w[256 + 12 * n:] and abs(P(a) - P(z)).max() < 1e-5, "spread.py changes more than places"
+r, q = (np.hypot(*(P(b)[:, 1:] - P(b)[:, 1:][np.frombuffer(b, "<f4", n, 256 + 16 * n) < 1.5].mean(0)).T) for b in (a, w)); assert (q > r - .03).all() and 1.02 < np.median(q / np.maximum(r, .1)) < 1.51, (np.min(q - r), np.median(q / r))
+o, m = ([[float(v) for v in l.split()[1].split(",")] for l in open(f"{O}/{f}.txt")] for f in ("l", "lw")); h = np.array([32, 64, 64]) * .0048
+for x, y in zip(np.array(o) + h, np.array(m) + h): i = np.argsort(((P(a) - x) ** 2).sum(1))[:4]; assert abs((P(w)[i] - P(a)[i]).mean(0) - (y - x)).max() < .06, "the box did not go along"
+print(f"spread: radius times {np.median(q / np.maximum(r, .1)):.2f} in the middle, boxes went along: ok")
+P
 echo "fray: ok"
