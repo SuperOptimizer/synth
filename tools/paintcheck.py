@@ -61,7 +61,7 @@ def make(a):
     open(d + "/box.txt", "w").write(f"um {um:g}\norg {k0[0] * s:.6f} {k0[1] * s:.6f} {k0[2] * s:.6f}\nn {n[0]} {n[1]} {n[2]}\nscroll standin\nseed 0\ngrey 45 125\n")
 
 # ---- check ----
-BRIDGE = 100   # cells of 2^3 voxels
+BRIDGE = 30   # cells of 2^3 voxels
 def normals(b, S):
     n = lab(b, "n.i8", np.int8, (3,))
     if n is not None: return n.astype(np.float32), 2
