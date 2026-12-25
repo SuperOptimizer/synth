@@ -61,7 +61,9 @@ Eight scrolls of 24 boxes, as many as the old generator's arm gets, and two to c
 
 ### The first run, 25 December 2026: what was fixed before any arm trained
 
-Order: `simple`, `old`, `frayed`, `painted`; if hours run out the last ones fall away. All train the same net from the same seed, with the code of tag `canary-1`.
+**What it is for:** the nets to come work at 2.4 um. This run, at 9.6 um and with a small net, says which synthetic scrolls teach a net something about real ones. It is a result about the scrolls, not about the net that will unroll them.
+
+Order: `simple`, `frayed`, `old`, `painted`, each as soon as its boxes are there; if hours run out the last ones fall away. All train the same net from the same seed, with the code of tag `canary-1`.
 
 - **simple:** ten scrolls (21-28 to train on, 31 and 32 to check on) made and drawn by `canary-1`. **old:** 8 scrolls of the old generator, 192 boxes.
 - **frayed:** the same ten `B.scr` and the same box places, drawn anew by a renderer that parts sheets into leaves and strands, once it has passed its tests; its commit is written down with the result. Only the drawing differs from `simple`.
