@@ -6,9 +6,9 @@ case $(uname -s) in Linux) H=linux-x64 X= L=build ;; *) H=windows-x64 X=.exe L=o
 cd "$(dirname "$0")"; mkdir -p out
 [ $# -gt 0 ] || set -- $(ls src | sed -n 's/\.cu*$//p' | sort -u)
 for p; do
-  s=src/$p.c; [ -e "$s" ] || s=src/$p.cu; N=""
+  s=src/$p.c; S=c23; [ -e "$s" ] || { s=src/$p.cu; S=gnu23; }; N=""   # cuda_runtime.h uses asm
   [ -z "${NWC:-}" ] || N="-I$NWC/include $NWC/$L/libnwc.a"
   # shellcheck disable=SC2086
-  "$MCCDIR/mcc$X" -std=c23 -Wall -Wextra -O2 -march=native -ffp-contract=off -g -D_GNU_SOURCE -Iinclude -isystem "$MCCDIR/$H/ext/include" -o "out/$p$X" "$s" $N \
+  "$MCCDIR/mcc$X" -std=$S -Wall -Wextra -O2 -march=native -ffp-contract=off -g -D_GNU_SOURCE -Iinclude -isystem "$MCCDIR/$H/ext/include" -o "out/$p$X" "$s" $N \
     -L"$MCCDIR/cuda/lib64" -L"$MCCDIR/$H/ext/lib" -lcudart -lblosc -lzstd -llz4 -lz -lm -lpthread
 done
