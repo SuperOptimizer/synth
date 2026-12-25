@@ -107,8 +107,8 @@ HD v3 tri_near(v3 p, v3 a, v3 b, v3 c, float w[3])   /* Ericson 5.1.5; returns t
     const float va = d3 * d6 - d5 * d4;
     if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) { const float v = (d4 - d3) / fmax2(d4 - d3 + d5 - d6, 1e-30f); w[0] = 0, w[1] = 1 - v, w[2] = v; return mad(b, sub(c, b), v); }
     const float q = 1 / fmax2(va + vb + vc, 1e-30f), v = vb * q, u = vc * q;
-    w[0] = 1 - u - v, w[1] = u, w[2] = v;
-    return mad(mad(a, ab, u), ac, v);
+    w[0] = 1 - v - u, w[1] = v, w[2] = u;   /* tests/crushnear.cu: these two were once the wrong way round, and sheets went through each other */
+    return mad(mad(a, ab, v), ac, u);
 }
 HD v3 seg_near(v3 p1, v3 q1, v3 p2, v3 q2, float *s_, float *t_)   /* Ericson 5.1.9; returns second - first */
 {
@@ -120,6 +120,8 @@ HD v3 seg_near(v3 p1, v3 q1, v3 p2, v3 q2, float *s_, float *t_)   /* Ericson 5.
     *s_ = s, *t_ = t;
     return sub(mad(p2, d2, t), mad(p1, d1, s));
 }
+/* Nearer than this two pieces press on each other whatever way they lie: a pleat of one sheet closes sideways. In a flat sheet nothing is nearer than .7 h to what it does not touch */
+HD float tight2(const dev *D) { return .1225f * D->h * D->h; }
 /* how far a point looks for neighbours: further than it can touch */
 HD float reach(const dev *D, float t) { return 1.25f * t + .35f * D->tmid + .1f * D->h; }
 /* the edges that belong to point i: 0 to (i+1, j), 1 to (i, j+1), 2 the diagonal */
@@ -254,7 +256,7 @@ __global__ void k_find_v(dev D)
             const int s = side > 0;
             if (d2 > best[s] || (d2 == best[s] && (unsigned)q >= slot[s])) continue;
             /* pieces of the same flat stretch lie sideways, not above or below: no contact */
-            if (fabsf(side) > .5f * l || fabsf(dot(d, unit(cross(sub(x1, x0), sub(x2, x0))))) > .5f * l) best[s] = d2, slot[s] = q;
+            if (d2 < tight2(&D) || fabsf(side) > .5f * l || fabsf(dot(d, unit(cross(sub(x1, x0), sub(x2, x0))))) > .5f * l) best[s] = d2, slot[s] = q;
         }
     }
     atomicMin((unsigned *)&D.b[i], f2u(least));
@@ -297,7 +299,7 @@ __global__ void k_find_e(dev D)   /* one thread an edge */
             const float d2 = dot(d, d), side = dot(d, n);
             const unsigned id = 3u * q + g++;
             if (d2 < least) least = d2;
-            if (s <= 0 || s >= 1 || t <= 0 || t >= 1 || side * side <= .25f * d2) continue;
+            if (s <= 0 || s >= 1 || t <= 0 || t >= 1 || (side * side <= .25f * d2 && d2 >= tight2(&D))) continue;
             if (side > 0) { if (d2 < best1 || (d2 == best1 && id < slot1)) best1 = d2, slot1 = id; }
             else if (d2 < best0 || (d2 == best0 && id < slot0)) best0 = d2, slot0 = id;
             far = sqrtf(fmax2(best0, best1)) * 1.0001f + own;
@@ -1217,6 +1219,7 @@ int main(int argc, char **argv)
                 RUN(k_warp, D.n, D, 1, 0);
                 const float r = u2f(cnt(C_WARP));
                 if (r > 1) want = 1 / r;
+                if (want < 1e-3f) want = 0;   /* somewhere two pieces are as near as places are rounded: the map's own rounding could carry them through each other */
                 go = fmax2(want, .2f);   /* the plates wait for the map, but not for ever */
                 RUN(k_warp, D.n, D, want, 1);
                 find(0);

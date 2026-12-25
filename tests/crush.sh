@@ -19,6 +19,9 @@ m stack $O/a.scr gap=0 shift=0 n=9 nv=9; want 1 - "two sheets in one place" $O/a
 
 # crush: every run has to leave no crossing, the area within 2 %, no edge over 5 % longer, the turns as they were
 sh build.sh crush
+H=linux-x64; [ -d "$MCCDIR/$H" ] || H=windows-x64
+"$MCCDIR/mcc" -std=gnu23 -Wall -Wextra -O2 -ffp-contract=off -D_GNU_SOURCE -Iinclude -isystem "$MCCDIR/$H/ext/include" -o out/crushnear tests/crushnear.cu -L"$MCCDIR/cuda/lib64" -L"$MCCDIR/$H/ext/lib" -lcudart -lblosc -lzstd -llz4 -lz -lm -lpthread
+out/crushnear || { echo "FAILED: the closest places"; exit 1; }
 export MCUDA_BACKEND="${MCUDA_BACKEND-cpu}" MCUDA_THREADS="${MCUDA_THREADS:-6}"
 c() {   # c NAME IN LOADS ARGS..
   what=$1 in=$2 l=$3; shift 3
