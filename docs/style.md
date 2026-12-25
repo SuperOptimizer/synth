@@ -11,13 +11,13 @@ Lengths in micrometres on the unpressed sheet unless said otherwise. **Grey** is
 | `wall` | 4 | thickness of a cell's wall |
 | `hollow` | .55 | how empty the cells are: 0 solid, 1 air |
 | `fibre_pitch` `fibre_radius` | 260 34 | the bundles of fibres: distance from one to the next, middle radius |
-| `fibre_dense` | 1.25 | their density; 1: solid papyrus |
+| `fibre_dense` | 1.05 | their density; 1: solid papyrus |
 | `strip_wide` | 14000 | the strips each layer is laid from |
-| `slit` | .35 | share of the sheet's area where a layer has split into leaves inside |
-| `slit_open` | 16 | how far such a split opens at most |
-| `rough` | 7 | height of the faces' pits and bumps |
+| `slit` | .6 | share of the sheet's area where a layer has split into leaves inside |
+| `slit_open` | 30 | how far such a split opens at most |
+| `rough` | 12 | height of the faces' pits and bumps |
 | `uneven` | .12 | slow changes of density along the sheet, relative |
-| `grain_rate` | 3 | bright mineral grains per cubic mm of papyrus |
+| `grain_rate` | 8 | bright mineral grains per cubic mm of papyrus |
 | `grain_size` | 14 | their middle radius |
 | `grain_dense` | 3 | their density |
 | **scanner** | | |
