@@ -491,9 +491,10 @@ __device__ static __forceinline__ void point(const dev *D, int i, int a, v3 *g_,
         q[e] = ld(D->x, nb[e]);
         const float K = e < 2 ? D->ks : e < 4 ? D->kv : D->kg, L = e < 4 ? D->h : 1.41421356f * D->h;
         const v3 d = sub(q[e], p);
-        const float l = fmax2(len(d), 1e-6f), ht = K * fmax2(0, 1 - L / l), q2 = (K - ht) / (l * l);
+        const float l = fmax2(len(d), 1e-6f), more = e < 4 && l > 1.02f * L ? 9 * K : 0;   /* fibres: ten times as stiff past 2 % */
+        const float pull = K * (l - L) + more * (l - 1.02f * L), ht = fmax2(0, pull / l), q2 = (K + more - ht) / (l * l);
         const float m[6] = {ht + q2 * d.x * d.x, ht + q2 * d.y * d.y, ht + q2 * d.z * d.z, q2 * d.x * d.y, q2 * d.x * d.z, q2 * d.y * d.z};
-        g = mad(g, d, K * (l - L) / l);
+        g = mad(g, d, pull / l);
         for (int k = 0; k < 6; k++) { H[k] += m[k]; if (e == 2 * a) E[k] -= m[k]; }
     }
     /* bending: (second difference - rest curvature h^2 n)^2 at this point and at the ones next to it */
@@ -650,6 +651,35 @@ __global__ void k_warp(dev D, float part, int go)   /* go 0: how much of the ste
     m = 1.5f * m / (e * e) * D.hd * D.hd;
     atomicMax(&D.cnt[C_WARP], f2u(m / fmax2(.33f * D.b[i], 1e-7f)));
 }
+__global__ void k_fit(dev D)   /* at the end: where two pieces lie nearer than their half thicknesses both are that much thinner. Into x0 */
+{
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= D.n) return;
+    const v3 p = ld(D.x, i);
+    float f = 1;
+    for (int s = 0; s < 2; s++) {
+        const unsigned q = D.vf[2 * i + s];
+        if (q == NONE) continue;
+        for (int k = 0; k < 2; k++) {
+            const int a = q, o = k ? a + 1 : a + D.nv, c = a + D.nv + 1;
+            if (o == i) continue;
+            float w[3];
+            const float l = len(sub(tri_near(p, ld(D.x, a), ld(D.x, o), ld(D.x, c), w), p));
+            f = fmin2(f, l / (.5f * (D.t[i] + w[0] * D.t[a] + w[1] * D.t[o] + w[2] * D.t[c])));
+        }
+    }
+    for (int k = 0; k < 6; k++) {
+        const unsigned g = D.ee[6 * i + k];
+        if (g == NONE) continue;
+        const int q = g / 3, qe = e_end(&D, q, g % 3), ie = e_end(&D, i, k / 2);
+        float s, t;
+        const float l = len(seg_near(p, ld(D.x, ie), ld(D.x, q), ld(D.x, qe), &s, &t));
+        f = fmin2(f, l / (.5f * ((1 - s) * D.t[i] + s * D.t[ie] + (1 - t) * D.t[q] + t * D.t[qe])));
+    }
+    /* and in crumpled places, where the nearest piece is no contact: the bound knows the least distance (nearer than any neighbour in the flat sheet) */
+    const float d = (D.b[i] + 2e-5f) / GAMMA;
+    D.x0[i] = fmin2(D.t[i] * f, d < .6f * D.h && d < .999f * D.rmin ? d : D.t[i]);
+}
 __global__ void k_copy(float *to, const float *from, int n)
 {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -754,11 +784,18 @@ static void finer(grid *g)   /* new points on the middles of edges: the same sur
     flags(&f, 0);
     gfree(g), *g = f;
 }
-static void mark(grid *g, const scr *s, int level)   /* what is missing is left out at the finest level only */
+/* Missing papyrus is pressed along as if it were there: its place and turn stay defined, and points without a sheet would only get in the way. Only a missing quad between pieces that lie apart (tests: stacks) is a cut */
+static int cut(const scr *s, int64_t k)
 {
-    if (level) { flags(g, 0); return; }
+    if (!(s->q[k] & SQ_MISSING)) return 0;
+    const v3 a = ld(s->x, (int)k), b = ld(s->x, (int)(k + s->h.nv)), c = ld(s->x, (int)(k + 1));
+    return len(sub(b, a)) > 1.5f * (float)s->h.step || len(sub(c, a)) > 1.5f * (float)s->h.step;
+}
+static void mark(grid *g, const uint8_t *cuts, const scr *s, int level)
+{
+    if (level || !cuts) { flags(g, 0); return; }
     uint8_t *q = (uint8_t *)malloc((size_t)g->nu * g->nv);
-    for (int i = 0; i < g->nu; i++) for (int j = 0; j < g->nv; j++) q[(size_t)i * g->nv + j] = i < s->h.nu - 1 && j < s->h.nv - 1 ? s->q[i * s->h.nv + j] : 0;
+    for (int i = 0; i < g->nu; i++) for (int j = 0; j < g->nv; j++) q[(size_t)i * g->nv + j] = i < s->h.nu - 1 && j < s->h.nv - 1 ? cuts[i * s->h.nv + j] : 0;
     flags(g, q), free(q);
 }
 static void put_grid(const grid *g)
@@ -1043,6 +1080,11 @@ static int load(const char *path, state *s, grid *g)
     return !ok;
 }
 static void times(void) { for (int i = 0; i < 32 && spent[i].k; i++) printf("  %-9s %6ld x %8.3f ms, least %8.3f\n", spent[i].k, spent[i].n, 1e3 * spent[i].t / (double)spent[i].n, 1e3 * spent[i].least); }
+static void fit(void)
+{
+    find(0);
+    for (int k = 0; k < 2; k++) { RUN(k_fit, D.n, D); RUN(k_copy, D.n, D.t, D.x0, D.n); }
+}
 static int put_out(const char *path, scr *s, grid *g, const state *S)   /* the finest level as a scroll, without the added ends */
 {
     get_grid(g);
@@ -1092,8 +1134,10 @@ int main(int argc, char **argv)
     if (getenv("CRUSH_CELL")) cellx = (float)atof(getenv("CRUSH_CELL"));
     const double t00 = now();
     grid g = {};
-    int miss = 0;
-    for (int64_t i = 0; i < scr_n(&s); i++) miss |= s.q[i] & SQ_MISSING;
+    uint8_t *cuts = (uint8_t *)calloc((size_t)scr_n(&s), 1);
+    int64_t ncut = 0;
+    for (int64_t i = 0; i < s.h.nu - 1; i++) for (int64_t j = 0; j < s.h.nv - 1; j++) if (cut(&s, i * s.h.nv + j)) cuts[i * s.h.nv + j] = SQ_MISSING, ncut++;
+    if (ncut) levels = 1; else free(cuts), cuts = 0;
     if (resume) {
         if (load(resume, &S, &g)) { fprintf(stderr, "crush: cannot read %s\n", resume); return 1; }
         opt = S.o, n_iter = S.rounds, device_for(&g);
@@ -1110,7 +1154,7 @@ int main(int argc, char **argv)
                 for (int d = 0; d < 3; d++) g.x[3 * o + d] = s.x[3 * k + d] - S.shift[d] + (float)(a - a1) * (s.x[3 * k + d] - s.x[3 * ku + d]) + (float)(b - b1) * (s.x[3 * k + d] - s.x[3 * kv + d]);
                 g.t[o] = g.t0[o] = s.t[k], g.press[o] = s.press[k];
             }
-            mark(&g, &s, (int)S.level), bends(&g), device_for(&g), find(1);
+            mark(&g, cuts, &s, (int)S.level), bends(&g), device_for(&g), find(1);
             const unsigned bad = cnt(C_MEET);
             printf("level %d: %d x %d points %.2f mm apart, %.2f GB, nearest %.4f mm, %u crossings\n", (int)S.level, g.nu, g.nv, g.h, (double)held / 1e9, u2f(cnt(C_NEAR)), bad);
             if (!bad) break;
@@ -1138,7 +1182,7 @@ int main(int argc, char **argv)
         while (S.at < 1 - 1e-9) {
             /* refine: two levels up at 0, one at 60 %, the finest from 80 % of the steps on */
             while (S.level > 0 && S.before + S.at * e->steps >= (double)S.total * (S.level == 1 ? .8 : S.level == 2 ? .6 : .4)) {
-                get_grid(&g), finer(&g), S.level--, mark(&g, &s, (int)S.level), device_for(&g), find(1);
+                get_grid(&g), finer(&g), S.level--, mark(&g, cuts, &s, (int)S.level), device_for(&g), find(1);
                 printf("level %d: %d x %d points %.2f mm apart, %.2f GB, nearest %.4f mm, %u crossings\n", (int)S.level, g.nu, g.nv, g.h, (double)held / 1e9, u2f(cnt(C_NEAR)), cnt(C_MEET));
             }
             loads L = {};
@@ -1193,21 +1237,28 @@ int main(int argc, char **argv)
                 if (check && cnt(C_MEET)) return 1;
             }
             if (ckpt && every && S.done % every == 0) save(&S, &g);
-            if ((stop && S.done >= stop) || (seconds > 0 && now() - t00 > seconds)) { if (ckpt) save(&S, &g); if (!S.level) put_out(out, &s, &g, &S); times(); printf("stopped at step %lld\n", (long long)S.done); return 3; }
+            if ((stop && S.done >= stop) || (seconds > 0 && now() - t00 > seconds)) { if (ckpt) save(&S, &g); if (!S.level) fit(), put_out(out, &s, &g, &S); times(); printf("stopped at step %lld\n", (long long)S.done); return 3; }
         }
     }
-    while (S.level > 0) get_grid(&g), finer(&g), S.level--, mark(&g, &s, (int)S.level), device_for(&g);
+    while (S.level > 0) get_grid(&g), finer(&g), S.level--, mark(&g, cuts, &s, (int)S.level), device_for(&g);
     /* nothing presses any more: to rest */
     loads L = {};
     find(0), stale = 0;
     float mv = 0, first = 0;
-    for (int k = 0; k < opt.rest; k++) {
+    int k = 0;
+    for (const int most = 4 * opt.rest; k < opt.rest; k++) {
         if (k % 10 == 0) RUN(k_copy, 3 * D.n, D.x0, D.x, 3 * D.n);
         mv = iterate(&L);
         if (!k) first = mv;
         if (k % 10 == 9) RUN(k_yield, D.n, D, seed, 0, (float)opt.wave);
+        if (k == opt.rest - 1 && k < most) {   /* longer if an edge is still too long */
+            zero(C_STRETCH, 0);
+            RUN(k_stretch, D.n, D);
+            if (u2f(cnt(C_STRETCH)) > 1.04f) opt.rest += 50;
+        }
     }
-    printf("rest: longest move %.5f mm at first, %.5f mm after %d rounds\n", first, mv, opt.rest);
+    printf("rest: longest move %.5f mm at first, %.5f mm after %d rounds\n", first, mv, k);
+    fit();
     if (put_out(out, &s, &g, &S)) return 1;
     times();
     printf("%s: %ld rounds, %ld searches, %.1f s\n", out, n_iter, n_find, now() - t00);

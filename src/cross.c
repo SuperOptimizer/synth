@@ -217,7 +217,7 @@ static void pair(int64_t p, int64_t q, const qd *a, const float *alo, const floa
     /* nearness: only between places that are not neighbours along the sheet */
     const double ta = S.t[p], tb = S.t[q], want = .5 * (ta + tb);
     const int64_t du = llabs(p / S.h.nv - q / S.h.nv), dv = llabs(p % S.h.nv - q % S.h.nv), g = du > dv ? du : dv;
-    if ((double)(g - 1) * S.h.step < 2 * S.h.thick || want <= 0) return;
+    if ((double)(g - 1) * S.h.step < 2 * fmax(ta, tb) || want <= 0) return;
     double d = 1e300;
     if (hit) d = 0; else for (int i = 0; i < 2; i++) for (int j = 0; j < 2; j++) d = fmin(d, tri_dist(&a->t[i], &b.t[j]));
     if (d < r->min) r->min = d;
