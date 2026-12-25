@@ -153,7 +153,8 @@ static int64_t build(double air, int64_t *jend)   /* the table for this much air
                     e += a * cos(m * th - ph), g += a * a * (m * m - 1) / 4;   /* g: what the wave adds to the way round; taken off, so that it is the same at all heights */
                 }
                 r[k] = D.core * (1 + e - g) + (D.thick + air) * T;
-                s[k] = j ? s[k - nk] + h * (r[k] + r[k - nk]) / 2 : -PAD * h * D.core;
+                const double dr = j ? (r[k] - r[k - nk]) / h : 0, rm = j ? (r[k] + r[k - nk]) / 2 : 0;
+                s[k] = j ? s[k - nk] + h * sqrt(rm * rm + dr * dr) : -PAD * h * D.core;   /* an oval core's way round is longer than its mean radius says */
                 t[k] = thick_at(&D, s[k], v);
                 continue;
             }
@@ -290,7 +291,7 @@ int main(int argc, char **argv)
 #define DRAW(f, n, lo, hi, p) if (D.f < 0) D.f = plain ? (p) : between(D.seed, K_DIAL + (n), lo, hi)
     DRAW(high, 0, 60, 200, 80);
     if (D.radius <= 0 && D.turns <= 0 && D.length <= 0) D.radius = plain ? 18 : between(D.seed, K_DIAL + 1, 13, 28);
-    DRAW(thick, 2, .11, .19, .15);
+    DRAW(thick, 2, .09, .15, .12);   /* measured whole sheets: .107 in the middle, turns .13 - .20 apart (docs/style-measured.md) */
     if (D.pitch < 0) D.pitch = D.thick * (plain ? 1.4 : kind == 2 ? between(D.seed, K_DIAL + 3, 1.12, 1.25) : kind == 3 ? between(D.seed, K_DIAL + 3, 1.6, 2.3) : between(D.seed, K_DIAL + 3, 1.18, 1.7));
     DRAW(core, 4, kind == 4 ? 4.5 : 1.8, kind == 4 ? 8 : 4, 3);
     DRAW(oval, 5, kind == 5 ? .15 : .02, kind == 5 ? .28 : .14, 0);
