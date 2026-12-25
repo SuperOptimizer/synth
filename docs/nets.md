@@ -72,6 +72,9 @@ In every net trained for 60,000 steps on this program's scrolls (`simple-1`, `fr
 | `--eps 1e-15` | 76 % | .742 | .742 | .075 | .075 |
 | `--bridge 1` | 0 % | .828 | .745 | .052 | .066 |
 
+With both, `--bridge 1 --eps 1e-15`, to step 4,434: 0 % dead, next sheet right .871, .794 with the way up cut out. This is what the arms `frayedm` and `pressedm` are trained with (docs/next.md). In the attention some 15 % of the weights stay under 1e-7 either way, most of them in the last blocks' feed-forward layers; with the small eps
+they still move.
+
 One seed, and a twentieth of a run: it shows that the way up lives and is used, not yet how much a whole run gains. `--bridge` is off unless asked for, so that the arms of 25 December stay comparable.
 **Every save now prints a line `dead STEP:`** with the share of weights under 1e-7 by level, and says `IS DEAD` for a level over half dead. Read it in the first 5,000 steps.
 
