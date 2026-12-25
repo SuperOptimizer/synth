@@ -1,2 +1,7 @@
-# the development boxes, easy to hard, on which every net is scored; docs/ladder.md
-name	scroll	volume	level	um	z	y	x	nz	ny	nx
+# the development boxes, easy to hard, on which every net is scored; the rule: docs/ladder.md. z y x: first voxel at that level. sheets 1: windings followed by people (tools/ladder.py prep). spacing: from one turn to the next, voxels
+name	scroll	volume	level	um	z	y	x	nz	ny	nx	sheets	spacing
+r1-0139	PHerc0139	20250728140407-9.362um-1.2m-113keV-masked.zarr	0	9.362	4352	2048	2688	384	768	768	1	18
+r2-1667	PHerc1667	20251217075048-2.399um-0.2m-78keV-masked.zarr	2	9.596	7680	1920	1024	384	768	768	1	18
+r3-0009B	PHerc0009B	20250521125136-8.640um-1.2m-116keV-masked.zarr	0	8.640	3072	3840	4224	384	768	768	0	18
+r4-0814	PHerc0814	20250804134230-9.362um-1.2m-113keV-masked.zarr	0	9.362	17920	2944	3328	384	768	768	0	18
+r5-0841	PHerc0841	20250821151531-9.366um-1.2m-113keV-masked.zarr	0	9.366	3840	2048	5120	384	768	768	0	18
