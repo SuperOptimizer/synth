@@ -4,10 +4,11 @@ measure.py --compare A.json B.json [--names]                      two sets side 
 A box is a folder with ct.u8 and box.txt (um, n). 0 is outside. Everything about shape is measured on the box at about 9.6 um (a finer one is averaged down first), in micrometres and mm; everything about
 the scanner on the voxels as they are, in voxels. Grey is ct.u8's. A figure that the box has no place for (no open air, no loose sheet) is nan. Started from max's tools/synstat.py (MIT, same owner).
 
-grey     air, pap: middle grey of open air (4 voxels and more from papyrus; without any: of all below the threshold) and of papyrus; cut: Otsu's threshold; bright: share over pap + 1.5 (pap - air), per mille; in_10, in_90: grey inside papyrus, a voxel from its faces and more;
+grey     air, pap: middle grey of open air (4 voxels and more from papyrus; without any: of all below the threshold) and of papyrus; cut: Otsu's threshold; bright: share of papyrus over pap + 1.5 (pap - air), per mille; in_10, in_90: grey inside papyrus, a voxel from its faces and more;
          drift: deviation of the papyrus's middle grey over blocks of an eighth of the box's volume each
 noise    n_air: deviation in open air inside 16^3 windows; a1..a4: how its power is spread over |f| 0-.125-.25-.375-.5 cycles a voxel (mean power of a band, shares of their sum);
-         n_col: deviation of open air's 64-slice columns' means beyond what the noise explains: rings and streaks that run along z; p_sd, p1..p4: the same of 16^3 windows of papyrus (texture and noise together)
+         n_col: deviation of open air's 64-slice columns' means beyond what the noise explains: rings and streaks that run along z; p_sd, p1..p4: the same of 16^3 windows of papyrus (texture and noise together);
+         tx_t, tx_n: how fine the texture is: grey inside papyrus 10 um apart (over 3 um a voxel: 20) differs this much of what it does 80 um apart, along the sheet and across it
 edge     faces with 8 voxels of open air before them, each line lined up where it crosses half way: e_wide: 10 - 90 % rise, voxels; e_dip: the dark line before the face, e_over: the bright line behind it, both as a
          share of pap - air (over the grey 6 - 8 voxels in); of a face's middle profile
 sheet    single loose sheets: papyrus between two stretches of 60 um of air: s_n: how many; s_10 s_50 s_90: thickness, um, at half grey; s_mid: grey at the sheet's middle over that of its two halves' (under 1: a seam);
@@ -105,7 +106,7 @@ def shape(R, g, gu, k, um, v, D, Q, N, a, c, T, air, P, gi, rng):   # spacing, b
 def measure(d, side=384, n=20000, look=False):
     U, um = boxof(d); s = [slice((a - min(a, side)) // 2, (a - min(a, side)) // 2 + min(a, side)) for a in U.shape]; u = np.array(U[tuple(s)]); rng = np.random.default_rng(1); R = {"um": um}
     v = u.astype(np.float32); ins = u > 0; h = np.bincount(u[ins], minlength=256).astype(float); T = otsu(h); pap = nd.gaussian_filter(v, .7) >= T; far = nd.maximum_filter(pap, 7) == 0
-    far &= nd.binary_erosion(ins, iterations=2); P = middle(v[pap][::7]); air = middle(v[far][::3]) if far.sum() > 3000 else middle(v[ins & (u < T)][::3]); R |= dict(cut=T, air=air, pap=P, bright=1000 * float((u > P + 1.5 * (P - air)).mean()) / max(ins.mean(), 1e-6))
+    far &= nd.binary_erosion(ins, iterations=2); P = middle(v[pap][::7]); air = middle(v[far][::3]) if far.sum() > 3000 else middle(v[ins & (u < T)][::3]); R |= dict(cut=T, air=air, pap=P, bright=1000 * float((u > P + 1.5 * (P - air)).mean()) / max(float(pap.mean()), 1e-6))
     b = [np.array_split(np.arange(k), 4) for k in u.shape]; q = [middle(v[z[0]:z[-1] + 1, y[0]:y[-1] + 1, x[0]:x[-1] + 1][pap[z[0]:z[-1] + 1, y[0]:y[-1] + 1, x[0]:x[-1] + 1]][::11]) for z in b[0] for y in b[1] for x in b[2]]; R["drift"] = float(np.nanstd(q))
     A = windows(far, 16, 1); R |= dict(zip(("n_air", "a1", "a2", "a3", "a4"), bands(v, A, 16, rng))); c = []   # columns of 64 slices
     for y, x in {(a[1], a[2]) for a in A}:
@@ -120,7 +121,9 @@ def measure(d, side=384, n=20000, look=False):
     k = max(1, round(9.6 / um)); g = v if k == 1 else down(v, k); gu = um * k; gi = ins if k == 1 else down(ins, k) > .99; D = Dirs(g); lim = 14 if min(g.shape) < 200 else 26; pg = (g >= T) & gi; Q = np.argwhere(pg[(slice(lim, -lim),) * 3]) + lim; R["void"] = 1 - float(pg.sum() / max(gi.sum(), 1))
     if len(Q) < 1000: return R
     Q = Q[rng.integers(0, len(Q), n)].astype(np.float32); N, coh = D(Q); ok = coh > .5; R["coh"] = float(ok.mean()); Q, N = Q[ok], N[ok]; lean = np.degrees(np.arcsin(np.clip(abs(N[:, 0]), 0, 1))); R |= dict(zip(("lean_10", "lean_50", "lean_90"), pct(lean, [10, 50, 90])))
-    a, c = tang(N)
+    a, c = tang(N); x = (Q + .5) * k - .5; deep = nd.minimum_filter(pap, 3); q = np.rint(x).astype(int); f = deep[tuple(q.T)]; x, y = x[f], N[f]; w = np.cross(y, rng.normal(size=y.shape)); w /= np.linalg.norm(w, axis=1)[:, None]; o = samp(v, x); wide = 80 / um; near = (10 if um < 3 else 20) / um
+    def far_(e, l): b = samp(v, x + e * l); return float(np.mean((b - o)[b >= T] ** 2)) ** .5 if (b >= T).sum() > 300 else NAN
+    R |= dict(tx_t=far_(w, near) / far_(w, wide), tx_n=far_(y, near) / far_(y, wide))
     if not look: shape(R, g, gu, k, um, v, D, Q, N, a, c, T, air, P, gi, rng)
     # faces and loose sheets, on the voxels as they are
     X = (Q[: min(len(Q), 12000)] + .5) * k - .5; NN, a, c = N[:len(X)], a[:len(X)], c[:len(X)]; hw = min(int(300 / um), 60 if um > 5 else 125); t = np.arange(-hw, hw + .01, .5, np.float32); lat = [(i * 10 / um, j * 10 / um) for i in (-1, 0, 1) for j in (-1, 0, 1)] if um < 5 else [(0, 0)]
@@ -156,10 +159,10 @@ def measure(d, side=384, n=20000, look=False):
             for o in O[two]: o = nd.gaussian_filter1d(o, 1) * np.sign(o[:3].mean()); j = np.argmax(o < 0); at.append(np.interp(0, [-o[j - 1], -o[j]], [fr[j - 1], fr[j]]) if j else fr[0])
             R["seam"] = middle(np.minimum(at, 1 - np.array(at))) if len(at) else NAN; R["n_two"] = int(two.sum())
     return R
-KEYS = "air pap in_10 in_90 cut bright drift n_air a1 a2 a3 a4 n_col p_sd p1 p2 p3 p4 e_wide e_dip e_over s_n s_10 s_50 s_90 s_mid s_two t_two s_one seam t_10 t_50 t_90 l_round l_along p_10 p_50 p_90 run_50 run_90 air_50 air_90 void fused seamless touch_len lean_10 lean_50 lean_90 bz_50 bz_90 bs_50 bs_90 crink coh".split()
+KEYS = "air pap in_10 in_90 cut bright drift n_air a1 a2 a3 a4 n_col p_sd p1 p2 p3 p4 tx_t tx_n e_wide e_dip e_over s_n s_10 s_50 s_90 s_mid s_two t_two s_one seam t_10 t_50 t_90 l_round l_along p_10 p_50 p_90 run_50 run_90 air_50 air_90 void fused seamless touch_len lean_10 lean_50 lean_90 bz_50 bz_90 bs_50 bs_90 crink coh".split()
 def show(R):
     nm = list(R); w = max(map(len, nm)) + 1
-    for g in ("um air pap in_10 in_90 cut bright drift n_air a1 a2 a3 a4 n_col p_sd p1 p2 p3 p4 e_wide e_dip e_over", "s_n s_10 s_50 s_90 s_mid s_two t_two s_one seam t_10 t_50 t_90 l_round l_along p_10 p_50 p_90 run_50 run_90 air_50 air_90 void fused seamless touch_len", "lean_10 lean_50 lean_90 bz_50 bz_90 bs_50 bs_90 crink coh"):
+    for g in ("um air pap in_10 in_90 cut bright drift n_air a1 a2 a3 a4 n_col p_sd p1 p2 p3 p4 tx_t tx_n e_wide e_dip e_over", "s_n s_10 s_50 s_90 s_mid s_two t_two s_one seam t_10 t_50 t_90 l_round l_along p_10 p_50 p_90 run_50 run_90 air_50 air_90 void fused seamless touch_len", "lean_10 lean_50 lean_90 bz_50 bz_90 bs_50 bs_90 crink coh"):
         print(" " * w + "".join(f"{k:>10s}" for k in g.split())); [print(f"{n:{w}s}" + "".join(f"{R[n].get(k, NAN):10.3g}" for k in g.split())) for n in nm]
 def main():
     A = sys.argv[1:]; op = lambda k, d: A.pop(A.index(k) + 1) if k in A else d; js, side, n = op("--json", None), int(op("--side", 384)), int(op("--n", 20000)); cmp_ = "--compare" in A; look = "--look" in A; A = [a for a in A if not a.startswith("--")]

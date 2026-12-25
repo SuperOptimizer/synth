@@ -3,6 +3,7 @@
 The figures of `tools/measure.py` over 90 boxes of 384 voxels a side from 32 scrolls (47 scans or levels of one), papyrus chosen at random places inside and at the edge of the roll (`data/painter.tsv`, and nine boxes of PHerc0139), and six of the ladder's
 scrolls at 2.4 um for shape only. All of it is from the public volcomp copies (dl.ash2txt.org), which are **lossy**: fine noise is smoothed, so the scanner's own noise is somewhat more than what stands here, and a style is a style of these copies.
 The tool is checked on boxes drawn by formula, whose sheets, noise and blur are known (`tests/measure.sh`): thickness, spacing, lean and grey come out within a few per cent, a face's rise .3 - .4 voxel too wide.
+On two drawn, broken scrolls the label-free spacing is 138 um where the labels say 142, and 204 where they say 233 (a loose one: wide gaps are missed).
 
 ## The sheet (B1, B2)
 
@@ -51,7 +52,8 @@ The tool is checked on boxes drawn by formula, whose sheets, noise and blur are 
 | noise of open air, grey | 3.2 (1.9 - 4.5) | 2.3 (1.8 - 2.6) | 1.7 (1.3 - 5.6) |
 | share of its power under .125 cycles a voxel | .95 (.94 - .96) | .90 (.88 - .92) | .83 (.67 - .87) |
 | rings and streaks along z beyond the noise, grey | .9 (.5 - 1.6) | .4 (.3 - 1.0) | |
-| bright grit, per mille of papyrus | .3 (0 - 1.8) | .7 (.2 - 1.5) | .7 (.5 - 1.1) |
+| bright grit, per mille of papyrus | .6 (0 - 3.6) | 1.4 (.3 - 2.8) | 1.2 (.6 - 2.2) |
+| fineness of texture along a sheet: grey 10 um apart (9 um: 20) against 80 um | .61 (.53 - .66) | .59 (.54 - .63) | .70 (.67 - .72) |
 
 - White noise would have 25 % of its power under .125: noise in these copies is **soft**, and a renderer must not make it voxel by voxel.
 - PHercParis4's scan at 137 keV is the noisiest (7 grey averaged); PHerc0490A has the lightest air (86), at a contrast of 45 grey where others have 70 - 90.

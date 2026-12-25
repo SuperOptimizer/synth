@@ -13,15 +13,15 @@ import measure
 NAN = float("nan")
 # dial: start at 2.4 and at 9.6 um, low, high, kind (l: by factors, s: a share), step for the slopes, how weakly it is held
 DIALS = {"air": (42, 54, 5, 90, "n", 4, 40), "sheet": (165, 165, 90, 255, "n", 12, 60), "blur": (1.5, .9, .3, 3.5, "l", .2, .6), "fringe": (.4, .9, .02, 3, "l", .4, .8), "fringe_wide": (2.2, 1.6, .6, 6, "l", .25, .4), "noise": (3, 2.4, .3, 12, "l", .3, 2),
-         "noise_sheet": (6, 5, .5, 25, "l", .4, .7), "noise_wide": (1.5, 1.1, .3, 3, "l", .2, 1), "hollow": (.6, .6, .1, .92, "s", .6, .7), "fuzz": (.3, .3, .03, .9, "s", .7, .7), "fibre_dense": (1.05, 1.05, .6, 1.8, "l", .15, .15), "grain_rate": (8, 8, .2, 80, "l", .7, 1.5), "rough": (12, 12, 3, 30, "l", .5, .4)}
+         "noise_sheet": (6, 5, .5, 25, "l", .4, .7), "noise_wide": (1.5, 1.1, .3, 3, "l", .2, 1), "hollow": (.6, .6, .1, .92, "s", .6, .7), "fuzz": (.3, .3, .03, .9, "s", .7, .7), "fibre_dense": (1.05, 1.05, .6, 1.8, "l", .15, .15), "grain_rate": (8, 20, .2, 200, "l", .7, 3), "cell_wide": (40, 40, 12, 90, "l", .35, .5), "cell_high": (16, 16, 6, 40, "l", .35, .5), "rough": (12, 12, 3, 30, "l", .5, .4)}
 # figure: how, and how well it is known (one unit of the misfit)
-FIGS = {"air": ("n", 2), "pap": ("n", 4), "in_10": ("n", 5), "in_90": ("n", 5), "bright": ("b", .6), "n_air": ("l", .15), "a2": ("l", .3), "a3": ("l", .7), "p_sd": ("l", .12), "p2": ("l", .3), "p3": ("l", .7), "e_wide": ("l", .1), "e_dip": ("n", .03), "e_over": ("n", .05)}
+FIGS = {"air": ("n", 2), "pap": ("n", 4), "in_10": ("n", 5), "in_90": ("n", 5), "bright": ("b", .6), "n_air": ("l", .15), "a2": ("l", .3), "a3": ("l", .7), "p_sd": ("l", .12), "p2": ("l", .3), "p3": ("l", .7), "tx_t": ("l", .06), "tx_n": ("l", .08), "e_wide": ("l", .1), "e_dip": ("n", .03), "e_over": ("n", .05)}
 ORG = {9.6: ("256,256,256", ("3,-2.9,-1.2", "5,-5.3,-1.2", "6,.9,-1.2")), 2.4: ("256,384,384", ("3,-2.5,-.4", "5,-3.9,-.4", "6,1.6,-.4"))}
 def fwd(k, v): c = DIALS[k][4]; return v if c == "n" else np.log(v) if c == "l" else np.log(v / (1 - v))
 def inv(k, x): c = DIALS[k][4]; return float(x if c == "n" else np.exp(x) if c == "l" else 1 / (1 + np.exp(-x)))
 def figs(r): return np.array([NAN if not np.isfinite(r.get(k, NAN)) or h == "l" and r[k] <= 0 else r[k] if h == "n" else np.log(r[k] + .1) if h == "b" else np.log(r[k]) for k, (h, _) in FIGS.items()])
-def text(x, um, note=""): return f"# {note}\n" * bool(note) + f"um {um}\n" + "".join(f"{k} {inv(k, v):.4g}\n" for k, v in zip(DIALS, x))
-def middle(L): return {k: float(np.median(v)) for k in FIGS for v in [[r[k] for r in L if np.isfinite(r.get(k, NAN))]] if v}
+def text(x, um, note=""): return f"# {note}\n" * bool(note) + f"um {um}\n" + "".join(f"{k} {inv(k, v):.4g}\n" for k, v in zip(DIALS, x)) + f"cell_long {inv('cell_wide', x[list(DIALS).index('cell_wide')]) * 10 / 3:.4g}\n"   # (a cell's length does not show in any figure: kept in proportion)
+def middle(L): return {k: float(np.median(v)) for k in FIGS if L[0]["um"] < 3 or k not in ("p_sd", "p2", "p3") for v in [[r[k] for r in L if np.isfinite(r.get(k, NAN))]] if v}
 def one(d): return measure.measure(d, 256, 12000, True)
 def draw(S, um, work):   # S: name -> dials. Draws and measures; name -> figures
     os.makedirs(work, exist_ok=True); scr = work + "/s.scr"; n, org = ORG[um]; J = []
@@ -64,7 +64,7 @@ class Search:
             print(f"round {r}: misfit " + ", ".join(f"{q} {b[0]:.2f}" for q, b in best.items()), flush=True)
         return best
     def span(s): return np.array([v[5] for v in DIALS.values()]) * 2
-    def miss(s, f, w): g = np.isfinite(w); d = np.where(np.isfinite(f), (f - w) / s.tol, 3)[g]; return float((np.minimum(abs(d), 6) ** 2).mean() ** .5)
+    def miss(s, f, w): g = np.isfinite(w) & np.isfinite(f); d = ((f - w) / s.tol)[g]; return float((np.minimum(abs(d), 6) ** 2).mean() ** .5)
 def main():
     A = sys.argv[1:]; op = lambda k, d: A.pop(A.index(k) + 1) if k in A else d; rounds, wr, n = int(op("--rounds", 3)), op("--write", H + "/../styles"), int(op("--n", 3)); A = [a for a in A if not a.startswith("--")]
     if A[:1] == ["targets"] and len(A) == 3:
