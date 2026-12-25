@@ -2,7 +2,7 @@
 
   paintcheck.py check SIMPLEDIR PAINTEDDIR [..more pairs]   one line a box; exit 1 if any box fails
   paintcheck.py plant PAINTEDDIR OUTDIR KIND                a copy with a fault: shift (a corner of the box pushed by half a sheet's thickness), lose (a sheet turned to air), add (a sheet drawn
-                                                            in a gap, or where gaps are narrow over a seam), none
+                                                            in a gap, or where gaps are narrow over a seam), bridge (a gap between two sheets filled over 40 x 40 voxels), none
   paintcheck.py make OUTDIR --org Z,Y,X --n NZ,NY,NX [--um U --pitch P]   a stand-in for the renderer: a wavy spiral by formula, with ph, n, w and m (org in mm)
   paintcheck.py seam A B [D]                                two painted boxes that overlap: how they differ where both have a voxel; D: exit 1 if a voxel at least D inside both differs at all
   paintcheck.py grid DIR [..]                               a pattern of period 2, 4, 8, 16 along any axis: its size against what chance gives
@@ -11,7 +11,7 @@
 check, in the simple render's own frame. Relative grey: 0 air, 1 papyrus, each picture by its own two levels, smoothed by 1 voxel.
   moved   at up to 12,000 places on sheets' middles the profile along the sheet's normal, averaged over 9 x 9 voxels of the sheet, is laid over the simple render's; the best shift is the move.
           A place counts where the simple render shows the sheet. The middle move of every block of 40^3 has to be within a quarter of the sheet's thickness there, and 95 % of all blocks' places too.
-  lost    seams and gaps the simple render shows (a dip of .2 or more between two sheets) that are gone in the painted one: at most 10 % of a block's
+  lost    seams and gaps the simple render shows (a dip of .2 or more between two sheets) that are gone in the painted one: at most 10 % of a block's; and no filled patch of more than BRIDGE cells
           (with labels: dips .3 to .75 of the way from a sheet's middle to the next one's; nearer ones are splits inside a sheet, which may close)
   gained  papyrus where the simple render has a gap, or a gap inside a sheet, in pieces as large as a sheet is thick in every direction: none
 """
@@ -61,6 +61,7 @@ def make(a):
     open(d + "/box.txt", "w").write(f"um {um:g}\norg {k0[0] * s:.6f} {k0[1] * s:.6f} {k0[2] * s:.6f}\nn {n[0]} {n[1]} {n[2]}\nscroll standin\nseed 0\ngrey 45 125\n")
 
 # ---- check ----
+BRIDGE = 100   # cells of 2^3 voxels
 def normals(b, S):
     n = lab(b, "n.i8", np.int8, (3,))
     if n is not None: return n.astype(np.float32), 2
@@ -86,17 +87,34 @@ def profiles(V, p, nv, L, st=.5):
     for u in T9:
         for w in T9: o = o + nd.map_coordinates(V, np.moveaxis(p[:, None] + nv[:, None] * s[None, :, None] + (u * t1 + w * t2)[:, None], -1, 0), order=1, mode="nearest")
     return o / len(T9) ** 2, s
+def none(a, S, Q, pd, say):   # hardly any sheet in it: nothing may have come and nothing gone
+    d = nd.gaussian_filter(Q, 1) - nd.gaussian_filter(S, 1); x = [int((np.bincount(nd.label(F)[0].ravel())[1:] > 600).sum()) for F in (d > .4, d < -.4)]; good = x == [0, 0]
+    if say: print(f"{'ok  ' if good else 'FAIL'} {pd}: no sheet's middle in its inside; gained {x[0]}, lost {x[1]}", flush=True)
+    return good
+def bridges(ph, S, Q):   # the largest patch, in cells of 2^3 voxels, of a seam between two sheets that the simple render shows and the painter has filled: there an unroller would step from sheet to sheet
+    h = lambda V: V[:V.shape[0] // 2 * 2, :V.shape[1] // 2 * 2, :V.shape[2] // 2 * 2].reshape(V.shape[0] // 2, 2, V.shape[1] // 2, 2, V.shape[2] // 2, 2).mean((1, 3, 5))
+    s, q = h(S), h(Q); m = (np.abs(ph - np.floor(ph) - .5) < .22) & (s < .7) & (q - s > .25) & (q > .7); l, k = nd.label(m); return int(np.bincount(l.ravel())[1:].max()) if k else 0
+def judged(sd, pd):   # check, and its answer written down in the painted box's box.txt: cube.c takes no painted box without `checked ok`
+    try: g = check(sd, pd)
+    except Exception as e: g = False; print(f"FAIL {pd}: {type(e).__name__}: {e}", flush=True)
+    f = pd + "/box.txt"
+    if os.path.abspath(sd) != os.path.abspath(pd) and os.path.exists(f): L = [l for l in open(f, encoding="utf-8").read().splitlines() if not l.startswith("checked ")]; open(f, "w", encoding="utf-8", newline="\n").write("\n".join(L + ["checked ok" if g else "checked FAILED"]) + "\n")
+    return g
 def check(sd, pd, say=True):
     a, b = box(sd), box(pd); assert (a["n"] == b["n"]).all(); rng = np.random.default_rng(1)
-    S = relgrey(a); Q = relgrey(b, S); N, f = normals(a, S); n = a["n"]; M = 20
+    S = relgrey(a); Q = relgrey(b, S); N, f = normals(a, S); n = a["n"]; M = np.minimum(20, n // 6)   # (a stack of few slices has no 20 to spare)
     ph = lab(a, "ph.f32", np.float32)
     # the middles of sheets: whole ph; without labels: ridges
     if ph is not None:
         j = (ph - np.rint(ph)); gr = np.sqrt(sum(((np.roll(ph, -1, i) - np.roll(ph, 1, i) + 1.5) % 1 - .5) ** 2 for i in range(3)) / 4) / 2   # turns a voxel
         c = np.argwhere(np.abs(j) < .5 * gr * 2); c = c[((c * 2 >= M) & (c * 2 < n - M)).all(1)]; c = c[rng.permutation(len(c))[:12000]]
+        
+        if len(c) == 0: return none(a, S, Q, pd, say)
         nv = N[tuple(c.T)]; nv = nv / np.maximum(np.linalg.norm(nv, axis=1, keepdims=True), 1e-6); g = np.maximum(gr[tuple(c.T)], 1e-3); p = c * 2 + .5 - nv * (j[tuple(c.T)] / g)[:, None]; pitch = 1 / g
     else:
         c = np.argwhere(S[::2, ::2, ::2] > .7); c = c[((c * 2 >= M) & (c * 2 < n - M)).all(1)]; c = c[rng.permutation(len(c))[:12000]]
+        
+        if len(c) == 0: return none(a, S, Q, pd, say)
         nv = N[tuple(c.T)]; p = c * 2.; W = nd.gaussian_filter(S, 1.5); q, s = profiles(W, p, nv, 5); p = p + nv * s[np.argmax(q, 1)][:, None]; pitch = np.full(len(p), 40.)
     L = 14; A, s = profiles(S, p, nv, L); B, _ = profiles(Q, p, nv, L); mid = len(s) // 2
     # the sheet's thickness here: the run of papyrus about its middle, no more than the spacing
@@ -135,10 +153,11 @@ def check(sd, pd, say=True):
     t = float(np.median(th)); Qs, Ss = nd.gaussian_filter(Q, 1), nd.gaussian_filter(S, 1); it = max(1, int(t / 8)); g = [0, 0]
     for q, F in enumerate(((Ss < .3) & (Qs > .6), (Ss > .75) & (Qs < .3))):
         l, m = nd.label(F); sz = np.bincount(l.ravel())[1:] if m else np.zeros(0); g[q] = int((sz > t ** 3 / 2).sum())
-    good = nb > 0 and bad == 0 and pf <= .05 and un <= .1 and lb <= .1 and g[0] == 0 and g[1] == 0
+    br = bridges(ph, S, Q) if ph is not None else 0
+    good = br <= BRIDGE and nb > 0 and bad == 0 and pf <= .05 and un <= .1 and lb <= .1 and g[0] == 0 and g[1] == 0
     if nb == 0 and not seen.any(): good = g[0] == 0 and g[1] == 0   # nothing but solid papyrus or air
     if say: print(f"{'ok  ' if good else 'FAIL'} {pd}: moved: worst block {worst:.3f} of a sheet, {bad}/{nb} blocks over a quarter; places over a quarter {100 * pf:.1f} %, middle |move| {np.median(np.abs(mv[ok])) if ok.any() else 0:.2f} voxels; "
-                  f"not found {100 * un:.1f} %; seams lost {100 * lost:.1f} % (worst block {100 * lb:.0f} %) of {len(ls)}; gained {g[0]}, holes {g[1]}; thickness {t:.1f}", flush=True)
+                  f"not found {100 * un:.1f} %; seams lost {100 * lost:.1f} % (worst block {100 * lb:.0f} %) of {len(ls)}; gained {g[0]}, holes {g[1]}; largest bridge {br} cells; thickness {t:.1f}", flush=True)
     return good
 def plant(sd, od, kind):
     import shutil
@@ -155,6 +174,8 @@ def plant(sd, od, kind):
     elif kind in ("lose", "add"):
         q = ph if kind == "lose" else ph - .5; c = np.rint(np.median(q[n[0] // 2 - 4:n[0] // 2 + 4, n[1] // 2 - 4:n[1] // 2 + 4, n[2] // 2 - 4:n[2] // 2 + 4])); m = (np.abs(q - c) < (.42 if kind == "lose" else .3)) & (X[0] > n[0] / 3)
         lo, hi = np.percentile(u, 2), np.percentile(u, 75); r = np.random.default_rng(1).normal(0, 6, n); u = np.where(m, (lo if kind == "lose" else hi) + r, u)
+    elif kind == "bridge":
+        c = n // 2; q = np.median(ph[tuple(slice(i - 3, i + 3) for i in c)]); m = (np.abs(ph - np.floor(q) - .5) < .3) & np.all([np.abs(X[i] - c[i]) < 20 for i in range(3)], 0); u = np.where(m, np.percentile(u, 75) + np.random.default_rng(1).normal(0, 4, n), u)
     np.clip(np.rint(u), 1, 255).astype(np.uint8).tofile(od + "/ct.u8")
 def seam(x, y, D0=None):
     a, b = box(x), box(y); s = a["um"] / 1e3; oa, ob = np.rint(a["org"] / s).astype(int), np.rint(b["org"] / s).astype(int); lo, hi = np.maximum(oa, ob), np.minimum(oa + a["n"], ob + b["n"]); assert (hi > lo).all()
@@ -199,7 +220,7 @@ def like(real, made, co):
     a = auc(s, y); print(f"{'R of the boxes' if co else 'the pictures'}: told apart with AUC {a:.3f} (.5: not at all), {len(real)} real and {len(made)} made boxes, 150 pieces each"); return a
 def main():
     a = sys.argv[1:]; k = a.pop(0) if a else "help"
-    if k == "check": sys.exit(0 if all([check(a[i], a[i + 1]) for i in range(0, len(a), 2)]) else 1)
+    if k == "check": sys.exit(0 if all([judged(a[i], a[i + 1]) for i in range(0, len(a), 2)]) else 1)
     elif k == "plant": plant(*a)
     elif k == "make": make(a)
     elif k == "seam": seam(*a)

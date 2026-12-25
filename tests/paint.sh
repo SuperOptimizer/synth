@@ -22,6 +22,9 @@ X
   for f in shift lose add; do $C plant "$T/$k" "$T/$k-$f" $f; no $C check "$T/$k" "$T/$k-$f"; cat "$T/no.log"; done
 done
 ok "the check passes the untouched box and catches planted shifts, lost and added sheets"
+$C plant "$T/a" "$T/a-bridge" bridge; no $C check "$T/a" "$T/a-bridge"; cat "$T/no.log"; grep -q '^checked FAILED' "$T/a-bridge/box.txt"; ok "a gap filled over .4 mm between two sheets is caught, and written down"
+$C make "$T/thin" --org 5,8,9 --n 16,256,256 --pitch .15; $C plant "$T/thin" "$T/thin-n" none; $C plant "$T/thin" "$T/thin-l" lose
+no $C check "$T/thin" "$T/thin-l" "$T/thin" "$T/thin-n"; cat "$T/no.log"; [ "$(grep -c '^ok' "$T/no.log")$(grep -c '^FAIL' "$T/no.log")" = 11 ]; grep -q '^checked ok' "$T/thin-n/box.txt"; ok "stacks of 16 slices are checked, and a failure does not end the list"
 
 # 2. R moves no sheet
 $P coarse "$T/a" "$T/c.f32" --rn 0; mkdir -p "$T/ar"; cp "$T/a"/* "$T/ar/"
@@ -41,6 +44,14 @@ awk -F'\t' 'NR == 1 { a = $2 } { b = $2 } END { print "loss", a, "->", b; exit !
 $P styles "$T/net/painter.net" | grep -q '^two.*B:8.640um-1.2m-116keV-L0'; ok "the net trains, learns and goes on where it stopped"
 sed 's/\tA\t/\tPHerc0332\t/' "$T/list.tsv" > "$T/bad.tsv"
 no $P train --list "$T/bad.tsv" --data "$T/d" --out "$T/net2" --patch 32; grep -q 'test scroll' "$T/no.log"; ok "PHerc0332 is refused"
+sed 's/\tA\t/\tPHerc0841\t/' "$T/list.tsv" > "$T/bad.tsv"
+no $P train --list "$T/bad.tsv" --data "$T/d" --out "$T/net2" --patch 32; grep -q 'scroll of the ladder' "$T/no.log"
+gp() { printf 'rank\tscroll\tvolume\tlevel\tum\tz\ty\tx\tside\tstyle\n1\tPHerc1203\t%s-9.362um-1.2m-113keV-masked.zarr\t%s\t9.362\t%s\t0\t0\t128\tone\n' "$@" > "$T/bad.tsv"; }
+for q in "20250820131727 0 12544" "20250820131727 1 6208" "20260101000000 0 0"; do
+  # shellcheck disable=SC2086
+  gp $q; no $P train --list "$T/bad.tsv" --data "$T/d" --out "$T/net2" --patch 32; grep -Eq 'reserved by the prize|another scan' "$T/no.log"
+done
+gp 20250820131727 0 12416; $P train --list "$T/bad.tsv" --data "$T/d" --out "$T/net3" --batch 1 --patch 32 --width 8 --steps 1 > "$T/gp.log"; ok "scrolls of the ladder, reserved thirds and other scans of the prize's scrolls are refused, a box below the third is not"
 
 # 4. use: the same bytes again, labels unchanged, two boxes the same where they share whole tiles (a tile reaches 28 voxels, R 9)
 $C make "$T/e" --org 5,8,9 --n 96,80,80 --pitch .15; $C make "$T/f" --org 5.0784,8,9 --n 96,80,80 --pitch .15

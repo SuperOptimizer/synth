@@ -10,12 +10,15 @@ no() { if out/cube dump $T/l $T/d 1 --side 64 > $T/no.log 2>&1; then fail "the l
 box() { "$P" tests/cubebox.py $T/$1 $2 $2 $2 14 $3 $4 $5 2; }
 box a 128 -100 60 1; box b 128 60 -70 2; box v 128 70 220 3
 # 1. nothing but our own boxes: no scroll line, a real scroll's name, no exact turns
-for k in noline name nolabel real; do cp -r $T/a $T/$k; done
+for k in noline name nolabel real painted; do cp -r $T/a $T/$k; done
 grep -v scroll $T/a/box.txt > $T/noline/box.txt; sed 's/^scroll .*/scroll PHerc0000/' $T/a/box.txt > $T/name/box.txt; rm $T/nolabel/T.f32; echo 'real PHerc0000/x level 0' >> $T/real/box.txt
+echo 'painted x 1' >> $T/painted/box.txt
+echo $T/painted > $T/l; no "a painted box nobody has checked" "has not passed"; echo 'checked FAILED' >> $T/painted/box.txt; no "a painted box that failed" "has not passed"
 echo $T/noline > $T/l; no "a box without a scroll line" "not a synthetic box"
 echo $T/name > $T/l; no "a real scroll's name" "real scroll"
 echo $T/real > $T/l; no "a box that says it is real" "real scan"
 echo $T/nolabel > $T/l; no "a box without turns" "exact labels"
+sed -i 's/^checked .*/checked ok/' $T/painted/box.txt; echo $T/painted > $T/l; out/cube dump $T/l $T/d 1 --side 64 > /dev/null || fail "a painted box that passed is refused"
 # 2. windows as training sees them: turned, scaled, still the truth (the turn grows by one from sheet to sheet along the normal), the same again for the same seed; boxes with the winding's start line in them
 printf '%s\n' $T/a $T/b > $T/l; echo $T/v > $T/vl
 out/cube dump $T/l $T/d1 6 --side 64 > $T/d1.log; out/cube dump $T/l $T/d2 6 --side 64 > /dev/null; diff -r $T/d1 $T/d2 || fail "not the same windows again"

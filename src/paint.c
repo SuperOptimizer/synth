@@ -1,7 +1,7 @@
 /* paint.c: the look of real CT on a simple render, without moving a sheet (docs/painter.md).
 
      paint train --list data/painter.tsv --data DIR --out DIR [--ranks N --um LO,HI --codec 16 --steps N --batch B --patch P --width W --lr X --save N --threads N --warm N --stop MIN]
-     paint SIMPLEDIR OUTDIR --net FILE --style STYLE --seed N [--steps N --tile P --batch B --whole 1 --grey AIR,PAP --rs S --rk K --rn N --labels 0|1]
+     paint SIMPLEDIR OUTDIR --net FILE --style STYLE [--seed N: else the scroll's own] [--steps N --tile P --batch B --whole 1 --grey AIR,PAP --rs S --rk K --rn N --labels 0|1]
      paint many JOBS.txt --net FILE ..        a line a box: SIMPLEDIR OUTDIR STYLE SEED (one start for all of them)
      paint box ZARR OUTDIR [--um U --org Z,Y,X --n NZ,NY,NX --name NAME]   a piece of real CT as a box; it gets no `scroll` line, so that the unrolling nets' loader refuses it
      paint coarse BOXDIR OUT.f32 [--grey AIR,PAP --rs S --rk K --rn N]     R of a box, as the net gets it
@@ -431,12 +431,29 @@ static void scanner_of(const char *v, const char *lv, char o[64])
     a = a ? a + 1 : v;
     snprintf(o, 64, "%.*s-L%s", (int)(b && b > a ? b - a : (long long)strcspn(a, "/")), a, lv);
 }
+/* What the painter may never learn from, whatever a list says: the test scroll, the ladder's scrolls (docs/ladder.md), and of the thirteen Grand Prize scrolls all but the listed scan below its reserved third
+   (tools/vcbox.py has the same table). z1: where the box ends at level 0, -1: not said */
+static const char *barred(const char *scroll, const char *volume, long long z1)
+{
+    static const char *const ladder[] = {"PHerc0139", "PHerc1667", "PHerc0009B", "PHerc0814", "PHerc0841"};
+    static const struct { const char *s, *v; int z; } gp[] = {{"PHerc0125", "20250821151825", 13893}, {"PHerc0191", "20250821151635", 12651}, {"PHerc0211", "20250821151803", 12944}, {"PHerc0257", "20250821151750", 12581},
+        {"PHerc0268", "20251110183117", 9888}, {"PHerc0358", "20250821151737", 9829}, {"PHerc0800", "20250521135224", 16198}, {"PHerc0813", "20250821151723", 11328}, {"PHerc0826", "20250821151701", 11280},
+        {"PHerc1203", "20250820131727", 12651}, {"PHerc1218", "20250521120456", 15498}, {"PHerc1447", "20250521151220", 16198}, {"PHerc1545", "20250821151648", 13974}};
+    if (strstr(scroll, "0332")) return "PHerc0332 is the test scroll";
+    for (int i = 0; i < 5; i++) if (!strcmp(scroll, ladder[i])) return "a scroll of the ladder: the painter may not learn from it";
+    for (int i = 0; i < 13; i++) if (!strcmp(scroll, gp[i].s)) {
+        if (strncmp(volume, gp[i].v, 14)) return "another scan of a Grand Prize scroll";
+        if (z1 < 0) return "a Grand Prize scroll and the list does not say where the box ends (columns z, side)";
+        if (z1 > gp[i].z) return "reserved by the prize";
+    }
+    return nullptr;
+}
 static void list_load(const char *path, const char *data)   /* data/painter.tsv: tab separated, a line of column names first */
 {
     static const char *const want[] = {"rank", "scroll", "volume", "level", "um", "style"};
     FILE *f = fopen(path, "r");
     char l[4096];
-    int c[6], head = 0;
+    int c[6], cz = -1, cs = -1, head = 0;
     double um[2] = {8, 10.5};
     const char *us = opt("--um", nullptr);
     const int ranks = (int)optd("--ranks", 1e6);
@@ -451,12 +468,16 @@ static void list_load(const char *path, const char *data)   /* data/painter.tsv:
         for (char *p = l; n < 64; p++) { col[n++] = p; p += strcspn(p, "\t"); if (!*p) break; *p = 0; }
         if (!head) {
             for (int j = 0; j < 6; j++) { c[j] = -1; for (int i = 0; i < n; i++) if (!strcmp(col[i], want[j])) c[j] = i; if (c[j] < 0) die("the list has no column", want[j]); }
+            for (int i = 0; i < n; i++) { if (!strcmp(col[i], "z")) cz = i; if (!strcmp(col[i], "side")) cs = i; }
             head = 1;
             continue;
         }
         for (int j = 0; j < 6; j++) if (c[j] >= n) die("short line in", path);
         if (atoi(col[c[0]]) > ranks || atof(col[c[4]]) < um[0] || atof(col[c[4]]) > um[1]) continue;
-        if (strstr(col[c[1]], "0332")) die("PHerc0332 is the test scroll", path);
+        {
+            const char *why = barred(col[c[1]], col[c[2]], cz >= 0 && cs >= 0 && cz < n && cs < n ? (atoll(col[cz]) + atoll(col[cs])) << atoi(col[c[3]]) : -1);
+            if (why) die(why, col[c[1]]);
+        }
         char p[2048], sc[64];
         snprintf(p, sizeof p, "%s/%s_r%s", data, col[c[5]], col[c[0]]);
         struct stat sb;
@@ -692,6 +713,10 @@ static uint8_t *paint_box(const box *b, const char *style, uint64_t seed)
 static void one(const char *in, const char *out, const char *style, uint64_t seed)
 {
     box b = box_load(in);
+    if (!seed) {   /* not given: the scroll's own, so that two scrolls never share noise at the same place */
+        const char *l = strstr(b.text, "seed ");
+        if (!l || !(seed = mix(strtoull(l + 5, nullptr, 10) + 0x5eed))) die("no --seed, and box.txt has none", in);
+    }
     uint8_t *u = paint_box(&b, style, seed);
     char p[1200], q[1200];
     mkdir(out, 0755);
@@ -770,7 +795,7 @@ int main(int argc, char **argv)
         if (!f) die("no list of jobs", argv[2]);
         while (fscanf(f, "%1023s %1023s %127s %llu", a, b, s, &sd) == 4) one(a, b, s, sd);
         fclose(f);
-    } else one(argv[1], argv[2], opt("--style", "any"), strtoull(opt("--seed", "1"), nullptr, 10));
+    } else one(argv[1], argv[2], opt("--style", "any"), strtoull(opt("--seed", "0"), nullptr, 10));
     told();
     return 0;
 }

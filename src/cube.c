@@ -56,10 +56,11 @@ static const char *boxtxt(boxf *b)
     FILE *f = fopen(p, "r");
     if (!f) return "has no box.txt";
     long long n[3] = {0}, s = -1;
-    int real = 0;
-    while (fgets(l, sizeof l, f)) sscanf(l, "um %lf", &b->um), sscanf(l, "n %lld %lld %lld", n, n + 1, n + 2), sscanf(l, "scroll %299s", name), sscanf(l, "seed %lld", &s), real |= !strncmp(l, "real", 4);
+    int real = 0, painted = 0, passed = 0;
+    while (fgets(l, sizeof l, f)) sscanf(l, "um %lf", &b->um), sscanf(l, "n %lld %lld %lld", n, n + 1, n + 2), sscanf(l, "scroll %299s", name), sscanf(l, "seed %lld", &s), real |= !strncmp(l, "real", 4), painted |= !strncmp(l, "painted", 7), passed |= !strncmp(l, "checked ok", 10);
     fclose(f);
     if (real) return "is of a real scan";
+    if (painted && !passed) return "is painted and has not passed tools/paintcheck.py check";
     if (!*name || s < 0) return "has no `scroll` and `seed` line of ours: not a synthetic box";
     if (!strncasecmp(name, "pherc", 5) || !strncasecmp(name, "paris", 5) || strcasestr(name, "scan")) return "carries a real scroll's name";
     for (int a = 0; a < 3; a++) { b->n[a] = n[a]; if (n[a] < 32 || n[a] % 2) return "has no size, or an odd one"; }
