@@ -12,6 +12,7 @@ check, in the simple render's own frame. Relative grey: 0 air, 1 papyrus, each p
   moved   at up to 12,000 places on sheets' middles the profile along the sheet's normal, averaged over 9 x 9 voxels of the sheet, is laid over the simple render's; the best shift is the move.
           A place counts where the simple render shows the sheet. The middle move of every block of 40^3 has to be within a quarter of the sheet's thickness there, and 95 % of all blocks' places too.
   lost    seams and gaps the simple render shows (a dip of .2 or more between two sheets) that are gone in the painted one: at most 10 % of a block's
+          (with labels: dips .3 to .75 of the way from a sheet's middle to the next one's; nearer ones are splits inside a sheet, which may close)
   gained  papyrus where the simple render has a gap, or a gap inside a sheet, in pieces as large as a sheet is thick in every direction: none
 """
 import sys, os, numpy as np
@@ -120,7 +121,7 @@ def check(sd, pd, say=True):
     ls = []; seams = []
     for sg in (1, -1):
         X, Y = (A[:, mid:], B[:, mid:]) if sg > 0 else (A[:, mid::-1], B[:, mid::-1]); m = X.shape[1]
-        e = np.clip((pitch / .5).astype(int), 6, m - 1); R1 = np.arange(m)[None] <= e[:, None]; x = np.where(R1, X, 9); i = np.argmin(x, 1); lo = x[r, i]
+        e = np.clip((pitch / .5).astype(int), 6, m - 1); R1 = np.arange(m)[None] <= e[:, None]; R2 = R1 if ph is None else R1 & (np.arange(m)[None] >= .3 * e[:, None]) & (np.arange(m)[None] <= .75 * e[:, None]); x = np.where(R2, X, 9); i = np.argmin(x, 1); lo = x[r, i]
         far2 = np.where((np.arange(m)[None] >= i[:, None]) & R1, X, -9).max(1); dep = np.minimum(X[:, :4].max(1), far2) - lo; ok1 = (dep > .2) & (i > 1) & (i < e)
         # the painted seam: the least within a quarter of the sheet's thickness (and at least a voxel) of it
         W1 = np.maximum(th / 4, 1) / .5; near = np.abs(np.arange(m)[None] - i[:, None]) <= W1[:, None]; lq = np.where(near, Y, 9).min(1)

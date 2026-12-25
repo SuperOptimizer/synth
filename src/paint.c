@@ -1,11 +1,12 @@
 /* paint.c: the look of real CT on a simple render, without moving a sheet (docs/painter.md).
 
      paint train --list data/painter.tsv --data DIR --out DIR [--ranks N --um LO,HI --codec 16 --steps N --batch B --patch P --width W --lr X --save N --threads N --warm N --stop MIN]
-     paint SIMPLEDIR OUTDIR --net FILE --style STYLE --seed N [--steps N --tile P --batch B --grey AIR,PAP --rs S --rk K --rn N --labels 0|1]
+     paint SIMPLEDIR OUTDIR --net FILE --style STYLE --seed N [--steps N --tile P --batch B --whole 1 --grey AIR,PAP --rs S --rk K --rn N --labels 0|1]
      paint many JOBS.txt --net FILE ..        a line a box: SIMPLEDIR OUTDIR STYLE SEED (one start for all of them)
      paint box ZARR OUTDIR [--um U --org Z,Y,X --n NZ,NY,NX --name NAME]   a piece of real CT as a box; it gets no `scroll` line, so that the unrolling nets' loader refuses it
      paint coarse BOXDIR OUT.f32 [--grey AIR,PAP --rs S --rk K --rn N]     R of a box, as the net gets it
      paint styles FILE                        the styles a net knows
+   --whole 1: the box is one tile. No overlaps to pay for, so several times cheaper for boxes of 256^3 cut out for training; neighbours then only nearly agree. Sides: multiples of 16
    STYLE: a style's name as in data/painter.tsv; or SCROLL or SCROLL:SCANNER, freely mixed; or any
    DIR of the training: a folder a box, STYLE_rRANK, as `realbox.py painter` fetches them
 
@@ -584,13 +585,14 @@ static void noise_plane(void *cx, int64_t z)   /* c, with R's noise */
     }
 }
 static int64_t fdiv(int64_t a, int64_t b) { return a >= 0 ? a / b : -((b - 1 - a) / b); }
-typedef struct { const float *c; float *x, *ct; const box *b; const int64_t *k0; const int64_t (*o)[3]; int64_t P; uint64_t seed; } tij;
-static void tile_in(void *cx, int64_t i)   /* tile i: its noise, and c, mirrored where the box ends */
+typedef struct { const float *c; float *x, *ct; const box *b; const int64_t *k0; const int64_t (*o)[3]; const int64_t *P; uint64_t seed; } tij;
+static void tile_in(void *cx, int64_t i)   /* plane i of a batch of tiles: its noise, and c, mirrored where the box ends */
 {
     const tij *j = cx;
-    const int64_t P = j->P, *n = j->b->n;
-    float *x = j->x + i * P * P * P, *c = j->ct + i * P * P * P;
-    for (int64_t z = 0; z < P; z++) for (int64_t y = 0; y < P; y++) for (int64_t q = 0; q < P; q++, x++, c++) {
+    const int64_t *P = j->P, *n = j->b->n, z = i % P[0];
+    i /= P[0];
+    float *x = j->x + (i * P[0] + z) * P[1] * P[2], *c = j->ct + (i * P[0] + z) * P[1] * P[2];
+    for (int64_t y = 0; y < P[1]; y++) for (int64_t q = 0; q < P[2]; q++, x++, c++) {
         const int64_t a[3] = {j->o[i][0] + z, j->o[i][1] + y, j->o[i][2] + q};
         int64_t e[3];
         for (int d = 0; d < 3; d++) { e[d] = a[d] - j->k0[d]; if (e[d] < 0) e[d] = -e[d]; if (e[d] >= n[d]) e[d] = 2 * n[d] - 2 - e[d]; e[d] = e[d] < 0 ? 0 : e[d] >= n[d] ? n[d] - 1 : e[d]; }
@@ -601,9 +603,12 @@ static struct { double steps, tiles, vox, net, all; } TM;
 static uint8_t *paint_box(const box *b, const char *style, uint64_t seed)
 {
     const double T0 = now();
-    const int64_t P = (int64_t)optd("--tile", 128), B = (int64_t)optd("--batch", 1), H = (int64_t)optd("--halo", 8), M = (int64_t)optd("--ramp", 16), S = P - 2 * H - M, N = b->n[0] * b->n[1] * b->n[2];
+    const int whole = optd("--whole", 0) != 0;
+    const int64_t P1 = (int64_t)optd("--tile", 128), B = whole ? 1 : (int64_t)optd("--batch", 1), H = (int64_t)optd("--halo", 8), M = (int64_t)optd("--ramp", 16), S = P1 - 2 * H - M,
+        P[3] = {whole ? b->n[0] : P1, whole ? b->n[1] : P1, whole ? b->n[2] : P1}, N = b->n[0] * b->n[1] * b->n[2];
     const int K = (int)optd("--steps", 8);
-    if (P % 16 || S < 16) die("--tile: a multiple of 16, larger than 2 halo + ramp + 16", nullptr);
+    if (P[0] % 16 || P[1] % 16 || P[2] % 16) die("a tile's sides (--whole: the box's) have to be multiples of 16", nullptr);
+    if (!whole && S < 16) die("--tile: larger than 2 halo + ramp + 16", nullptr);
     /* the style */
     float ss[MAXSTY] = {0}, sc[MAXSTY] = {0};
     char s1[64], s2[64] = "";
@@ -627,7 +632,7 @@ static uint8_t *paint_box(const box *b, const char *style, uint64_t seed)
     if (is >= 0) ss[is] = 1;
     if (ic >= 0) sc[ic] = 1;
     /* R */
-    const rpar R = {optd("--rs", 2), optd("--rk", 3), optd("--rn", .05)};
+    const rpar R = {optd("--rs", 1.5), optd("--rk", 3), optd("--rn", .05)};
     box_greys(b, &air, &pap);
     float *a = xm((size_t)N * 4), *t = xm((size_t)N * 4);
     for (int64_t i = 0; i < N; i++) a[i] = b->ct[i] ? (float)((b->ct[i] - air) / (pap - air)) : 0;
@@ -637,21 +642,22 @@ static uint8_t *paint_box(const box *b, const char *style, uint64_t seed)
     nzj nj = {a, t, b, {k0[0], k0[1], k0[2]}, mix(seed + 7001), R.n};
     pfor(b->n[0], noise_plane, &nj);
     /* tiles at whole multiples of S in the scroll's own voxels; each answers for its inside, H from its faces, and fades over M */
-    for (int d = 0; d < 3; d++) lo[d] = fdiv(k0[d] - H - M, S), hi[d] = fdiv(k0[d] + b->n[d] - 1 - H, S), m *= hi[d] - lo[d] + 1;
+    for (int d = 0; d < 3; d++) lo[d] = whole ? 0 : fdiv(k0[d] - H - M, S), hi[d] = whole ? 0 : fdiv(k0[d] + b->n[d] - 1 - H, S), m *= hi[d] - lo[d] + 1;
     int64_t (*o)[3] = xm((size_t)(m + B) * sizeof *o), q = 0;
     for (int64_t z = lo[0]; z <= hi[0]; z++) for (int64_t y = lo[1]; y <= hi[1]; y++) for (int64_t x = lo[2]; x <= hi[2]; x++) o[q][0] = z * S, o[q][1] = y * S, o[q++][2] = x * S;
+    if (whole) memcpy(o[0], k0, sizeof *o);
     for (int64_t i = m; i < m + B; i++) memcpy(o[i], o[m - 1], sizeof *o);
-    float *sum = calloc((size_t)N, 4), *W = xm((size_t)P * 4);
+    float *sum = calloc((size_t)N, 4), *W = xm((size_t)(P[0] + P[1] + P[2]) * 4), *WZ = W, *WY = W + P[0], *WX = WY + P[1];
     if (!sum) die("no memory", nullptr);
-    for (int64_t i = 0; i < P; i++) { const int64_t e = i < P - 1 - i ? i : P - 1 - i; const double u = ((double)(e - H) + .5) / (double)M; W[i] = (float)(u <= 0 ? 0 : u >= 1 ? 1 : u); }
-    const int64_t PP = P * P * P, s5[5] = {B, 1, P, P, P}, s1a[5] = {1, 1, 1, 1, 1};
+    for (int d = 0, q1 = 0; d < 3; d++) for (int64_t i = 0; i < P[d]; i++) { const int64_t e = i < P[d] - 1 - i ? i : P[d] - 1 - i; const double u = ((double)(e - H) + .5) / (double)M; W[q1++] = (float)(whole || u >= 1 ? 1 : u <= 0 ? 0 : u); }
+    const int64_t PP = P[0] * P[1] * P[2], s5[5] = {B, 1, P[0], P[1], P[2]}, s1a[5] = {1, 1, 1, 1, 1};
     float *x = nt_host_alloc((size_t)(B * PP) * 4), *c = nt_host_alloc((size_t)(B * PP) * 4), *y = nt_host_alloc((size_t)(B * PP) * 4);
     float *rp = xm((size_t)B * NRP * 4), *fr = xm((size_t)B * FOUR * 4), *bs = xm((size_t)B * MAXSTY * 4), *bc = xm((size_t)B * MAXSTY * 4);
     for (int64_t i = 0; i < B; i++) rp_of(&R, rp + i * NRP), memcpy(bs + i * MAXSTY, ss, sizeof ss), memcpy(bc + i * MAXSTY, sc, sizeof sc);
     const double D = PI / 2 / K, cd = cos(D), sd = sin(D);
     for (int64_t i = 0; i < m; i += B) {
         tij tj = {t, x, c, b, k0, o + i, P, mix(seed + 9001)};
-        pfor(B, tile_in, &tj);
+        pfor(B * P[0], tile_in, &tj);
         const double t1 = now();
         for (int k = 0; k < K; k++) {
             const float fc = (float)cd, fs = (float)sd;
@@ -665,15 +671,15 @@ static uint8_t *paint_box(const box *b, const char *style, uint64_t seed)
             float *h = x; x = y, y = h;
         }
         TM.net += now() - t1, TM.steps += K;
-        for (int64_t j = 0; j < B && i + j < m; j++) for (int64_t z = 0; z < P; z++) {
+        for (int64_t j = 0; j < B && i + j < m; j++) for (int64_t z = 0; z < P[0]; z++) {
             const int64_t zz = o[i + j][0] + z - k0[0];
-            if (zz < 0 || zz >= b->n[0] || W[z] <= 0) continue;
-            for (int64_t yy = 0; yy < P; yy++) {
+            if (zz < 0 || zz >= b->n[0] || WZ[z] <= 0) continue;
+            for (int64_t yy = 0; yy < P[1]; yy++) {
                 const int64_t y1 = o[i + j][1] + yy - k0[1];
-                if (y1 < 0 || y1 >= b->n[1] || W[yy] <= 0) continue;
-                const float w = W[z] * W[yy], *s = x + ((j * P + z) * P + yy) * P;
+                if (y1 < 0 || y1 >= b->n[1] || WY[yy] <= 0) continue;
+                const float w = WZ[z] * WY[yy], *s = x + ((j * P[0] + z) * P[1] + yy) * P[2];
                 float *u = sum + (zz * b->n[1] + y1) * b->n[2];
-                for (int64_t q1 = 0; q1 < P; q1++) { const int64_t x1 = o[i + j][2] + q1 - k0[2]; if (x1 >= 0 && x1 < b->n[2]) u[x1] += w * W[q1] * s[q1]; }
+                for (int64_t q1 = 0; q1 < P[2]; q1++) { const int64_t x1 = o[i + j][2] + q1 - k0[2]; if (x1 >= 0 && x1 < b->n[2]) u[x1] += w * WX[q1] * s[q1]; }
             }
         }
     }
@@ -743,7 +749,7 @@ int main(int argc, char **argv)
     if (!strcmp(argv[1], "coarse")) {
         box b = box_load(argv[2]);
         const int64_t N = b.n[0] * b.n[1] * b.n[2];
-        const rpar R = {optd("--rs", 2), optd("--rk", 3), optd("--rn", .05)};
+        const rpar R = {optd("--rs", 1.5), optd("--rk", 3), optd("--rn", .05)};
         double air, pap;
         box_greys(&b, &air, &pap);
         float *a = xm((size_t)N * 4), *t = xm((size_t)N * 4);
