@@ -55,8 +55,10 @@ static const char *boxtxt(boxf *b)
     FILE *f = fopen(p, "r");
     if (!f) return "has no box.txt";
     long long n[3] = {0}, s = -1;
-    while (fgets(l, sizeof l, f)) sscanf(l, "um %lf", &b->um), sscanf(l, "n %lld %lld %lld", n, n + 1, n + 2), sscanf(l, "scroll %299s", name), sscanf(l, "seed %lld", &s);
+    int real = 0;
+    while (fgets(l, sizeof l, f)) sscanf(l, "um %lf", &b->um), sscanf(l, "n %lld %lld %lld", n, n + 1, n + 2), sscanf(l, "scroll %299s", name), sscanf(l, "seed %lld", &s), real |= !strncmp(l, "real", 4);
     fclose(f);
+    if (real) return "is of a real scan";
     if (!*name || s < 0) return "has no `scroll` and `seed` line of ours: not a synthetic box";
     if (!strncasecmp(name, "pherc", 5) || !strncasecmp(name, "paris", 5) || strcasestr(name, "scan")) return "carries a real scroll's name";
     for (int a = 0; a < 3; a++) { b->n[a] = n[a]; if (n[a] < 32 || n[a] % 2) return "has no size, or an odd one"; }
@@ -342,7 +344,7 @@ static int make(win *w, int q, uint64_t seed, int aug, double conv)
     if (!rc) {
         /* window cell i of its axis a -> the box's voxel along pm[a] */
 #define POS(a, i) (o[pm[a]] + ((fl >> (a) & 1 ? (double)S - 1 - (i) : (double)(i)) + .5) * st - .5)
-        const int ss = st > 1.15 ? 2 : 1;
+        const int ss = st > 1.4 ? 2 : 1;   /* (under that the scan's own blur keeps plain reading honest) */
         int64_t *ix[3], cs[3] = {ec[1] * ec[2], ec[2], 1};
         float *fx[3];
         for (int a = 0; a < 3; a++) {
