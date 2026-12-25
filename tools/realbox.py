@@ -1,27 +1,69 @@
 """realbox.py box SCROLL/volumes/VOLUME LEVEL Z Y X NZ NY NX OUT    a box of real CT, only through tools/vcbox.py, which refuses reserved regions, PHerc0332 and the DLS scans: OUT/ct.u8 (raw u8, z y x) and OUT/box.txt
 realbox.py painter RANKS OUTDIR [STYLE..]                         the boxes of data/painter.tsv up to rank RANKS (of those styles): OUTDIR/STYLE_rN
 realbox.py ladder OUTDIR [NAME..]                                 the development boxes of data/ladder.tsv: OUTDIR/NAME. For scoring only: no net trains on them, the painter neither
+  --raw before OUTDIR (box, painter, ladder)                      the organisers' own scan from their open bucket, not the volcomp copy (q 8: detail under some 4 voxels is lost). A scan that is not open there is left out and listed at the end
 realbox.py check                                                  every row of data/painter.tsv, data/ladder.tsv and data/real.tsv against vcbox.py's rule and against each other; exit 1 if one is not allowed
 box.txt says "real SCROLL/VOLUME level L", never "scroll NAME": the unrolling nets' loader wants a "scroll" line and refuses these. Needs out/ctbox (sh build.sh ctbox with NWC set), or CTBOX."""
-import os, shutil, subprocess, sys
+import json, os, shutil, subprocess, sys, time, urllib.error, urllib.request
+from concurrent.futures import ThreadPoolExecutor
 H = os.path.dirname(os.path.abspath(__file__)); D = os.path.join(H, "..", "data"); sys.path.insert(0, H)
 from vcbox import allowed, GP
 def table(f):
     L = [l.rstrip("\n").split("\t") for l in open(os.path.join(D, f), encoding="utf-8") if l.strip() and l[0] != "#"]; return [dict(zip(L[0], r)) for r in L[1:]]
-def box(z, lv, o, n, out):
-    if os.path.exists(out + "/ct.u8") and os.path.getsize(out + "/ct.u8") == n[0] * n[1] * n[2]: return
+BUCKET = "https://vesuvius-challenge-open-data.s3.us-east-1.amazonaws.com/"; RAW = "--raw" in sys.argv; META, SHUT = {}, {}
+def get(u):
+    """the object, or None where there is none"""
+    for t in range(8):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "zarr-fetch"}), timeout=60) as r:
+                b = r.read()
+                if len(b) == int(r.headers["Content-Length"]): return b
+        except urllib.error.HTTPError as e:
+            if e.code in (403, 404): return None
+        except OSError: pass
+        time.sleep(min(2 ** t, 20))
+    sys.exit("gave up on " + u)
+def rawbox(z, lv, o, n, out):
+    """whole chunks of 128^3 as they lie in the bucket, cut to the box; the rule first, for the chunks as widened"""
+    import numpy as np
+    lo, hi = [v // 128 for v in o], [-(-(v + k) // 128) for v, k in zip(o, n)]
+    if why := allowed(z, lv, hi[0] * 128, False): sys.exit(f"refused: {z} level {lv} up to z {hi[0] * 128}: {why}")
+    u = f"{BUCKET}{z}/{lv}"
+    if u not in META: b = get(u + "/.zarray"); META[u] = b and json.loads(b)
+    m = META[u]
+    if not m: SHUT[out] = "not open"; return False
+    if m["chunks"] != [128] * 3 or m["dtype"] != "|u1" or m["compressor"] or m.get("dimension_separator") != "/": SHUT[out] = "open, but not raw chunks of 128^3"; return False
+    if any(h * 128 > -(-s // 128) * 128 for h, s in zip(hi, m["shape"])): sys.exit(f"{z}: the box is outside the scan")
+    a = np.zeros([(h - l) * 128 for h, l in zip(hi, lo)], np.uint8); K = [(i, j, k) for i in range(lo[0], hi[0]) for j in range(lo[1], hi[1]) for k in range(lo[2], hi[2])]
+    def one(k):
+        b = get(f"{u}/{k[0]}/{k[1]}/{k[2]}"); s = tuple(slice((v - l) * 128, (v - l + 1) * 128) for v, l in zip(k, lo))
+        if b is None: return 0
+        if len(b) != 128 ** 3: sys.exit(f"{u}: a chunk of {len(b)} bytes")
+        a[s] = np.frombuffer(b, np.uint8).reshape(128, 128, 128); return 1
+    with ThreadPoolExecutor(32) as e: got = sum(e.map(one, K))
+    if not got: SHUT[out] = "no chunk there"; return False
+    s = tuple(slice(p - l * 128, p - l * 128 + q) for p, l, q in zip(o, lo, n)); a[s].tofile(out + "/ct.u8.part"); os.replace(out + "/ct.u8.part", out + "/ct.u8"); print(f"{got} of {len(K)} chunks", end=" "); return True
+def volbox(z, lv, o, n, out):
     x = next((p for p in (os.environ.get("CTBOX"), H + "/../out/ctbox.exe", H + "/../out/ctbox") if p and os.path.exists(p)), None) or sys.exit("no out/ctbox: NWC=.. sh build.sh ctbox")
     os.makedirs(out, exist_ok=True); r = subprocess.run([sys.executable, H + "/vcbox.py", z, str(lv), *map(str, o), *map(str, n), out + "/z.zarr"], capture_output=True, text=True)
     if r.returncode: sys.exit("refused or failed: " + r.stderr.strip())
     a = [int(v) for v in open(out + "/z.zarr/box.txt").read().split(" at ")[1].split()[:3]]   # widened to whole chunks: cut back
     subprocess.run([os.path.abspath(x), out + "/z.zarr", *(str(p - q) for p, q in zip(o, a)), *map(str, n), out + "/ct.part"], check=True); os.replace(out + "/ct.part", out + "/ct.u8"); shutil.rmtree(out + "/z.zarr")
+def box(z, lv, o, n, out):
+    if os.path.exists(out + "/ct.u8") and os.path.getsize(out + "/ct.u8") == n[0] * n[1] * n[2]: return
+    if RAW:
+        os.makedirs(out, exist_ok=True)
+        if not rawbox(z, lv, o, n, out): print(f"LEFT OUT {out}: {SHUT[out]}", flush=True); return
+    else: volbox(z, lv, o, n, out)
     s, v = z.split("/volumes/"); um = float(v.split("-")[1][:-2]) * 2 ** lv
-    open(out + "/box.txt", "w").write(f"um {um:.4f}\norg {' '.join(f'{p * um / 1000:.4f}' for p in o)}\nn {' '.join(map(str, n))}\nreal {s}/{v} level {lv}\nat {' '.join(map(str, o))}\n"); print(out, flush=True)
+    open(out + "/box.txt", "w").write(f"um {um:.4f}\norg {' '.join(f'{p * um / 1000:.4f}' for p in o)}\nn {' '.join(map(str, n))}\nreal {s}/{v} level {lv}\nat {' '.join(map(str, o))}\n{'source raw' if RAW else 'source volcomp'}\n"); print(out, flush=True)
 def row(r): return f"{r['scroll']}/volumes/{r['volume']}", int(r["level"]), [int(r[k]) for k in "zyx"]
 def main():
-    a = sys.argv[1:]
+    a = [v for v in sys.argv[1:] if v != "--raw"]
     if a[:1] == ["box"] and len(a) == 10: box(a[1].strip("/"), int(a[2]), list(map(int, a[3:6])), list(map(int, a[6:9])), a[9])
     elif a[:1] == ["painter"] and len(a) > 2:
+        lad = {r["scroll"] for r in table("real.tsv") if "ladder" in r["use"]} | {r["scroll"] for r in table("ladder.tsv")}
+        if x := [r["scroll"] for r in table("painter.tsv") if r["scroll"] in lad or r["scroll"] == "PHerc0332"]: sys.exit(f"refused: data/painter.tsv has boxes of {x}")
         for r in table("painter.tsv"):
             if int(r["rank"]) <= int(a[1]) and (len(a) == 3 or r["style"] in a[3:]): z, lv, o = row(r); box(z, lv, o, [int(r["side"])] * 3, f"{a[2]}/{r['style']}_r{r['rank']}")
     elif a[:1] == ["ladder"] and len(a) > 1:
@@ -36,4 +78,6 @@ def main():
             if r["scroll"] == "PHerc0332" or ("ladder" in r["use"] and "paint" in r["use"]) or ("out" in r["use"].split(",")) and "fit" in r["use"].split(","): bad.append((r["scroll"], r["use"]))
         print(f"{len(P)} painter boxes of {len({r['scroll'] for r in P})} scrolls, {len(L)} ladder boxes, {len(R)} scans: {len(bad)} not allowed", *bad, sep="\n"); sys.exit(bool(bad))
     else: sys.exit(__doc__)
-main()
+if __name__ == "__main__":
+    main()
+    if RAW: print(f"{len(SHUT)} boxes left out, not open as raw", *(f"  {k}: {v}" for k, v in SHUT.items()), sep="\n")

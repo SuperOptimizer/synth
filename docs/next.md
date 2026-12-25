@@ -39,8 +39,10 @@ the smaller scrolls, which have crushed cleanly; it does not depend on this step
 
 ### 2. The painter
 
-    python3 tools/realbox.py check && python3 tools/realbox.py painter 6 /data/paint
-    out/paint train --list data/painter.tsv --data /data/paint --out /data/painter --patch 96 --batch 8 --steps 40000 --lr 2e-4 --warm 1000 --save 1000 --threads 8
+    python3 tools/realbox.py check && python3 tools/realbox.py painter --raw 6 /data/paint $(grep -v '^#' data/painter.tsv | awk '$5 > 8 { print $11 }' | sort -u)
+    out/paint train --list data/painter.tsv --data /data/paint --out /data/painter --codec 1 --patch 96 --batch 8 --steps 40000 --lr 2e-4 --warm 1000 --save 1000 --threads 8
+
+`--raw`: the organisers' own scan (every box of the list is open there), not the volcomp copies, which lose detail under some 4 voxels at their quality of 8. Raw scans have no coder's faces (steps at 16^3 faces are 1.00 of the others), so `--codec 1` counts every voxel.
 
 **Stop when** the loss is not under .4 by step 5,000 (the trial had .25 after 6,000 smaller steps), is not a number, or the mean over 2,000 steps has not fallen for 10,000. At steps 10,000 and 40,000 paint 24 boxes of a crushed scroll: `make.sh` with `NET`, step 3's command with one seed.
 **It is good enough when** at least 9 of 10 boxes pass the check, and `paintcheck.py like` tells painted from real boxes less surely than simple ones by more than .05 of AUC (now: .992 against .999). If the first fails, `--rs 1.2`, and if that fails too, the painted arm is left out. If only the second fails,
@@ -55,7 +57,7 @@ the arm is run all the same: the canary decides, not the classifier.
 
 Eight scrolls of 24 boxes, as many as the old generator's arm gets, and two to check on. One such scroll (3.5 million points) crushed in some 8 minutes of the laptop's card. Thickness and spacing are drawn by the seed. Every box's style is a fitted one of no ladder scroll.
 **Stop when** more than two seeds fail, or painted.txt has under 170 boxes: then the arms are no longer alike; take the same boxes out of simple.txt.
-**Before step 5:** `python3 tools/measure.py` on five boxes of each scroll against docs/style-measured.md, and a look at them. The leak test (can the turn be read off the greys alone?) has only been run on plain spirals (`tests/render.sh`); do it again here on crushed boxes.
+**Before step 5:** `python3 tools/measure.py` on five boxes of each scroll against docs/style-measured.md, and a look at them. The leak test on crushed boxes: `python3 tools/leak.py simple.txt` (can the turn be read off the greys alone, beyond what the sheet's shape explains?). On 18 boxes of three small scrolls r was .14; .8 grey more a turn, planted, gave .33 and is caught.
 
 ### 4 and 5. The canary
 
