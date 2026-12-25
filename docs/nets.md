@@ -15,7 +15,7 @@ A cube of CT in (192^3 voxels at first), out at half resolution:
 | sure | that its own steps 12 voxels on are right to .3 of a turn | whether they are; where `see` is low the wanted answer is no: "cannot tell" |
 
 - **The net.** 2^3 voxels made channels, then a U-Net of 32, 64, 128 and 256 channels at 1/2, 1/4, 1/8 and 1/16 with six transformer blocks (288 wide, 12^3 cells, places by RoPE) at the bottom, so every cell sees the whole
-  box from the first layer down there. The phase is a sum of three maps, coarse to fine. 12.55 M parameters.
+  box from the first layer down there. (Whether that reaches the answer: "The dead way up", below.) The phase is a sum of three maps, coarse to fine. 12.55 M parameters.
 - **The sign.** Which way the phase grows is the net's to choose, but a net that starts from nothing would choose differently in every box and learn nothing. For the first 15 % of the steps the sign in which turns grow along one fixed
   slanting line is made cheaper, the more so the clearer that is; after that the better sign counts, as in max's `wsmtrain`.
 - **What counts.** Papyrus fully, times `--touch` where it touches the next sheet, half where crushed, gaps by `--gap`, everything times `see` / 255. Half of the windows are the one of four with the most contact.
@@ -54,6 +54,26 @@ not seen, of the same generator; the last checkpoint, not the best.
 
 **Reading the ladder's table:** a net that says nothing (a flat phase) looks excellent in the one-sheet rows: after 60 steps ours had .018 wrong there, and .977 wrong between two sheets, with .08 of the turns kept. Read the two-sheet row and
 "turns kept" first.
+
+## The dead way up (found on 25 December 2026, after four arms had been trained)
+
+In every net trained for 60,000 steps on this program's scrolls (`simple-1`, `frayed-1`, `frayed-2`) the block that brings the coarse levels' findings back up to 1/8 had stopped learning: 99.7 to 99.9 % of its weights had a gradient under 1e-7
+(root of Adam's second moment). With its output set to zero, `simple-1` and `frayed-1` score the same to the last printed digit. So what these nets see over the whole window reached the answer only through the coarse phase, one number a cell of
+16 voxels. `old-1` (the old generator's boxes) kept 82 % of that block alive, and gets worse without it.
+
+- **Why:** what the attention adds grows without bound (root mean square 15 to 31, where the way down carries about 1), and `u3` made of it -50 to -75 in every channel. Added to the way down and put through a silu, that is exactly zero, and no
+  gradient comes back. The training loss goes on falling, through the fine levels alone.
+- **When:** early. On the frayed boxes 7 % of the block's weights were dead at step 1,500, 29 % at 2,000, 80 % at 2,500.
+- **The mend, `--bridge 1`:** what comes up from a coarser level is normalised (group norm, 8 groups, no parameters) before it is added. Adam's eps of 1e-15 instead of 1e-8 does not help by itself: 76 % dead at step 2,500.
+
+| 3,000 steps on the frayed boxes, seed 1; 24 windows of unseen ones | block at 1/8 dead at step 2,500 | next sheet right | the same with the way up cut out | over half a turn off at 12 voxels | cut out |
+|---|---|---|---|---|---|
+| as it was | 80 % | .784 | .784 | .069 | .069 |
+| `--eps 1e-15` | 76 % | .742 | .742 | .075 | .075 |
+| `--bridge 1` | 0 % | .828 | .745 | .052 | .066 |
+
+One seed, and a twentieth of a run: it shows that the way up lives and is used, not yet how much a whole run gains. `--bridge` is off unless asked for, so that the arms of 25 December stay comparable.
+**Every save now prints a line `dead STEP:`** with the share of weights under 1e-7 by level, and says `IS DEAD` for a level over half dead. Read it in the first 5,000 steps.
 
 ## Boxes drawn while training
 

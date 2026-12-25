@@ -1,6 +1,6 @@
 /* cube: the cube net. It learns to unroll from random weights on synthetic boxes alone (docs/interfaces.md; docs/nets.md) and writes its answers as max's `wsm tiles` does, so that max's tools/uw goes on from there.
 
-     cube train LIST OUT [--val LIST] [--steps 20000] [--lr 4e-4] [--batch 1] [--side 192] [--w 32] [--att 6] [--minutes M: stop and save after so long; the same command goes on] [--warmup 200]
+     cube train LIST OUT [--val LIST] [--steps 20000] [--lr 4e-4] [--batch 1] [--side 192] [--w 32] [--att 6] [--bridge 0|1: what comes up from a coarser level normalised] [--eps 1e-8: Adam's] [--minutes M: stop and save after so long; the same command goes on] [--warmup 200]
         [--scale .8,1.25] [--hard .5] [--touch 2] [--gap .2] [--circ .2] [--perm 1] [--grey 1] [--val-n 16] [--val-every 1000] [--save 1000] [--workers 4] [--seed 1] [--fixed N: the same N windows for ever]
         LIST: a box folder a line; or "scr FILE.scr [um [render's options]]": boxes of that scroll at random places, drawn by render (CUBE_RENDER, default out/render) while training:
         [--pool 64] boxes are kept (in CUBE_TMP, 90 MB each), and a new one drawn for every [--fresh 24] windows taken, [--round 8] in one run of render: the first step and the end wait for such a round
@@ -41,7 +41,7 @@ static int isn(float x) { uint32_t u; memcpy(&u, &x, 4); return (u & 0x7fffffffu
 
 enum { M_PAP = 1, M_IN = 2, M_OUT = 4, M_FUSED = 8, M_PARTED = 16, M_CRUSHED = 32, M_FLAKE = 64, M_MISSING = 128 };
 static int64_t S = 192, H = 96, H3 = 96 * 96 * 96, S3 = 192 * 192 * 192;
-static int WID = 32, ATT = 6;
+static int WID = 32, ATT = 6, BRIDGE;   /* BRIDGE 1: what comes up from a coarser level is normalised before it is added (see bridge()) */
 static void side(int64_t s) { if (s < 32 || s % 16 || s > 512) die("--side: a multiple of 16, 32 to 512", nullptr); S = s, H = s / 2, H3 = H * H * H, S3 = S * S * S; }
 
 /* ---- boxes ---- */
@@ -518,6 +518,9 @@ static nt attn(nt x, int k, const float *pos)
     return nt_attn_block(x, &p);
 }
 static nt up2(nt x) { return nt_upsample_nearest(x, (int[]){2, 2, 2}); }
+/* What comes up from a coarser level, before it is added. With BRIDGE it has mean 0 and spread 1 over each eighth of its channels. Without, it can drift far below zero in every channel; the silu at the end of the block it goes into then
+   passes nothing on and no gradient comes back: so died the way up at 1/8 in every net of 25 December 2026 that was trained on this program's scrolls (docs/nets.md). No parameters of its own: the other weights start as they would without */
+static nt bridge(nt x) { return BRIDGE ? nt_group_norm(x, 8, nullptr, nullptr, 1e-5) : x; }
 typedef struct { nt ph, band, sheet, sure, q; } outs;   /* [B][1 or 6][H^3]; band, sheet, sure: logits */
 static outs net(const uint8_t *u, const float *ms, int64_t B, nt *fg)
 {
@@ -541,10 +544,10 @@ static outs net(const uint8_t *u, const float *ms, int64_t B, nt *fg)
         d = nt_add(d, conv(nt_reshape(nt_transpose(t, 1, 2), 5, (int64_t[]){B, C, D, D, D}), "tout", 8 * w, 1, 1, 1, .7));
     }
     nt p4 = conv(d, "p4", 1, 1, 1, 1, .1);   /* the phase coarse to fine */
-    c = res(nt_add(c, conv(up2(d), "u3", 4 * w, 1, 1, 0, .7)), "r3", 4 * w);
+    c = res(nt_add(c, bridge(conv(up2(d), "u3", 4 * w, 1, 1, 0, .7))), "r3", 4 * w);
     nt p3 = conv(c, "p3", 1, 1, 1, 1, .1);
-    b = res(nt_add(b, conv(up2(c), "u2", 2 * w, 1, 1, 0, .7)), "r2", 2 * w);
-    a = res(nt_add(a, conv(up2(b), "u1", w, 1, 1, 0, .7)), "r1", w);
+    b = res(nt_add(b, bridge(conv(up2(c), "u2", 2 * w, 1, 1, 0, .7))), "r2", 2 * w);
+    a = res(nt_add(a, bridge(conv(up2(b), "u1", w, 1, 1, 0, .7))), "r1", w);
     nt h = nt_silu(gn(conv(a, "h", w, 3, 1, 0, 1), "hn")), o = conv(h, "out", 10, 1, 1, 1, .3);
     const int64_t hh[3] = {H, H, H};
     outs r;
@@ -696,7 +699,7 @@ static void netconf(const char *ckpt)   /* the sizes beside the weights */
     snprintf(s ? s + 1 : p, 16, "net.txt");
     FILE *f = fopen(p, "r");
     if (!f) die("no sizes of the net:", p);
-    while (fgets(l, sizeof l, f)) sscanf(l, "w %d", &WID), sscanf(l, "att %d", &ATT);
+    while (fgets(l, sizeof l, f)) sscanf(l, "w %d", &WID), sscanf(l, "att %d", &ATT), sscanf(l, "bridge %d", &BRIDGE);
     fclose(f);
 }
 static void netload(const char *ckpt)   /* inside a step, after net() */
@@ -726,18 +729,48 @@ static void *worker(void *)
         if (atomic_fetch_sub(&WQ[s % NQ].left, 1) == 1) atomic_store(&WQ[s % NQ].full, 1);
     }
 }
+/* which part of a net has stopped learning: by level, the share of weights whose gradient (root of Adam's second moment) is under 1e-7. lev: a parameter's level by its name, given in the order they are to be printed */
+static const char *level(const char *nm)
+{
+    static const struct { const char *p, *l; } L[] = {{"in.", "down2"}, {"inn.", "down2"}, {"e1.", "down2"}, {"d2.", "down4"}, {"e2.", "down4"}, {"e2b.", "down4"}, {"d3.", "down8"}, {"e3.", "down8"}, {"e3b.", "down8"}, {"d4.", "down16"}, {"e4.", "down16"},
+        {"p4.", "phase16"}, {"u3.", "up8"}, {"r3.", "up8"}, {"p3.", "phase8"}, {"u2.", "up4"}, {"r2.", "up4"}, {"u1.", "up2"}, {"r1.", "up2"}};
+    for (size_t i = 0; i < sizeof L / sizeof *L; i++) if (!strncmp(nm, L[i].p, strlen(L[i].p))) return L[i].l;
+    return nm[0] == 't' ? "attention" : "out";
+}
+static void dead(const nt_opt *o, const char *(*lev)(const char *), int64_t step)
+{
+    const char *nm[64];
+    double all[64] = {0}, low[64] = {0}, c = 1 - pow(o->beta2, (double)o->t);
+    int k = 0;
+    if (o->bits == 8) return;
+    for (int i = 0; i < o->n; i++) {
+        const char *l = lev(REG[i].nm);
+        const int64_t m = nt_numel(o->v[i]);
+        float *v = xm(4 * (size_t)m);
+        int j = 0;
+        while (j < k && strcmp(nm[j], l)) j++;
+        if (j == k) { if (k == 64) { free(v); continue; } nm[k++] = l; }
+        nt_param_get(o->v[i], v), all[j] += (double)m;
+        for (int64_t q = 0; q < m; q++) low[j] += (double)v[q] < 1e-14 * c;
+        free(v);
+    }
+    printf("dead %lld: weights with a gradient under 1e-7, %%:", (long long)step);
+    for (int j = 0; j < k; j++) printf(" %s %.1f", nm[j], 100 * low[j] / all[j]);
+    for (int j = 0; j < k; j++) if (low[j] > .5 * all[j]) printf(" | %s IS DEAD", nm[j]);
+    printf("\n"), fflush(stdout);
+}
 static int cmd_train(int argc, char **argv)
 {
     if (argc < 4) return fprintf(stderr, "usage: the head of src/cube.c\n"), 2;
     const char *out = argv[3], *vl = nullptr;
     int64_t warm = 200, save = 1000, ve = 1000, sd = 192;
     int nw = 4;
-    double lr = 4e-4, mins = 0, wd = .01, ema = .999;
+    double lr = 4e-4, mins = 0, wd = .01, ema = .999, eps = 1e-8;
     VN = 16;
     for (int i = 4; i < argc; i += 2) {
         const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : nullptr;
         if (!v) die("no value for", a);
-        const struct { const char *n; double *d; int64_t *l; int *i; } O[] = {{"--steps", .l = &STEPS}, {"--lr", .d = &lr}, {"--batch", .l = &BATCH}, {"--side", .l = &sd}, {"--w", .i = &WID}, {"--att", .i = &ATT}, {"--minutes", .d = &mins},
+        const struct { const char *n; double *d; int64_t *l; int *i; } O[] = {{"--steps", .l = &STEPS}, {"--lr", .d = &lr}, {"--batch", .l = &BATCH}, {"--side", .l = &sd}, {"--w", .i = &WID}, {"--att", .i = &ATT}, {"--bridge", .i = &BRIDGE}, {"--eps", .d = &eps}, {"--minutes", .d = &mins},
             {"--warmup", .l = &warm}, {"--hard", .d = &HARD}, {"--touch", .d = &TOUCH}, {"--gap", .d = &GAP}, {"--circ", .d = &CIRC}, {"--perm", .i = &PERM}, {"--grey", .i = &GREY}, {"--val-n", .i = &VN}, {"--val-every", .l = &ve},
             {"--save", .l = &save}, {"--workers", .i = &nw}, {"--fixed", .i = &FIXED}, {"--pool", .i = &NPOOL}, {"--fresh", .i = &FRESH}, {"--round", .i = &ROUND}, {"--wd", .d = &wd}, {"--ema", .d = &ema}};
         size_t k = 0;
@@ -757,7 +790,7 @@ static int cmd_train(int argc, char **argv)
     snprintf(p, sizeof p, "%s/net.txt", out);
     FILE *f = fopen(p, "w");
     if (!f) die("cannot write", p);
-    fprintf(f, "w %d\natt %d\nside %lld\nsteps %lld\ntrained on %d synthetic boxes or scrolls: %s\n", WID, ATT, (long long)S, (long long)STEPS, NB[0], argv[2]), fclose(f);
+    fprintf(f, "w %d\natt %d\nbridge %d\nside %lld\nsteps %lld\ntrained on %d synthetic boxes or scrolls: %s\n", WID, ATT, BRIDGE, (long long)S, (long long)STEPS, NB[0], argv[2]), fclose(f);
     snprintf(p, sizeof p, "%s/last.nwc", out), snprintf(nn, sizeof nn, "%s/net.nwc", out);
     for (int i = 0; i < NQ; i++) WQ[i].w = walloc(BATCH), atomic_store(&WQ[i].left, (int)BATCH);
     if (VN) valwins(1);
@@ -777,12 +810,12 @@ static int cmd_train(int argc, char **argv)
         snprintf(tmp, sizeof tmp, "ema.%s", REG[i].nm), A[i] = nt_state(tmp, nt_rank(P[i]), sh);
     }
     nt_opt opt;
-    nt_opt_init(&opt, NT_ADAMW, n, P), opt.wd = wd, opt.beta2 = .99;
+    nt_opt_init(&opt, NT_ADAMW, n, P), opt.wd = wd, opt.beta2 = .99, opt.eps = eps;
     struct stat sb;
     float **hv = xm(sizeof(float *) * (size_t)n);
     for (int i = 0; i < n; i++) hv[i] = xm(4 * (size_t)nt_numel(P[i]));
     int64_t s0 = 0;
-    if (!stat(p, &sb)) { if (nt_load_opt(p, &opt)) die("cannot load", p); s0 = opt.t; }
+    if (!stat(p, &sb)) { if (nt_load_opt(p, &opt)) die("cannot load", p); s0 = opt.t, opt.eps = eps; }
     else for (int i = 0; i < n; i++) nt_param_get(P[i], hv[i]), nt_param_set(A[i], hv[i]);
     printf("cube: %d boxes or scrolls (%d to check on), net of %.2f M parameters, side %lld, batch %lld; from step %lld of %lld\n", NB[0], NB[1], (double)np / 1e6, (long long)S, (long long)BATCH, (long long)s0, (long long)STEPS), fflush(stdout);
     atomic_store(&NEXT, s0 * BATCH), atomic_store(&DONE, s0);
@@ -840,6 +873,7 @@ static int cmd_train(int argc, char **argv)
             if (nt_save_opt(tmp, &opt)) die("cannot write", tmp);
             remove(p);   /* (Windows' rename does not replace) */
             if (rename(tmp, p)) die("cannot write", p);
+            dead(&opt, level, s + 1);
             for (int i = 0; i < n; i++) nt_param_get(P[i], hv[i]);
             for (int i = 0; i < n; i++) { float *v = xm(4 * (size_t)nt_numel(P[i])); nt_param_get(A[i], v), nt_param_set(P[i], v), free(v); }
             if (nt_save(nn)) die("cannot write", nn);
