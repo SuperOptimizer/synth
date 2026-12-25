@@ -22,6 +22,8 @@ r "$O/l.scr" "$O/l96" --um 9.6 --org 2,-1,-1.6 --n 8,256,560 --labels 1 --ct 0; 
 echo "folds, and marked places"
 r "$O/f.scr" "$O/f96" --um 9.6 --org 2,-1,-1 --n 16,320,800 --labels 1 --ct 0; t fold "$O/f96"
 r "$O/m.scr" "$O/m96" --um 9.6 --org 1.9,-2.6,-2.8 --n 72,560,560 --labels 1 --ct 0; t marks "$O/m96"
+"$m" spiral "$O/h.scr" marks=1 thick=.05 pitch=.5 r0=3
+r "$O/h.scr" "$O/h96" --um 9.6 --org 2,.8,1.6 --n 32,512,448 --labels 1 --ct 0; t lost "$O/h96"
 
 echo "9.6 um against 2.4 um"
 r "$O/s.scr" "$O/s96b" --um 9.6 --org 2.0352,.4224,1.6128 --n 8,64,64 --labels 1 --ct 0

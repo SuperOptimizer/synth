@@ -23,6 +23,7 @@ typedef unsigned long long u64;
 enum { KP = 4, KV = KP + 1, KV2 = KV * KV, NATT = 4 };   /* the rays start from a KV x KV grid on each quad */
 enum { Q_CUT_U0 = 256, Q_CUT_V0 = 512, Q_RAGGED = 1024, Q_BAD = 2048 };   /* besides SQ_*: torn at the quad's first edges; not whole; stretched between pieces that have come apart: no sheet there */
 #define TOUCH .015f     /* mm: sheets nearer than this touch */
+#define LOST .1f        /* mm: how far from the last papyrus a turn can be told where the next sheet is missing */
 #define FUSE_FILL .012f /* mm: how far a fused face grows into the gap */
 
 /* ---- small vectors, order z y x ---- */
@@ -116,8 +117,8 @@ HD f3 normal(const quad *q, float a, float b, float hand)
 HD float bil(const float c[4], float a, float b) { return (c[0] * (1 - a) + c[1] * a) * (1 - b) + (c[3] * (1 - a) + c[2] * a) * b; }
 
 /* what the rays found, per point of the KV x KV grid and side (0 recto, 1 verso): q = 1 / distance to the next middle; g the gap between the faces, mm, -1: nothing within reach;
-   E the turn at the far face less the turn here; dph the same for the material's angle, -.5 .. .5. E is NaN where the gap is the core or the outside */
-typedef struct { float q, g, E, dph; } side;
+   p: is there papyrus at the far face, 0 .. 1; E the turn at the far face less the turn here; dph the same for the material's angle, -.5 .. .5. E is NaN where the gap is the core or the outside */
+typedef struct { float q, g, E, dph, p; } side;
 HD side side_at(const side *s, float a, float b, int w)   /* s: the quad's KV2 x 2 */
 {
     float x = a * KP, y = b * KP;
@@ -129,6 +130,7 @@ HD side side_at(const side *s, float a, float b, int w)   /* s: the quad's KV2 x
     r.q = c->q * w0 + d->q * w1 + d[2].q * w2 + c[2].q * w3;
     r.g = c->g < 0 || d->g < 0 || d[2].g < 0 || c[2].g < 0 ? -1 : c->g * w0 + d->g * w1 + d[2].g * w2 + c[2].g * w3;
     r.E = c->E * w0 + d->E * w1 + d[2].E * w2 + c[2].E * w3;
+    r.p = c->p * w0 + d->p * w1 + d[2].p * w2 + c[2].p * w3;
     r.dph = c->dph * w0 + d->dph * w1 + d[2].dph * w2 + c[2].dph * w3;
     return r;
 }
@@ -350,7 +352,7 @@ __global__ void k_points(geo g, int nq, f3 *pt)   /* the KV x KV points of each 
     if (k >= nq * KV2) return;
     pt[k] = place(g.q + k / KV2, (float)(k % KV2 / KV) / KP, (float)(k % KV) / KP);
 }
-DEV int ray_quad(const geo *g, const f3 *pt, unsigned qi, f3 org, const float oo[3], f3 dir, float *best, float *Tb, float *hb, float *side_b, float *cosb)
+DEV int ray_quad(const geo *g, const f3 *pt, unsigned qi, f3 org, const float oo[3], f3 dir, float *best, float *Tb, float *hb, float *side_b, float *cosb, float *there)
 {
     const quad *q = g->q + qi;
     const f3 o = F3(org.z + (oo[0] - q->o[0]), org.y + (oo[1] - q->o[1]), org.x + (oo[2] - q->o[2]));
@@ -377,7 +379,7 @@ DEV int ray_quad(const geo *g, const f3 *pt, unsigned qi, f3 org, const float oo
         const float a = (ia + u + (w ? 0 : v)) / KP, b = (ib + v + (w ? u : 0)) / KP;
         const f3 n = cross(e1, e2);
         const float l = dot(n, n), cs = l > 0 ? dot(n, dir) * g->hand / sqrtf(l) : 0;
-        *best = t, *Tb = bil(q->T, a, b), *hb = .5f * (bil(q->t, a, b) + bil(q->ply, a, b)), *side_b = cs > 0 ? -1.f : 1.f, *cosb = fabsf(cs), found = 1;   /* going with its normal: meets its recto */
+        *best = t, *Tb = bil(q->T, a, b), *hb = .5f * (bil(q->t, a, b) + bil(q->ply, a, b)), *side_b = cs > 0 ? -1.f : 1.f, *cosb = fabsf(cs), *there = q->q & SQ_MISSING ? 0.f : 1.f, found = 1;   /* going with its normal: meets its recto */
     }
     return found;
 }
@@ -392,7 +394,7 @@ __global__ void k_rays(geo g, grid G, const f3 *pt, int nq, float reach, float T
     const float h = .5f * (bil(q->t, a, b) + bil(q->ply, a, b)), T = bil(q->T, a, b), def = 1 / (2.3f * h + 1e-6f);
     int have[2] = {0, 0};
     for (int w = 0; w < 2; w++) {
-        r[w].q = def, r[w].g = -1, r[w].E = 0, r[w].dph = 0;
+        r[w].q = def, r[w].g = -1, r[w].E = 0, r[w].dph = 0, r[w].p = 1;
         if (!q->near || q->q & (SQ_FLAKE | Q_BAD)) continue;
         const f3 dir = mul(normal(q, a, b, g.hand), w ? 1.f : -1.f), org = mad(pt[k], dir, .5f * h);
         if (dot(dir, dir) < .5f) continue;
@@ -404,12 +406,12 @@ __global__ void k_rays(geo g, grid G, const f3 *pt, int nq, float reach, float T
             const float i = fabsf(dd[d]) > 1e-9f ? 1 / dd[d] : 1e30f;
             inc[d] = fabsf(G.cell * i), next[d] = fabsf(dd[d]) > 1e-9f ? ((c[d] + (dd[d] > 0)) * G.cell - od[d]) * i : 1e30f;
         }
-        float best = reach, Tb = 0, hb = 0, sb = 0, cb = 1, at = 0;
+        float best = reach, Tb = 0, hb = 0, sb = 0, cb = 1, at = 0, there = 1;
         int found = 0;
         while (at <= best) {
             if (c[0] >= 0 && c[1] >= 0 && c[2] >= 0 && c[0] < G.n[0] && c[1] < G.n[1] && c[2] < G.n[2]) {
                 const size_t ci = ((size_t)c[0] * G.n[1] + c[1]) * G.n[2] + c[2];
-                for (unsigned e = G.start[ci]; e < G.start[ci + 1]; e++) if (G.idx[e] != (unsigned)qi) found |= ray_quad(&g, pt, G.idx[e], org, q->o, dir, &best, &Tb, &hb, &sb, &cb);
+                for (unsigned e = G.start[ci]; e < G.start[ci + 1]; e++) if (G.idx[e] != (unsigned)qi) found |= ray_quad(&g, pt, G.idx[e], org, q->o, dir, &best, &Tb, &hb, &sb, &cb, &there);
             }
             const int d = next[0] < next[1] ? (next[0] < next[2] ? 0 : 2) : next[1] < next[2] ? 1 : 2;
             at = next[d], next[d] += inc[d], c[d] += st[d];
@@ -418,7 +420,7 @@ __global__ void k_rays(geo g, grid G, const f3 *pt, int nq, float reach, float T
         have[w] = 1;
         const float D = best + .5f * h, hf = hb / maxf(cb, .3f);   /* a leaning neighbour's face is met earlier */
         r[w].q = 1 / D, r[w].g = maxf(D - h - hf, 0);
-        r[w].E = Tb - T + sb * minf(hf / D, .5f), r[w].dph = wrapf(Tb - T);
+        r[w].E = Tb - T + sb * minf(hf / D, .5f), r[w].dph = wrapf(Tb - T), r[w].p = there;
         if (r[w].g > TOUCH && ((!w && sb < 0 && T < 1 && Tb < 1) || (w && sb > 0 && T > Tend - 1 && Tb > Tend - 1))) r[w].E = NAN, r[w].dph = NAN;   /* across the core; or outside, from one bulge of the last turn to the next */
     }
     if (!have[0] && have[1]) r[0].q = r[1].q;
@@ -428,7 +430,7 @@ __global__ void k_rays(geo g, grid G, const f3 *pt, int nq, float reach, float T
 
 /* ---- labels ---- */
 enum { L_NONE, L_SHEET, L_GAP, L_VOID, L_WIDE };   /* nothing known; papyrus or its place; a gap with a turn; no turn here; a gap wider than the rays reach */
-typedef struct { float *T, *ph, *uv, *w; int8_t *n; uint8_t *m, *see, *st; } lab;
+typedef struct { float *T, *ph, *uv, *w; int8_t *n; uint8_t *m, *see, *st; float *g; } lab;   /* g: how much the turn should change from here to the next cell along the normal */
 typedef struct { const float *T, *ph, *in, *core; int o[3], n[3]; double cell; } crude;   /* the coarse picture of the whole scroll, a cut of it; ph: the material's angle 0 .. 1 */
 HD float tell(const side *s, const quad *q, int w, float um, float h)   /* what contrast the face on this side has to the next sheet, 0 .. 1 */
 {
@@ -445,7 +447,7 @@ __global__ void k_label(geo g, lat L, const u64 *key, lab o, float um, float Ten
     const int x = (int)(k % L.n[2]), y = (int)(k / L.n[2] % L.n[1]), z = (int)(k / L.n[2] / L.n[1]);
     hit h;
     const unsigned cls = (unsigned)(key[k] >> 62);
-    float T = NAN, ph = NAN, U = NAN, V = NAN, W = NAN, se = 0;
+    float T = NAN, ph = NAN, U = NAN, V = NAN, W = NAN, se = 0, dT = 0;
     int m = 0, st = L_NONE;
     f3 n = F3(0, 0, 0);
     if (hit_of(&g, &L, key[k], L.o[0] + z, L.o[1] + y, L.o[2] + x, &h)) {
@@ -453,7 +455,7 @@ __global__ void k_label(geo g, lat L, const u64 *key, lab o, float um, float Ten
         const float Tm = bil(q->T, h.a, h.b), kn = floorf(Tm), fr = Tm - kn;
         const int w = h.d > 0;
         const side s = side_at(h.sd, h.a, h.b, w);
-        n = h.n;
+        n = h.n, dT = s.q * (float)L.s;
         if (cls == 3) {
             if (s.g < 0) st = (w ? Tm > Tend - 1 : Tm < 1) ? L_VOID : L_WIDE;
             else if (s.E != s.E) st = L_VOID;
@@ -465,6 +467,9 @@ __global__ void k_label(geo g, lat L, const u64 *key, lab o, float um, float Ten
                 /* T = ph + angle: the angle goes over from this sheet's to the next one's */
                 T = Tm + up, ph = T - fi, st = L_GAP, se = tell(&s, q, w, um, h.h);
                 (void)k1;
+                /* where a sheet is lost nothing says how far on the turn is: only close to the one that is left */
+                const float on = present(&g, q, h.a, h.b, w ? h.h : -h.h) ? 1.f : 0.f, off = fabsf(h.d) - h.h;
+                if (on * s.p < .999f) se *= maxf(on * clampf(1 - off / LOST, 0, 1), s.p * clampf(1 - (s.g - off) / LOST, 0, 1));
             }
         } else {
             const side s2 = side_at(h.sd, h.a, h.b, !w);
@@ -486,7 +491,7 @@ __global__ void k_label(geo g, lat L, const u64 *key, lab o, float um, float Ten
             }
         }
     }
-    o.T[k] = T, o.ph[k] = ph, o.uv[2 * k] = U, o.uv[2 * k + 1] = V, o.w[k] = W, o.m[k] = (uint8_t)m, o.see[k] = (uint8_t)(clampf(se, 0, 1) * 255 + .5f), o.st[k] = (uint8_t)st;
+    o.g[k] = dT, o.T[k] = T, o.ph[k] = ph, o.uv[2 * k] = U, o.uv[2 * k + 1] = V, o.w[k] = W, o.m[k] = (uint8_t)m, o.see[k] = (uint8_t)(clampf(se, 0, 1) * 255 + .5f), o.st[k] = (uint8_t)st;
     o.n[3 * k] = (int8_t)floorf(n.z * 127 + .5f), o.n[3 * k + 1] = (int8_t)floorf(n.y * 127 + .5f), o.n[3 * k + 2] = (int8_t)floorf(n.x * 127 + .5f);
 }
 DEV int crude_at(const crude *c, const lat *L, int z, int y, int x, float *T, float *fi)   /* 1: a turn; 0: outside or the core */
@@ -517,18 +522,42 @@ __global__ void k_crude(lat L, crude c, lab o, int last)   /* first: what lies o
     if (k >= (size_t)L.n[0] * L.n[1] * L.n[2] || (o.st[k] != L_NONE && o.st[k] != L_WIDE)) return;
     float T, fi;
     if (!crude_at(&c, &L, (int)(k / L.n[2] / L.n[1]), (int)(k / L.n[2] % L.n[1]), (int)(k % L.n[2]), &T, &fi)) o.st[k] = L_VOID;
-    else if (last || o.st[k] == L_WIDE) o.T[k] = T, o.ph[k] = T - fi, o.st[k] = L_GAP, o.see[k] = 255;
+    else if (last || o.st[k] == L_WIDE) o.T[k] = T, o.ph[k] = T - fi, o.st[k] = L_GAP, o.see[k] = 0;   /* a guess across a wide hollow, not to be asked for */
 }
-__global__ void k_spread(lat L, lab o, const float *T, const float *ph, const uint8_t *st, int open)   /* open: cells with nothing known take their neighbours' mean; else gap cells are smoothed */
+__global__ void k_spread(lat L, lab o, const float *T, const float *ph, const uint8_t *st, int stride)   /* stride 0: cells with nothing known take their neighbours' mean. Else gap cells go to the mean of what
+   lies `stride` cells away along each axis, or of the sheet that comes before that, by the distances: the turn runs evenly between the faces, without the steps between the patches of single rays */
 {
     const size_t k = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
     if (k >= (size_t)L.n[0] * L.n[1] * L.n[2]) return;
     o.T[k] = T[k], o.ph[k] = ph[k], o.st[k] = st[k];
-    if (st[k] != (open ? L_NONE : L_GAP)) return;
+    if (st[k] != (stride ? L_GAP : L_NONE)) return;
     const int x = (int)(k % L.n[2]), y = (int)(k / L.n[2] % L.n[1]), z = (int)(k / L.n[2] / L.n[1]);
+    if (stride) {
+        float s = 0, sw = 0;
+        for (int d = 0; d < 3; d++) {
+            float v[2], r[2];
+            for (int e = 0; e < 2; e++) {
+                int a = 0;
+                size_t j = k;
+                for (a = 1; a <= stride; a++) {
+                    const int t = e ? a : -a, zz = z + (d == 0 ? t : 0), yy = y + (d == 1 ? t : 0), xx = x + (d == 2 ? t : 0);
+                    if (zz < 0 || yy < 0 || xx < 0 || zz >= L.n[0] || yy >= L.n[1] || xx >= L.n[2]) return;
+                    j = ((size_t)zz * L.n[1] + yy) * L.n[2] + xx;
+                    if ((st[j] != L_SHEET && st[j] != L_GAP) || T[j] != T[j]) return;   /* next to the outside, the core or a flake: as it is */
+                    if (st[j] == L_SHEET) break;
+                }
+                v[e] = T[j], r[e] = (float)mini(a, stride);
+            }
+            const float w = 2 / (r[0] + r[1]);
+            s += w * (v[0] / r[0] + v[1] / r[1]), sw += w * (1 / r[0] + 1 / r[1]);
+        }
+        const float d = (s / sw - T[k]) * .7f;
+        o.T[k] = T[k] + d, o.ph[k] = ph[k] + d;
+        return;
+    }
     const int dz[6] = {-1, 1, 0, 0, 0, 0}, dy[6] = {0, 0, -1, 1, 0, 0}, dx[6] = {0, 0, 0, 0, -1, 1};
     float sT = 0, sf = 0, f0 = 0;
-    int c = 0;
+    int c = 0, se = 255;
     size_t from = k;
     for (int e = 0; e < 6; e++) {
         const int a = z + dz[e], b = y + dy[e], d = x + dx[e];
@@ -537,14 +566,27 @@ __global__ void k_spread(lat L, lab o, const float *T, const float *ph, const ui
         if ((st[j] != L_SHEET && st[j] != L_GAP) || T[j] != T[j]) continue;
         const float fj = T[j] - ph[j];
         if (!c) f0 = fj, from = j;
-        sT += T[j], sf += wrapf(fj - f0), c++;
+        sT += T[j], sf += wrapf(fj - f0), se = mini(se, o.see[j]), c++;
     }
     if (!c) return;
-    if (!open) { const float d = c < 6 ? 0 : (sT / c - T[k]) * .5f; o.T[k] = T[k] + d, o.ph[k] = ph[k] + d; return; }
     float a = f0 + sf / c;
     a -= floorf(a);
-    o.T[k] = sT / c, o.ph[k] = o.T[k] - a, o.st[k] = L_GAP, o.see[k] = 255;
+    o.T[k] = sT / c, o.ph[k] = o.T[k] - a, o.st[k] = L_GAP, o.see[k] = (uint8_t)se, o.g[k] = o.g[from];
     for (int e = 0; e < 3; e++) o.n[3 * k + e] = o.n[3 * from + e];   /* settled before this round: only open cells are written */
+}
+__global__ void k_steps(lat L, lab a, uint8_t *see)   /* where the turn still jumps (beside sharp folds the same place has two answers) it cannot be told */
+{
+    const size_t k = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (k >= (size_t)L.n[0] * L.n[1] * L.n[2]) return;
+    see[k] = a.see[k];
+    if (a.T[k] != a.T[k]) return;
+    const int p[3] = {(int)(k / L.n[2] / L.n[1]), (int)(k / L.n[2] % L.n[1]), (int)(k % L.n[2])};
+    const size_t by[3] = {(size_t)L.n[1] * L.n[2], (size_t)L.n[2], 1};
+    for (int d = 0; d < 3; d++) for (int e = -1; e <= 1; e += 2) {
+        if (p[d] + e < 0 || p[d] + e >= L.n[d]) continue;
+        const size_t j = e < 0 ? k - by[d] : k + by[d];
+        if (a.T[j] == a.T[j] && fabsf(a.T[j] - a.T[k]) > .1f + 2 * maxf(a.g[k], a.g[j])) see[k] = 0;
+    }
 }
 __global__ void k_cut(lat L, int pad, int nz, int ny, int nx, lab a, lab b)   /* without the margin */
 {
@@ -557,11 +599,12 @@ __global__ void k_cut(lat L, int pad, int nz, int ny, int nx, lab a, lab b)   /*
 }
 
 /* ---- the material: density at a place of the sheet, 1: solid papyrus ---- */
-#define STYLE(X) \
-    X(um, 0) X(cell_long, 160) X(cell_wide, 48) X(cell_high, 18) X(wall, 3.5) X(hollow, .62) X(fuzz, .3) X(fibre_pitch, 260) X(fibre_radius, 34) X(fibre_dense, 1.05) X(strip_wide, 14000) X(slit, .6) X(slit_open, 30) \
-    X(rough, 12) X(uneven, .12) X(grain_rate, 8) X(grain_size, 14) X(grain_dense, 3) X(blur, .7) X(fringe, .9) X(fringe_wide, 1.6) X(noise, 3) X(noise_sheet, 6) X(noise_wide, .6) X(ring, .7) X(drift, 3) X(drift_mm, 8) \
-    X(air, 52) X(sheet, 160) X(mask_mm, 1.5)
-#define X(k, d) float k;
+#define STYLE(X) /* the defaults at 9.6 um and at 2.4 um: the middles of the fitted styles of docs/style-measured.md, none of a scroll of the ladder */ \
+    X(um, 0, 0) X(cell_long, 100, 85) X(cell_wide, 30, 25) X(cell_high, 15, 16) X(wall, 3.5, 3.5) X(hollow, .56, .6) X(fuzz, .32, .32) X(fibre_pitch, 260, 260) X(fibre_radius, 34, 34) X(fibre_dense, 1.04, 1) \
+    X(strip_wide, 14000, 14000) X(slit, .6, .6) X(slit_open, 30, 30) X(rough, 12, 12.8) X(uneven, .12, .12) X(grain_rate, 73, 20) X(grain_size, 14, 14) X(grain_dense, 3, 3) \
+    X(blur, .88, 1.84) X(fringe, .9, .46) X(fringe_wide, 1.45, 2.25) X(noise, 1.6, 3.8) X(noise_sheet, 5.3, 11.6) X(noise_wide, 2, 2.46) X(ring, .7, .7) X(drift, 3, 3) X(drift_mm, 8, 8) \
+    X(air, 58, 42) X(sheet, 170, 172) X(mask_mm, 1.5, 1.5)
+#define X(k, d, e) float k;
 typedef struct { STYLE(X) } style;
 #undef X
 DEV float cells(int ia, float A, int ib, float B, float C, float sa, float sb, float sc, float hollow, float wall, float fine, unsigned seed)   /* hollow cells: ia + A, ib + B, C: the place counted in cells, sa sb sc their sizes in um as pressed */
@@ -1009,7 +1052,7 @@ static struct {
 } opt = {.um = 0, .ct = 1, .reach = 1};
 typedef struct { float *T, *ph, *uv, *w; int8_t *n; uint8_t *m, *see, *ct; } out;   /* host arrays of a layer of pieces */
 static dbuf B[40];
-enum { B_Q, B_SIDE, B_PT, B_GS, B_GI, B_LIST, B_CNT, B_ITEM, B_KEY, B_D0, B_D1, B_D2, B_D3, B_WT, B_R, B_LT, B_LP, B_LUV, B_LW, B_LN, B_LM, B_LSEE, B_LST, B_T2, B_P2, B_S2, B_CC, B_CT, B_O, B_SLOT, B_VT };
+enum { B_Q, B_SIDE, B_PT, B_GS, B_GI, B_LIST, B_CNT, B_ITEM, B_KEY, B_D0, B_D1, B_D2, B_D3, B_WT, B_R, B_LT, B_LP, B_LUV, B_LW, B_LN, B_LM, B_LSEE, B_LST, B_T2, B_P2, B_S2, B_CC, B_CT, B_O, B_SLOT, B_VT, B_LG, B_SE2 };
 static double tm[8];
 static void lap(int k, double *t) { if (opt.times) { cudaDeviceSynchronize(); const double n = now(); tm[k] += n - *t, *t = n; } }
 static void raster(geo *gp, lat L, int nq, u64 *key)
@@ -1069,7 +1112,8 @@ static void piece(const int o[3], const int n[3], out H, const int at[2], const 
     static size_t hbn;
     double t0 = now();
     const double s = opt.um * 1e-3;
-    const int fast = opt.um > 3, spread = fast ? 12 : 24, soft = 6, lp = spread + soft + 2;
+    const int fast = opt.um > 3, spread = fast ? 12 : 24, soft = fast ? 8 : 30, nsoft = fast ? 6 : 11, lp = spread + soft + 3;
+    static const int strides[2][11] = {{6, 6, 4, 4, 2, 2, 2, 1, 1, 1, 1}, {2, 2, 1, 1, 1, 1}};
     float wb[32], wf[32], wn[32];
     const int rb = weights(wb, opt.y.blur), rf = weights(wf, opt.y.fringe_wide), rn = weights(wn, opt.y.noise_wide), pad = maxi(rb + rf, rn);
     lat C = {.s = s}, L = {.s = 2 * s};
@@ -1110,7 +1154,7 @@ static void piece(const int o[3], const int n[3], out H, const int at[2], const 
         const size_t m = (size_t)L.n[0] * L.n[1] * L.n[2];
         u64 *key = room(&B[B_KEY], 8 * m);
         raster(&g, L, Q.n, key);
-        lab a = {room(&B[B_LT], 4 * m), room(&B[B_LP], 4 * m), room(&B[B_LUV], 8 * m), room(&B[B_LW], 4 * m), room(&B[B_LN], 3 * m), room(&B[B_LM], m), room(&B[B_LSEE], m), room(&B[B_LST], m)};
+        lab a = {room(&B[B_LT], 4 * m), room(&B[B_LP], 4 * m), room(&B[B_LUV], 8 * m), room(&B[B_LW], 4 * m), room(&B[B_LN], 3 * m), room(&B[B_LM], m), room(&B[B_LSEE], m), room(&B[B_LST], m), room(&B[B_LG], 4 * m)};
         k_label RUN(m)(g, L, key, a, (float)opt.um, Tend);
         cutc c;
         crude cr = {.cell = CC};
@@ -1125,14 +1169,17 @@ static void piece(const int o[3], const int n[3], out H, const int at[2], const 
         k_crude RUN(m)(L, cr, a, 0);
         lab b = a;
         b.T = room(&B[B_T2], 4 * m), b.ph = room(&B[B_P2], 4 * m), b.st = room(&B[B_S2], m);
-        for (int k = 0; k < spread + soft; k++) {
+        for (int k = 0; k < spread + nsoft; k++) {
             if (k == spread) k_crude RUN(m)(L, cr, a, 1);
-            k_spread RUN(m)(L, b, a.T, a.ph, a.st, k < spread);
+            k_spread RUN(m)(L, b, a.T, a.ph, a.st, k < spread ? 0 : strides[fast][k - spread]);
             const lab x = a; a = b, b = x;
         }
+        uint8_t *se = room(&B[B_SE2], m);
+        k_steps RUN(m)(L, a, se);
+        a.see = se;
         /* cut, then to the host */
         char *d = room(&B[B_O], 32 * nl);
-        lab z = {(float *)d, (float *)(d + 4 * nl), (float *)(d + 8 * nl), (float *)(d + 16 * nl), (int8_t *)(d + 20 * nl), (uint8_t *)(d + 23 * nl), (uint8_t *)(d + 24 * nl), NULL};
+        lab z = {(float *)d, (float *)(d + 4 * nl), (float *)(d + 8 * nl), (float *)(d + 16 * nl), (int8_t *)(d + 20 * nl), (uint8_t *)(d + 23 * nl), (uint8_t *)(d + 24 * nl), NULL, NULL};
         const int hn[3] = {n[0] / 2, n[1] / 2, n[2] / 2}, ha[2] = {at[0] / 2, at[1] / 2}, hf[2] = {full[0] / 2, full[1] / 2};
         k_cut RUN(nl)(L, lp, hn[0], hn[1], hn[2], a, z);
         ok(cudaMemcpy(hb, d, 25 * nl, cudaMemcpyDeviceToHost), "labels");
@@ -1213,7 +1260,9 @@ static void box(const char *dir, const double org[3], const double nn[3])
     snprintf(path, sizeof path, "%s/box.txt", dir);
     FILE *b = fopen(path, "wb");
     if (!b) die("cannot write %s", path);
-    fprintf(b, "um %g\norg %.6f %.6f %.6f\nn %d %d %d\nscroll %s\nseed %u\n", opt.um, o[0] * s, o[1] * s, o[2] * s, n[0], n[1], n[2], S.h.name[0] ? S.h.name : "unnamed", opt.seed);
+    const float air = opt.y.air, sheet = opt.y.sheet;   /* grey: what the painter calls air and papyrus (a histogram's cut), as fitted to 24 boxes of 6 styles, +- 10; the same in every box of a scroll */
+    fprintf(b, "um %g\norg %.6f %.6f %.6f\nn %d %d %d\nscroll %s\nseed %u\ngrey %.1f %.1f\n", opt.um, o[0] * s, o[1] * s, o[2] * s, n[0], n[1], n[2], S.h.name[0] ? S.h.name : "unnamed", opt.seed,
+        air - 4, air + (sheet - air) * (1 - .64f * opt.y.hollow));
     fclose(b);
     printf("%s: %d x %d x %d at %g um, %.2f s\n", dir, n[0], n[1], n[2], opt.um, now() - t0);
 }
@@ -1229,7 +1278,7 @@ static void read_style(const char *path)
         const int r = sscanf(l, "%127s %lf", k, &v);
         if (r < 1) continue;
         if (r != 2) die("%s: %s has no number", path, k);
-#define X(n, d) if (!strcmp(k, #n)) { opt.y.n = (float)v; continue; }
+#define X(n, d, e) if (!strcmp(k, #n)) { opt.y.n = (float)v; continue; }
         STYLE(X)
 #undef X
         die("%s: no key %s (docs/style.md)", path, k);
@@ -1264,7 +1313,7 @@ int main(int argc, char **argv)
     if (!pos[0] || !(opt.um > 0) || (!list && (!pos[1] || !org || !nn))) die("render IN.scr OUTDIR --um U --org Z,Y,X --n NZ,NY,NX [--style FILE --seed N --labels 1 --ct 1 --list FILE --sub N --reach MM --tile N --times]");
     if (!opt.sub) opt.sub = opt.um < 3.5 ? 2 : 4;
     if (opt.sub < 1 || opt.sub > 16 || (opt.tile && opt.tile < 16) || opt.tile & 1 || !(opt.reach >= .1 && opt.reach <= 10)) die("--sub 1 .. 16, --tile even and at least 16, --reach .1 .. 10");
-#define X(n, d) opt.y.n = (float)(d);
+#define X(n, d, e) opt.y.n = (float)(opt.um < 3.5 ? e : d);
     STYLE(X)
 #undef X
     if (sty) read_style(sty);

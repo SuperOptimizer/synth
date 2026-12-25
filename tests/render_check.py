@@ -123,6 +123,25 @@ def marks(box, r0=1.0, pitch=.21):
     say("crack", ((m[g] & 1) == 0).mean() > .5, f"{100 * ((m[g] & 1) == 0).mean():.0f} % of its line is open")
 
 
+def lost(box, r0=3.0, pitch=.5, thick=.05):
+    """where a sheet is missing the air is not to be asked for a turn, but close to the next sheet that is there; between sheets that are there it is"""
+    r = read(box)
+    z, y, x = middles(r)
+    R, a = np.hypot(y, x), np.mod(np.arctan2(y, x) / (2 * np.pi), 1)
+    k = np.floor((R - r0) / pitch - a)
+    up = (R - r0) / pitch - a - k   # 0 at one turn's middle, 1 at the next one's
+    zz = (z > 2.0) & (z < 2.5)
+    see, on = np.array(r["see"]), (r["m"] & 1) > 0
+    gone = zz & (a > .03) & (a < .12) & ~on
+    far = np.minimum(np.where(k == 5, 9, up), np.where(k == 4, 9, 1 - up)) * pitch - thick / 2   # mm from the nearest sheet that is there
+    g = gone & ((k == 4) | (k == 5)) & (far > .13)
+    say("beside a lost sheet: cannot be told", g.sum() > 200 and see[g].max() == 0, f"{g.sum()} cells, see at most {see[g].max() if g.any() else -1}")
+    g = gone & (k == 4) & (far < .03)
+    say("close to the sheet that is left", g.sum() > 50 and see[g].min() > 120, f"{g.sum()} cells, see at least {see[g].min() if g.any() else -1}")
+    g = zz & (a > .17) & (a < .19) & ~on & ((k == 4) | (k == 5))
+    say("between two sheets", g.sum() > 200 and see[g].min() > 150, f"{g.sum()} cells, see at least {see[g].min() if g.any() else -1}")
+
+
 def by_cell(r):
     c = np.array(r["ct"]).astype(np.float32)
     return c.reshape(c.shape[0] // 2, 2, c.shape[1] // 2, 2, c.shape[2] // 2, 2).mean((1, 3, 5))
@@ -148,5 +167,5 @@ def turns(*boxes):
 
 if __name__ == "__main__":
     a = sys.argv[2:]
-    {"spiral": spiral, "same": lambda *p: same(p[0], p[1], *[int(v) for v in p[2:5]], ct="noct" not in p), "coarse": lambda p, q, l: coarse(p, q, float(l)), "fold": fold, "marks": marks, "look": look, "turns": turns}[sys.argv[1]](*a)
+    {"spiral": spiral, "same": lambda *p: same(p[0], p[1], *[int(v) for v in p[2:5]], ct="noct" not in p), "coarse": lambda p, q, l: coarse(p, q, float(l)), "fold": fold, "marks": marks, "lost": lost, "look": look, "turns": turns}[sys.argv[1]](*a)
     sys.exit(bad > 0)
