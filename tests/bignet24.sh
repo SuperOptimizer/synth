@@ -1,0 +1,46 @@
+#!/bin/sh
+# tests/bignet24.sh: bignet --cell 4, windows made on the card, packed boxes, growing, the wide look, tiles; on the CPU (about 5 minutes). Needs NWC, MCCDIR, a Python with numpy (PYTHON)
+set -e
+cd "$(dirname "$0")/.."; P=${PYTHON:-python}; T=out/big24; rm -rf out/big24; mkdir -p $T
+: "${NWC:?a built nwc}" "${MCCDIR:?the folder of mcc}"
+export MCUDA_BACKEND=cpu NWC_TUNE=0 NWC_SEARCH=0 NWC_THREADS="${NWC_THREADS:-6}" NWC_CACHE="${NWC_CACHE:-$PWD/out/cache}"
+[ -n "${NOBUILD:-}" ] || sh build.sh bignet boxpack
+fail() { echo "FAIL: $*"; exit 1; }
+# shellcheck disable=SC2086
+box() { "$P" tests/cubebox.py $T/$1 136 136 136 28 $2; }
+box a "-100 60 1 2 4 40"; box b "60 -70 2 2 4 40"; box v "70 220 3 2 4 40"; box old "70 220 3 2"; printf '%s\n' $T/a $T/b > $T/l; echo $T/v > $T/vl; echo $T/old > $T/ol
+W="--w 8,16,24,32,48 --enc 0,0,1,1,1 --dec 0,1,1,1 --att 2 --attw 48 --um 9.6 --cell 4"
+# 1. labels in other cells, and boxes that are not ours, are refused
+# shellcheck disable=SC2086
+{ if out/bignet dump $T/ol $T/d 1 $W --side 96 > $T/no.log 2>&1; then fail "took labels of another size"; fi; grep -q "another size" $T/no.log || fail "refused for another reason"
+cp -r $T/a $T/no; grep -v scroll $T/a/box.txt > $T/no/box.txt; echo $T/no > $T/nl
+if out/bignet dump $T/nl $T/d 1 $W --side 96 > $T/no.log 2>&1; then fail "took a box without a scroll line"; fi; grep -q "not a synthetic box" $T/no.log || fail "refused for another reason"
+# 2. at rest a window is a piece of the box, whichever way it is turned; greyed, stretched and damaged its labels stay true
+out/bignet dump $T/l $T/d0 12 $W --side 96 --hot 0 --cut 0 --grey 0 > /dev/null; "$P" tests/big24.py exact $T/a $T/b $T/d0 12
+X="--side 96 --serve 3 --look 32 --lookum 76.8 --hotr 100,250 --hot .3 --scale .9,1.2"
+out/bignet dump $T/l $T/d1 3 $W $X > /dev/null; out/bignet dump $T/l $T/d2 3 $W $X > /dev/null; diff -r $T/d1 $T/d2 || fail "not the same windows again"; "$P" tests/big24.py marks $T/d1 3 3
+# 3. packed boxes: exact but for the picture, and the same windows
+for b in a b; do out/boxpack $T/$b $T/$b.syn --q 0 > /dev/null; out/boxpack test $T/$b $T/$b.syn > /dev/null || fail "packing $b"; done; printf '%s\n' $T/a.syn $T/b.syn > $T/lp
+out/bignet dump $T/lp $T/d3 3 $W $X > /dev/null; "$P" tests/big24.py same $T/d1 $T/d3
+out/boxpack $T/a $T/a2.syn --q 2 | tail -1
+# 4. from random weights, windows on the card, one program for all steps; then the same net grown to a larger window
+N="--lr 2e-3 --warmup 20 --workers 2 --serve 6 --slots 4 --hotr 60,200 --scale .95,1.1"
+out/bignet train $T/lp $T/n $W $N --side 96 --steps 300 --val $T/vl --val-n 2 --val-every 300 > $T/n.log 2>&1 || { tail -5 $T/n.log; fail train; }
+grep "^val 300 net " $T/n.log; awk '/^val 300 net / { for (i = 1; i <= NF; i++) if ($i == "right") { ok = $(i + 1) > .95; exit } } END { exit !ok }' $T/n.log || fail "the next sheet is not found"
+if grep -q "programs built for one net" $T/n.log; then fail "a program for every step"; fi
+[ "$(wc -c < $T/n/net.nwc)" -lt 6000000 ] || fail "the windows went into the net's file"
+mkdir $T/g; cp $T/n/last.nwc $T/g/; out/bignet train $T/lp $T/g $W $N --side 128 --steps 310 > $T/g.log 2>&1 || { tail -5 $T/g.log; fail grow; }
+grep -q "side 128, batch 1; from step 300 of 310" $T/g.log || fail "does not go on at a larger side"; [ "$(wc -l < $T/g/train.tsv)" = 10 ] || fail "not all steps"
+# 5. the wide look: trains, is checked; the test of the window runs here too
+out/bignet train $T/lp $T/w $W $N --side 96 --look 32 --lookum 76.8 --steps 300 --val $T/vl --val-n 2 --val-every 300 > $T/w.log 2>&1 || { tail -5 $T/w.log; fail "the wide look"; }
+awk '/^val 300 net / { print; for (i = 1; i <= NF; i++) if ($i == "right") { ok = $(i + 1) > .95; exit } } END { exit !ok }' $T/w.log || fail "the next sheet is not found with a wide look"
+out/bignet check $T/w/net.nwc $T/vl --side 96 --val-n 2 > $T/wc.log 2>&1 || { tail -3 $T/wc.log; fail check; }
+awk '/^check 0 (net|distance) / { for (i = 1; i <= NF; i++) if ($i == "right") n += $(i + 1) > .95 } END { exit n != 2 }' $T/wc.log || fail "check: the net and distance know a plain spiral"
+out/bignet window $T/n/net.nwc $T/vl $T/w.tsv --sides 64,96 --outer 128 --empty 1 --n 1 --rad 24 > $T/wi.log 2>&1 || { tail -3 $T/wi.log; fail window; }
+awk -F'\t' '$2 == "plain" && $4 == "distance" { d = $17 > 1000 && $17 == $18 } $2 == "plain" && $3 == 96 { e = $18 > .95 * $17 } $2 ~ /^blank/ && $3 == 96 { b = $17 > 10 } END { exit !(d && e && b) }' $T/w.tsv || fail "the window's table"
+# 6. tiles: a scan at the net's voxel, turned about, and one twice as coarse
+out/bignet tiles $T/n/net.nwc $T/v/ct.u8 136 136 136 $T/vt --tile 64 --overlap 16 --margin 8 --tta 0,13 > $T/t.log 2>&1 || { tail -3 $T/t.log; fail tiles; }
+"$P" tests/bigtiles.py $T/v $T/vt .95; "$P" tests/bigtiles.py $T/v $T/vt/t13 .95
+"$P" -c "import numpy as np; np.fromfile('$T/v/ct.u8', 'u1').reshape(68, 2, 68, 2, 68, 2).mean((1, 3, 5)).round().astype('u1').tofile('$T/v2.u8')"
+out/bignet tiles $T/n/net.nwc $T/v2.u8 68 68 68 $T/vu --tile 32 --overlap 8 --margin 4 --um 19.2 > $T/u.log 2>&1 || { tail -3 $T/u.log; fail "tiles of a coarser scan"; }; "$P" tests/bigtiles.py $T/v $T/vu .9; }
+echo "tests/bignet24.sh: ok"

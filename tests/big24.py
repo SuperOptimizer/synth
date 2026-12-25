@@ -1,0 +1,42 @@
+"""big24.py exact BOX.. DUMP N        windows of `bignet dump --cell 4 --grey 0 --cut 0 --hot 0` (no stretch): each a turned piece of one of the boxes, voxel for voxel, its turns those between the cells
+   big24.py marks DUMP N USES        greyed, stretched, damaged windows: the scan against its own labels, the normals against the turns, the wide look against the window
+   big24.py same DUMP DUMP           two dumps alike but for the turn's rounding to 1 / 512 in a packed box"""
+import sys, os, numpy as np
+from itertools import product
+c, A = sys.argv[1], sys.argv[2:]; rd = lambda d, i, u, k, t, s: np.fromfile(f"{d}/w{i:02d}.{k}{u or ''}.{'u8' if t == 'u1' else 'f32'}", t).reshape(s)
+if c == "exact":
+    N = int(A[-1]); D = A[-2]; B = []
+    for b in A[:-2]: n = [int(v) for v in [l for l in open(f"{b}/box.txt") if l[:2] == "n "][0].split()[1:]]; B.append((np.fromfile(f"{b}/ct.u8", "u1").reshape(n), np.fromfile(f"{b}/ph.f32", "f4").reshape([v // 4 for v in n])))
+    ways = set()
+    for i in range(N):
+        use = rd(D, i, 0, "use", "f4", (-1,)); S = round(os.path.getsize(f"{D}/w{i:02d}.ct.u8") ** (1 / 3)); H = S // 4; u = rd(D, i, 0, "ct", "u1", (S,) * 3); t = rd(D, i, 0, "t", "f4", (H,) * 3); hit = []
+        for pm in ((0, 1, 2), (0, 2, 1), (1, 0, 2), (1, 2, 0), (2, 0, 1), (2, 1, 0)):
+            f = tuple(slice(None, None, int(v)) for v in use[3:6]); v = u[f].transpose(np.argsort(pm)); w = t[f].transpose(np.argsort(pm))
+            for k, (ct, ph) in enumerate(B):
+                m = [a - S + 1 for a in ct.shape]
+                for o in np.argwhere(ct[:m[0], :m[1], :m[2]] == v[0, 0, 0]):
+                    if (ct[o[0], o[1], o[2]:o[2] + S] == v[0, 0]).all() and (ct[tuple(slice(a, a + S) for a in o)] == v).all(): hit.append((k, o, w, pm))
+        assert len(hit) == 1, f"window {i} is no piece of a box"; k, o, w, pm = hit[0]; ways.add((pm, tuple(use[3:6]))); ph = B[k][1]; g = [(np.arange(H) * 4 + 1.5 + o[a] + .5) / 4 - .5 for a in range(3)]; q = 0
+        for e in product((0, 1), repeat=3):
+            x = 1; ix = []
+            for a in range(3): l = np.minimum(np.floor(g[a]), ph.shape[a] - 2).astype(int); fr = g[a] - l; sh = [1, 1, 1]; sh[a] = H; ix.append(l + e[a]); x = x * np.reshape(fr if e[a] else 1 - fr, sh)
+            q = q + x * ph[np.ix_(*ix)]
+        r = w - q; m = np.isfinite(r) & (w != 0); r = r - np.round(np.median(r[m])); bad = abs(r[m] - np.round(r[m])).max(); assert m.mean() > .3 and bad < .01 and (abs(r[m]) < .01).mean() > .9, (i, bad)
+    print(f"{N} windows, {len(ways)} ways round: pieces of the boxes to the voxel, turns to {bad:.5f}"); assert len(ways) > N / 2
+if c == "marks":
+    D, N, U = A[0], int(A[1]), int(A[2]); res = []; kinds = set()
+    for i, s in product(range(N), range(U)):
+        S = round(os.path.getsize(f"{D}/w{i:02d}.ct.u8") ** (1 / 3)); H = S // 4; g = lambda k, t, sh: rd(D, i, s, k, t, sh); u = g("ct", "u1", (S,) * 3); t = g("t", "f4", (H,) * 3); L = g("lab", "f4", (11,) + (H,) * 3); p = g("pap", "f4", (H,) * 3) > 0; h = g("hot", "f4", (H,) * 3)
+        cm = u.reshape(H, 4, H, 4, H, 4).mean((1, 3, 5)); G = np.stack(np.gradient(t)); k = p.copy(); sn = u[::4, ::4, ::4] > 0; assert (L[0][~sn] == 0).all(), "an empty place counts"
+        for a in range(3): k &= np.roll(p, 1, a) & np.roll(p, -1, a)
+        k[[0, -1]] = 0; k[:, [0, -1]] = 0; k[:, :, [0, -1]] = 0; l = np.linalg.norm(G, axis=0); k &= l < .5; G = G / np.maximum(l, 1e-6); q = np.max([abs(L[5 + j] - G[a] * G[b])[k] for j, (a, b) in enumerate(((0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2)))], 0)
+        f = lambda m: cm[m & sn].mean(); kinds |= set(np.unique(h)); hot = [f(p & (h == v)) - f(~p & (h == v)) for v in (1, 2, 3) if (p & sn & (h == v)).sum() > 60 and (~p & sn & (h == v)).sum() > 60]; r = 1
+        if os.path.exists(f"{D}/w{i:02d}.wide.u8"):
+            w = np.fromfile(f"{D}/w{i:02d}.wide{s or ''}.u8", "u1"); W = round(w.size ** (1 / 3)); w = w.reshape((W,) * 3).astype(float); x = (S - 1) / 2 + 8 * (np.arange(W) - (W - 1) / 2); j = [a for a in range(W) if x[a] >= 4 and x[a] + 5 <= S]; b = lambda a: slice(int(x[a] - 3.5), int(x[a] + 4.5)); o = np.array([[[u[b(a), b(d), b(e)].mean() for e in j] for d in j] for a in j]); v = w[np.ix_(j, j, j)]; m = (v > 0) & (o > 20) & (np.array([[[h[tuple(int(x[y] // 4) for y in (a, d, e))] for e in j] for d in j] for a in j]) == 0); r = np.corrcoef(v[m], o[m])[0, 1]
+        res.append((f(p & (h == 0)) - f(~p & (h == 0)), max(map(abs, hot), default=0), np.percentile(q, 98), r, len(hot)))
+    R = np.array(res); print(f"{len(R)} windows: papyrus over gaps {R[:, 0].min():.0f} greys, {R[:, 1].max():.0f} at most in {int(R[:, 4].sum())} unreadable places; normals off by {R[:, 2].max():.2f}; the wide look follows the window: r {R[:, 3].min():.2f} at least"); assert R[:, 0].min() > 60 and R[:, 1].max() < 45 and R[:, 2].max() < .12 and R[:, 3].min() > .45 and R[:, 4].sum() > 5 and kinds == {0, 1, 2, 3}
+if c == "same":
+    w = 0; F = sorted(os.listdir(A[0])); assert F == sorted(os.listdir(A[1])) and F
+    for f in F:
+        t = "u1" if f.endswith("u8") else "f4"; a, b = (np.fromfile(f"{d}/{f}", t).astype(float) for d in A); d = a - b; w = max(w, abs(d - np.round(np.median(d))).max())
+    print(f"{len(F)} arrays, apart by {w:.4f} at most"); assert w < .02

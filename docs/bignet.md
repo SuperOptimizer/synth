@@ -39,6 +39,19 @@ Share of next sheets wrong (pairs 12 voxels apart) in the middle 96^3, +- one er
 - **Time on the 5090:** .20 s a step at any window, .24 with a block at 1/2; the present cube net .65 s for as many voxels. It was stopped at a third of its steps, so it has no fair row. Drawing one 512^3 window took some 20 seconds of a core.
 - Not tested: a real scroll, frayed papyrus, the ladder.
 
+**Wider places** (the last two nets, the same 21 hard places drawn again, 20 used; balls wider than the middle, so only pairs with both ends in the middle count; next sheets wrong, 512's difference paired):
+
+| ball, mm wide | 1.2 | 2.0 | 2.5 | 3.0 | none |
+|---|---|---|---|---|---|
+| blanked, 256^3 | .23 | .42 | .60 | .87 | .10 |
+| 512^3 | .23 | .50 | .69 | .82 | .13 |
+| difference | .00 +- .02 | +.07 +- .02 | +.09 +- .02 | -.05 +- .03 | +.02 +- .02 |
+| filled, 256^3 | .16 | .23 | .26 | .28 | |
+| 512^3 | .16 | .18 | .18 | .19 | |
+| difference | -.01 +- .01 | -.04 +- .02 | -.07 +- .03 | -.09 +- .03 | |
+
+Distance has .18. So 4.9 mm pays where sheets are fused over 2 mm and more, and where a blank covers all of the smaller window; elsewhere it does not. In blanks over 2 mm both nets are far worse than distance: training had none much over 1.5 mm. A net that is to cross wide blanks has to be shown wide blanks (`--hotr`).
+
 ## Memory and time of a training step
 
 Batch 1, 16-bit storage. GB needed with nothing recomputed; the step's computed floor on a laptop's RTX 5080. Measured there: 512^3 .57 s (recomputing, 14.2 GB), 384^3 .22 s, the present cube net .07 s at 192^3 and .67 s at 384^3.
@@ -51,3 +64,25 @@ Batch 1, 16-bit storage. GB needed with nothing recomputed; the step's computed 
 
 768^3 plans to 31.9 GB with recomputing: too near the edge of a 32 GB card to count on.
 `MCUDA_DRY=1 NWC_VRAM_CLAMP=0 NWC_VRAM=31000M out/bignet plan --side 768` prints such a line without touching the GPU. Test: `sh tests/bignet.sh`, CPU, 5 minutes.
+
+## At 2.4 um (`--cell 4`)
+
+A window of 1024^3 voxels at 2.4 um is the trial's best, 2.46 mm. Every scan is brought to that voxel; labels and answers stay in cells of 9.6 um. Built and tested on the CPU; not yet trained.
+
+- **The net:** one level more at the fine end: 8, 16, 64, 128, 192, 320 channels at 1/2 to 1/64, the two finest without blocks; answers come from 1/4. 9.6 um cells are half as wide as the trial's, so all pairs in the loss and the scores are twice as many cells apart (`scales()`).
+- **Windows are made on the card** (`src/grid24.h`). The loader only reads a crop of a box. One gather with computed indices turns, mirrors, stretches and shifts it straight into the net's folded input; a place between two voxels takes one of them at random, by nearness, which is linear interpolation on average and leaves the scan's noise as strong as it was. Greys, noise, unreadable places, cut sides and all labels follow. A program of its own does it and leaves bytes on the card; within the net's own step the same window took 34 GB instead of 27.
+- **Batches of crops** wait in `--slots`; each serves `--serve` steps, never twice alike, and the slots are replaced in turn.
+- **Growing:** copy `last.nwc` into a new folder and train on with a larger `--side` and `--steps`.
+- **The wide look** (`--look 256`, off): 256^3 voxels of 19.2 um, 4.9 mm, about the window's middle, through a small way down of its own into tokens at their true places beside the window's. The box brings it as `wide.u8` and a line `wide N` in `box.txt`; the renderer does not write that yet, and `tiles` does not take such a net.
+- **Loss on differences only:** no term knows a turn's number, only how far apart two cells are, in turns, up to one sign for the window.
+- **`boxpack BOX OUT.syn`:** a box as one file, read by crops: labels exact (the turn to 1/512, the normals to about 2 degrees), the picture at volcomp's step `--q`. T goes: ph is stored run on through its step, and a box that holds the winding's axis is refused.
+- **`tiles --um U`** takes a scan of any voxel: up to 2.4 um by the cubic of `src/up24.h` (the same file as in max), the answer back to the scan's cells of 2 voxels, all on the card. For a 2.4 um scan the tables count in half cells, as `wsm tiles`' readers do.
+
+Memory and the step's computed floor on a laptop's RTX 5080 (a dry plan for a 32 GB card; a 5090 took .47 of that floor in the trial):
+
+| | 256^3, batch 32 | 512^3, batch 8 | 1024^3 | 1024^3 and the wide look |
+|---|---|---|---|---|
+| the step, GB | 12.4 | 25.2 | 27.2 | 28.4 |
+| floor, s | .27 | .54 | .56 | .62 |
+
+Test: `sh tests/bignet24.sh`, CPU.

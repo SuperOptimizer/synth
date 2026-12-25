@@ -1,0 +1,377 @@
+/* Windows made on the card (bignet --cell 4, for a CT at 2.4 um with labels in cells of 9.6 um; any even cell will do). The loader only reads: a crop of a box goes up as it lies on the disk, and one gather whose indices are
+   computed there turns, mirrors, stretches and shifts it, straight into the net's folded input [B][8][S / 2]^3. A voxel between two of the scan's takes one of them at random, by nearness: the mean is the linear
+   interpolation's, the scan's noise keeps its strength. Greys, noise, what cannot be read and all labels are made there too. What differs between windows is data: one program serves every turn. */
+typedef struct { uint8_t *ct, *mk, *see, *nv, *wd; float *ph; double *dir, *lo; } crop_;   /* [B] crops of GE^3 voxels and GC^3 cells (n + 128; ph without NaN: NOPH), the wide look's GW^3; dir: the normals' mean, lo: the crop's middle from the box's, wide voxels */
+typedef struct { nt t, ww, wb, wq, ts, tb, q; } blab;
+typedef struct { nt x, fg, r, xw, fw, rw, ms, mw, pap, hot, crk, nn; blab l; } gwin;   /* x, fg, xw, fw folded, x standardised by ms = (mean, 1 / deviation) */
+enum { KB = 12, G_P = 0, G_D = 3, G_PW = 6, G_DW = 9, G_CP = 12, G_CD = 15, G_LO = 18, G_HI = 21, G_NS = 24, G_GM, G_BL, NG = G_BL + 10 * KB };
+#define NOPH (-1e6f)
+static int64_t GE, GC, GW;
+static double HLO = 154, HHI = 768;   /* half axes of the unreadable places, um */
+/* the boxes: cube.c's rules for what is ours, labels in cells of CE voxels; wide.u8: the wide look, a cube of wn voxels about the box's middle */
+typedef struct { boxf b; int64_t wn; char look[32]; pk_box *pk; } gbox;   /* pk: the box is one packed file (src/boxpack.h) */
+static gbox *GL[2];
+static int GN[2];
+static const char *gboxtxt(gbox *g)
+{
+    boxf *b = &g->b;
+    char p[1200], l[600], name[300] = "";
+    snprintf(p, sizeof p, "%s/box.txt", b->path), snprintf(g->look, sizeof g->look, "-");
+    const size_t pl = strlen(b->path);
+    FILE *f;
+    if (pl > 4 && !strcmp(b->path + pl - 4, ".syn")) {
+        g->pk = calloc(1, sizeof *g->pk);
+        if (!g->pk || pk_open(g->pk, b->path)) return "is not a packed box";
+        if (!(f = tmpfile()) || fputs(g->pk->txt, f) < 0) return "cannot be looked into";
+        rewind(f);
+    } else if (!(f = fopen(p, "r"))) return "has no box.txt";
+    long long n[3] = {0}, s = -1, wn = 0, cell = 2;
+    int real = 0, painted = 0, passed = 0;
+    while (fgets(l, sizeof l, f)) {
+        sscanf(l, "um %lf", &b->um), sscanf(l, "n %lld %lld %lld", n, n + 1, n + 2), sscanf(l, "scroll %299s", name), sscanf(l, "seed %lld", &s), sscanf(l, "cell %lld", &cell), sscanf(l, "wide %lld", &wn), sscanf(l, "look %31s", g->look);
+        real |= !strncmp(l, "real", 4), painted |= !strncmp(l, "painted", 7), passed |= !strncmp(l, "checked ok", 10);
+    }
+    fclose(f), g->wn = wn;
+    if (real) return "is of a real scan";
+    if (painted && !passed) return "is painted and has not passed tools/paintcheck.py check";
+    if (!*name || s < 0) return "has no `scroll` and `seed` line of ours: not a synthetic box";
+    if (!strncasecmp(name, "pherc", 5) || !strncasecmp(name, "paris", 5) || strcasestr(name, "scan")) return "carries a real scroll's name";
+    if (cell != CE) return "has labels in cells of another size than --cell";
+    for (int a = 0; a < 3; a++) { b->n[a] = n[a]; if (n[a] < 32 || n[a] % CE) return "has no size, or one that is no whole number of cells"; }
+    const int64_t V = n[0] * n[1] * n[2], C = V / (CE * CE * CE);
+    if (g->pk) {
+        static const char *const N[] = {"ct", "ph", "m", "see", "n0", "n1", "n2", "wide"};
+        for (int i = 0; i < 7 + (wn > 0); i++) {
+            const pk_arr *a = pk_find(g->pk, N[i]);
+            if (!a || a->bytes != 1 + (i == 1)) return "lacks an array";
+            for (int k = 0; k < 3; k++) if (a->n[k] != (i == 0 ? n[k] : i == 7 ? wn : n[k] / CE)) return "has an array of another size";
+        }
+        return nullptr;
+    }
+    const struct { const char *nm; int64_t n; } F[] = {{"ct.u8", V}, {"T.f32", 4 * C}, {"ph.f32", 4 * C}, {"n.i8", 3 * C}, {"m.u8", C}, {"see.u8", C}, {"wide.u8", wn * wn * wn}};
+    for (int i = 0; i < 6 + (wn > 0); i++) {
+        struct stat sb;
+        snprintf(p, sizeof p, "%s/%s", b->path, F[i].nm);
+        if (stat(p, &sb) || sb.st_size != F[i].n) return "lacks a file of exact labels, or its size is wrong";
+    }
+    return nullptr;
+}
+static void gload(const char *list, int q)
+{
+    FILE *f = fopen(list, "r");
+    char l[1200];
+    if (!f) die("no list", list);
+    while (fgets(l, sizeof l, f)) {
+        l[strcspn(l, "\r\n")] = 0;
+        if (!*l || *l == '#') continue;
+        GL[q] = realloc(GL[q], sizeof(gbox) * (size_t)(GN[q] + 1));
+        gbox *g = &GL[q][GN[q]++];
+        memset(g, 0, sizeof *g), snprintf(g->b.path, sizeof g->b.path, "%s", l);
+        const char *why = gboxtxt(g);
+        if (why) fprintf(stderr, "bignet: %s %s\n", g->b.path, why), exit(1);
+    }
+    fclose(f);
+    if (!GN[q]) die("no boxes in", list);
+    NB[q] = GN[q];
+}
+static crop_ cropalloc(int64_t B)
+{
+    const size_t e = (size_t)(B * GE * GE * GE), c = (size_t)(B * GC * GC * GC);
+    pthread_mutex_lock(&HMU);
+    const crop_ r = {nt_host_alloc(e), nt_host_alloc(c), nt_host_alloc(c), nt_host_alloc(3 * c), LOOK ? nt_host_alloc((size_t)(B * GW * GW * GW)) : nullptr, nt_host_alloc(4 * c), calloc((size_t)(3 * B), 8), calloc((size_t)(3 * B), 8)};
+    pthread_mutex_unlock(&HMU);
+    return r;
+}
+static void cfree(crop_ *r) { pthread_mutex_lock(&HMU), nt_host_free(r->ct), nt_host_free(r->mk), nt_host_free(r->see), nt_host_free(r->nv), nt_host_free(r->wd), nt_host_free(r->ph), pthread_mutex_unlock(&HMU), free(r->dir), free(r->lo); }
+static int64_t least(int q) { int64_t m = 1 << 30; for (int i = 0; i < GN[q]; i++) for (int a = 0; a < 3; a++) if (GL[q][i].b.n[a] < m) m = GL[q][i].b.n[a]; return m; }
+/* the crop's side: the window at its most stretched, or the smallest box */
+static void gsize(void)
+{
+    int64_t m = GN[0] ? least(0) : 1 << 30;
+    if (GN[1] && least(1) < m) m = least(1);
+    m = m / CE * CE;
+    const int64_t w = ((int64_t)ceil((double)S / SLO) + 2 + 2 * CE) / CE * CE;
+    GE = m < w ? m : w, GC = GE / CE;
+    if (GE < S) die("a box smaller than the window", nullptr);
+    if ((double)BATCH * (double)GE * (double)GE * (double)GE >= 2147483648.) die("--batch, --side: too many voxels at once", nullptr);
+    GW = LOOK;
+    int first = 1;
+    for (int q = 0; LOOK && q < 2; q++) for (int i = 0; i < GN[q]; i++) { if (!GL[q][i].wn || (!first && GL[q][i].wn != GW)) die("no wide look, or one of another size:", GL[q][i].b.path); GW = GL[q][i].wn, first = 0; }
+}
+/* crop b of a batch from box `line` of list q, or a random one (-1); 0: made */
+static int gread(crop_ *w, int64_t b, int q, int64_t line, uint64_t seed)
+{
+    uint64_t r = seed;
+    const gbox *G = &GL[q][line < 0 ? (int64_t)(rn(&r) % (uint64_t)GN[q]) : line];
+    const boxf *x = &G->b;
+    const int64_t e[3] = {GE, GE, GE}, c[3] = {GC, GC, GC}, C3 = GC * GC * GC;
+    int64_t lo[3], lc[3], nc[3], np = 0;
+    for (int a = 0; a < 3; a++) nc[a] = x->n[a] / CE, lc[a] = (int64_t)(rn(&r) % (uint64_t)(nc[a] - GC + 1)), lo[a] = lc[a] * CE;
+    float *ph = w->ph + b * C3;
+    uint8_t *mk = w->mk + b * C3, *nv = w->nv + 3 * b * C3, *se = w->see + b * C3;
+    if (G->pk) {
+        int16_t *t = xm(2 * (size_t)C3);
+        uint8_t *v = (uint8_t *)t;
+        int bad = pk_read(G->pk, "ph", lc, c, t);
+        for (int64_t i = 0; i < C3; i++) ph[i] = t[i] == PK_NONE ? NOPH : (float)t[i] / PK_ONE;
+        bad |= pk_read(G->pk, "m", lc, c, mk) | pk_read(G->pk, "see", lc, c, se);
+        for (int a = 0; a < 3 && !bad; a++) { bad = pk_read(G->pk, (char[3]){'n', (char)('0' + a), 0}, lc, c, v); for (int64_t i = 0; i < C3; i++) nv[3 * i + a] = v[i] ^ 128; }
+        free(t);
+        if (bad) die("cannot read", x->path);
+    } else {
+        float *T = xm(4 * (size_t)C3);
+        rdbox(x, "ph.f32", 4, nc, lc, c, ph), rdbox(x, "T.f32", 4, nc, lc, c, T);
+        const int bad = runon(ph, T, c);
+        free(T);
+        if (bad) return 1;
+        for (int64_t i = 0; i < C3; i++) if (isn(ph[i])) ph[i] = NOPH;
+        rdbox(x, "m.u8", 1, nc, lc, c, mk), rdbox(x, "see.u8", 1, nc, lc, c, se), rdbox(x, "n.i8", 3, nc, lc, c, nv);
+    }
+    double d[3] = {0}, m = 0;
+    for (int64_t i = 0; i < C3; i++) {
+        if (ph[i] > NOPH / 2 && mk[i] & M_PAP && !(mk[i] & (M_MISSING | M_FLAKE))) { np++, m += ph[i]; for (int a = 0; a < 3; a++) d[a] += (int8_t)nv[3 * i + a] / 127.; }
+    }
+    if (np < C3 / 20) return 1;
+    const float mean = (float)rint(m / (double)np);
+    for (int64_t i = 0; i < C3; i++) if (ph[i] > NOPH / 2) ph[i] -= mean;
+    for (int64_t i = 0; i < 3 * C3; i++) nv[i] ^= 128;
+    for (int a = 0; a < 3; a++) w->dir[3 * b + a] = d[a] / (double)np, w->lo[3 * b + a] = ((double)lo[a] + (double)(GE - 1) / 2 - (double)(x->n[a] - 1) / 2) * GUM / WUM;
+    if (G->pk) {
+        if (pk_read(G->pk, "ct", lo, e, w->ct + b * GE * GE * GE) || (LOOK && pk_read(G->pk, "wide", (int64_t[]){0, 0, 0}, (int64_t[]){GW, GW, GW}, w->wd + b * GW * GW * GW))) die("cannot read", x->path);
+        return 0;
+    }
+    rdbox(x, "ct.u8", 1, x->n, lo, e, w->ct + b * GE * GE * GE);
+    if (LOOK) rdbox(x, "wide.u8", 1, (int64_t[]){GW, GW, GW}, (int64_t[]){0, 0, 0}, (int64_t[]){GW, GW, GW}, w->wd + b * GW * GW * GW);
+    return 0;
+}
+/* a use of crop b: its turn, stretch, place, greys and unreadable places, all in numbers. p [NG], str [6]: strides of the crop's and the wide look's axes, gain [125], pen [2] */
+static void gdraw(const crop_ *w, int64_t b, uint64_t seed, int aug, double conv_, float *p, int32_t *str, float *gain, float *pen)
+{
+    uint64_t r = seed;
+    memset(p, 0, 4 * NG);
+    const int fl = aug ? (int)(rn(&r) & 7) : 0, *pm = PM[aug && PERM ? rn(&r) % 6 : 0], g = aug && GREY;
+    double s = aug ? SLO * pow(SHI / SLO, ru(&r)) : 1;
+    if ((double)(S - 1) / s > (double)(GE - 2)) s = GE < S + 2 ? 1 : (double)(S - 1) / (double)(GE - 2);
+    const double st = 1 / s, ext = (double)(S - 1) * st, dW = (double)(GW - 1) / 2;
+    const int64_t es[3] = {GE * GE, GE, 1}, ws[3] = {GW * GW, GW, 1};
+    const int cx = aug && ru(&r) < CUT ? (int)(rn(&r) % 3) : -1, ce = (int)(rn(&r) & 1);
+    const double cn = floor(ru(&r) * (double)S / 3);
+    bwin pw = {.pen = pen};
+    for (int a = 0; a < 3; a++) {
+        const int f = fl >> a & 1;
+        const double room = (double)(GE - 1) - ext, at = aug ? ru(&r) * room * .999 : floor(room / 2), o = st == 1 ? floor(at) : at, p0 = f ? o + ext : o, d = f ? -st : st;
+        p[G_P + a] = (float)p0, p[G_D + a] = (float)d, str[a] = (int32_t)es[pm[a]], str[3 + a] = (int32_t)ws[pm[a]];
+        p[G_CP + a] = (float)((p0 + d * (CE - 1) / 2 + .5) / CE - .5), p[G_CD + a] = (float)d;   /* a cell's middle, in the crop's cells */
+        const double mid = (o + ext / 2 - (double)(GE - 1) / 2) * GUM / WUM + w->lo[3 * b + pm[a]] + dW;   /* the wide look about the window's middle */
+        p[G_DW + a] = (float)d, p[G_PW + a] = (float)(mid - d * (double)(LOOK - 1) / 2);
+        p[G_LO + a] = (float)(cx == a && !ce ? cn : -1e6), p[G_HI + a] = (float)(cx == a && ce ? (double)S - cn : 1e6);
+        pw.dir[a] = f ? -w->dir[3 * b + pm[a]] : w->dir[3 * b + pm[a]];
+    }
+    signpen(&pw, conv_);
+    p[G_GM] = (float)(g ? exp((ru(&r) - .5) * .6) : 1), p[G_NS] = (float)(g && ru(&r) < .6 ? ru(&r) * 7 : 0);
+    const double sl = g && ru(&r) < .4 ? ru(&r) * .25 : 0;
+    for (int i = 0; i < 125; i++) gain[i] = (float)(1 + sl * 2 * (ru(&r) - .5));
+    const double lo_ = HLO / GUM, hi_ = HHI / GUM, mean = (pow(hi_, 3) - pow(lo_, 3)) / 3 / log(hi_ / lo_) * 4.19, want = HOT * (double)S3 / mean;
+    int nb = aug ? (int)want + (ru(&r) < want - floor(want)) : 0;
+    for (int k = 0; k < KB; k++) {
+        float *v = p + G_BL + 10 * k;
+        for (int a = 0; a < 3; a++) v[a] = -1e6f, v[3 + a] = 1;
+        if (k >= nb) continue;
+        const double h0 = lo_ * pow(hi_ / lo_, ru(&r));
+        for (int a = 0; a < 3; a++) v[a] = (float)(ru(&r) * (double)S), v[3 + a] = (float)(h0 * exp((ru(&r) - .5) * .6));
+        v[6 + rn(&r) % 3] = 1, v[9] = (float)(3 + 9 * ru(&r));
+    }
+}
+/* even in [0, 1): the program's own random field (its seed is part of the program's text: another each step would be another program each step) moved on, modulo 1, by three planes of random numbers that come with the
+   step, [3][B][n][n]; which: another field, the planes in another order */
+static void planes(float *o, int64_t B, int64_t n, uint64_t seed) { uint64_t r = seed; for (int64_t i = 0; i < 3 * B * n * n; i++) o[i] = (float)(rn(&r) >> 40) * 0x1p-24f; }
+static nt grand(nt T, int64_t B, int64_t n, int which)
+{
+    nt u = nt_rand(5, (int64_t[]){B, 8, n, n, n}, 77 + (uint64_t)which);
+    for (int a = 0; a < 3; a++) {
+        int64_t s[5] = {B, 1, n, n, n};
+        s[2 + a] = 1;
+        const int k = (a + which) % 3;
+        u = nt_add(u, nt_reshape(nt_slice(T, (int64_t[]){k, 0, 0, 0}, (int64_t[]){k + 1, B, n, n}), 5, s));
+    }
+    return nt_min(nt_sub(u, nt_floor(u)), nt_const(1 - 0x1p-24));
+}
+#define COL(k) nt_reshape(nt_slice(P, (int64_t[]){0, k}, (int64_t[]){B, (k) + 1}), 5, (int64_t[]){B, 1, 1, 1, 1})
+/* 0, 1 .. n - 1 along axis 2 + a, times step, and of the eight voxels folded together this one's own */
+static nt along(int a, int64_t n, int fold)
+{
+    int64_t s[5] = {1, 1, 1, 1, 1};
+    s[2 + a] = n;
+    nt i = nt_reshape(nt_cast(nt_arange(n), NT_F32), 5, s);
+    if (!fold) return i;
+    float bit[8];
+    for (int k = 0; k < 8; k++) bit[k] = (float)(k >> (2 - a) & 1);
+    return nt_add(nt_muls(i, 2), nt_reshape(nt_input(NT_F32, 1, (int64_t[]){8}, bit), 5, (int64_t[]){1, 8, 1, 1, 1}));
+}
+static nt clampn(nt x, double lo, double hi) { return nt_min(nt_max(x, nt_const(lo)), nt_const(hi)); }
+static nt firsts(nt x) { const int64_t c = CE / 2; if (c == 1) return cut(x, 1, 0, 1); const int k[3] = {(int)c, (int)c, (int)c}; nt y = nt_pixel_unshuffle(cut(x, 1, 0, 1), k); return cut(y, 1, 0, 1); }   /* a cell's first voxel */
+/* a folded view of W voxels a side of crops of E: at p0 + d i */
+static nt view(nt src, nt P, nt I, int64_t B, int64_t E, int64_t W, int kp, int kd, int ks, nt T, int which, int jit, nt *fg)
+{
+    const int64_t sh[5] = {B, 8, W / 2, W / 2, W / 2}, b1[5] = {B, 1, 1, 1, 1};
+    nt u = jit ? grand(T, B, W / 2, which) : nt_const(.5), idx = nt_const(0), in = nt_const(1);
+    nt base = nt_reshape(nt_mul(nt_arange(B), nt_input(NT_I32, 0, nullptr, &(int32_t){(int32_t)(E * E * E)})), 5, b1);
+    for (int a = 0; a < 3; a++) {
+        nt p = nt_add(COL(kp + a), nt_mul(along(a, W / 2, 1), COL(kd + a)));
+        if (jit) { nt f = nt_muls(u, a == 0 ? 1 : a == 1 ? 256 : 65536); p = nt_add(p, nt_muls(a ? nt_sub(f, nt_floor(f)) : f, .999)); } else p = nt_adds(p, .5);   /* (24 random bits serve the three axes; .999: a whole place stays itself, rounded or not) */
+        in = nt_mul(in, nt_mul(nt_cast(nt_ge(p, nt_const(0)), NT_F32), nt_cast(nt_lt(p, nt_const((double)E)), NT_F32)));
+        nt i = nt_mul(nt_cast(clampn(p, 0, (double)(E - 1)), NT_I32), nt_reshape(nt_slice(I, (int64_t[]){0, ks + a}, (int64_t[]){B, ks + a + 1}), 5, b1));
+        idx = a ? nt_add(idx, i) : nt_add(base, i);
+    }
+    nt v = nt_mul(nt_cast(nt_gather(src, nt_expand(idx, 5, sh)), NT_F32), in);
+    *fg = nt_cast(nt_gt(v, nt_const(0)), NT_F32);
+    return v;
+}
+static nt normed(nt x, nt fg, nt *ms)   /* by its voxels > 0, as cube.c's stats */
+{
+    nt n = nt_adds(sm(fg), 1e-6), y = nt_mul(nt_adds(x, -128), fg), m = nt_div(sm(y), n), d = nt_mul(nt_sub(y, m), fg), g = nt_rsqrt(nt_max(nt_div(sm(nt_square(d)), n), nt_const(1e-12)));
+    if (ms) *ms = nt_concat(2, (nt[]){nt_adds(m, 128), g}, 1);
+    return nt_mul(d, g);
+}
+static nt round8(nt x) { return nt_floor(clampn(nt_adds(x, .5), 1, 255)); }
+static nt ball(nt P, int64_t B, int k, int64_t n, double step, double at)   /* 1 inside ball k, falling to 0 over its rim, on a grid of n a side at at + step i voxels */
+{
+    nt d = nt_const(0);
+    for (int a = 0; a < 3; a++) d = nt_add(d, nt_square(nt_div(nt_sub(nt_adds(nt_muls(along(a, n, 0), step), at), COL(G_BL + 10 * k + a)), COL(G_BL + 10 * k + 3 + a))));
+    return clampn(nt_muls(nt_sub(nt_const(1), d), 8), 0, 1);
+}
+static nt within(nt P, int64_t B, int64_t n, double step, double at, nt fg)   /* the side cut off */
+{
+    for (int a = 0; a < 3; a++) { nt i = nt_adds(nt_muls(along(a, n, 1), step), at); fg = nt_mul(fg, nt_mul(nt_cast(nt_ge(i, COL(G_LO + a)), NT_F32), nt_cast(nt_lt(i, COL(G_HI + a)), NT_F32))); }
+    return fg;
+}
+static nt gauss(nt T, int64_t B, int64_t h) { return nt_mul(nt_sqrt(nt_muls(nt_log(nt_sub(nt_const(1), grand(T, B, h, 1))), -2)), nt_cos(nt_muls(grand(T, B, h, 2), 2 * M_PI))); }
+static nt pooled(nt x, int k, int s, int p) { return nt_avg_pool(x, (int[]){k, k, k}, (int[]){s, s, s}, (int[]){p, p, p}); }
+static gwin gmake(const crop_ *w, int64_t B, const float *par_, const int32_t *str, const float *gain, const float *rnd, int aug)   /* rnd: planes() of S / 2 and then of the wide look's half side */
+{
+    const int64_t h = S / 2, E3 = GE * GE * GE, C3 = GC * GC * GC, cs[5] = {B, 1, H, H, H}, c6[5] = {B, 6, H, H, H}, b1[5] = {B, 1, 1, 1, 1};
+    nt P = nt_input(NT_F32, 2, (int64_t[]){B, NG}, par_), I = nt_input(NT_I32, 2, (int64_t[]){B, 6}, str), gm = COL(G_GM), ga = {0}, hot = nt_const(0), kind = nt_const(0);
+    gwin o = {0};
+    nt T = aug ? nt_input_ref(NT_F32, 4, (int64_t[]){3, B, h, h}, rnd) : nt_const(0), Tw = aug && LOOK ? nt_input_ref(NT_F32, 4, (int64_t[]){3, B, LOOK / 2, LOOK / 2}, rnd + 3 * B * h * h) : nt_const(0);
+    nt fg, x = view(nt_input_ref(NT_U8, 1, (int64_t[]){B * E3}, w->ct), P, I, B, GE, S, G_P, G_D, 0, T, 0, aug, &fg);
+    if (aug) {
+        const int64_t f3[3] = {h, h, h};
+        fg = within(P, B, h, 1, 0, fg);
+        ga = gauss(T, B, h);
+        nt gn = nt_upsample_linear(nt_input(NT_F32, 5, (int64_t[]){B, 1, 5, 5, 5}, gain), f3, 1);
+        if (GREY) x = nt_add(nt_mul(nt_muls(nt_exp(nt_mul(nt_log(nt_muls(nt_max(x, nt_const(1)), 1. / 255)), gm)), 255), gn), nt_mul(ga, COL(G_NS)));
+        x = nt_mul(round8(x), fg);
+    }
+    /* labels: cells by the nearest of the crop's, the turn between eight of them where they are one sheet */
+    nt near_ = nt_const(0), c0 = nt_const(0), f[3], sa[3], base = nt_reshape(nt_mul(nt_arange(B), nt_input(NT_I32, 0, nullptr, &(int32_t){(int32_t)C3})), 5, b1);
+    float cs3[3 * 64];   /* strides of the crop's cells along the window's axes */
+    for (int64_t b = 0; b < B; b++) for (int a = 0; a < 3; a++) cs3[3 * b + a] = (float)(str[6 * b + a] == 1 ? 1 : str[6 * b + a] == (int32_t)GE ? GC : GC * GC);
+    nt Q = nt_cast(nt_input(NT_F32, 2, (int64_t[]){B, 3}, cs3), NT_I32);
+    for (int a = 0; a < 3; a++) {
+        sa[a] = nt_reshape(nt_slice(Q, (int64_t[]){0, a}, (int64_t[]){B, a + 1}), 5, b1);
+        nt p = clampn(nt_add(COL(G_CP + a), nt_mul(along(a, H, 0), COL(G_CD + a))), 0, (double)(GC - 1)), l = nt_min(nt_floor(p), nt_const((double)(GC - 2)));
+        f[a] = nt_sub(p, l);
+        nt i = nt_mul(nt_cast(nt_adds(p, .5), NT_I32), sa[a]), j = nt_mul(nt_cast(l, NT_I32), sa[a]);
+        near_ = a ? nt_add(near_, i) : nt_add(base, i), c0 = a ? nt_add(c0, j) : nt_add(base, j);
+    }
+    near_ = nt_expand(near_, 5, cs), c0 = nt_expand(c0, 5, cs);
+    nt ph = nt_input_ref(NT_F32, 1, (int64_t[]){B * C3}, w->ph), v0 = nt_gather(ph, near_), v = nt_const(0), ok = nt_const(1);
+    for (int k = 0; k < 8; k++) {
+        nt at_ = c0, wt = nt_const(1);
+        for (int a = 0; a < 3; a++) { const int on = k >> (2 - a) & 1; if (on) at_ = nt_add(at_, sa[a]); wt = nt_mul(wt, on ? f[a] : nt_sub(nt_const(1), f[a])); }
+        nt t = nt_gather(ph, at_);
+        ok = nt_mul(ok, nt_cast(nt_le(nt_abs(nt_sub(t, v0)), nt_const(.6)), NT_F32)), v = nt_add(v, nt_mul(wt, t));
+    }
+    v = nt_where(nt_gt(ok, nt_const(.5)), v, v0);
+    float lut[4][256];
+    for (int m = 0; m < 256; m++) {
+        const int pap = m & M_PAP && !(m & M_MISSING);
+        lut[0][m] = !(m & M_FLAKE), lut[1][m] = (float)pap, lut[2][m] = (float)(pap ? (m & (M_IN | M_OUT) ? TOUCH : 1) * (m & M_CRUSHED ? .5 : 1) : GAP), lut[3][m] = (float)(pap && m & M_CRUSHED);
+    }
+    nt mk = nt_cast(nt_gather(nt_input_ref(NT_U8, 1, (int64_t[]){B * C3}, w->mk), near_), NT_I32), see = nt_muls(nt_cast(nt_gather(nt_input_ref(NT_U8, 1, (int64_t[]){B * C3}, w->see), near_), NT_F32), 1. / 255), L[4];
+    for (int k = 0; k < 4; k++) L[k] = nt_gather(nt_input(NT_F32, 1, (int64_t[]){256}, lut[k]), mk);
+    nt seen = firsts(fg), has = nt_mul(L[0], nt_cast(nt_gt(v0, nt_const(NOPH / 2)), NT_F32)), hs = nt_mul(has, seen), fr = nt_sub(v, nt_floor(nt_adds(v, .5)));
+    float pb[256];
+    for (int m = 0; m < 256; m++) pb[m] = (float)!(m & M_PAP);
+    nt nopap = nt_gather(nt_input(NT_F32, 1, (int64_t[]){256}, pb), mk);
+    o.l.t = nt_mul(v, has), o.l.ts = L[1], o.l.ww = nt_mul(nt_mul(hs, see), L[2]), o.l.wb = nt_mul(seen, nt_max(has, nopap));
+    o.l.tb = nt_mul(nt_mul(L[1], has), nt_exp(nt_muls(nt_square(nt_muls(fr, 1 / .15)), -1)));
+    o.pap = nt_mul(nt_mul(hs, L[1]), nt_cast(nt_gt(see, nt_const(31.5 / 255)), NT_F32)), o.crk = L[3];
+    /* the normals: n of the crop's axes, turned as the window is; n n' */
+    nt nv = nt_input_ref(NT_U8, 1, (int64_t[]){3 * B * C3}, w->nv), n3 = nt_mul(near_, nt_input(NT_I32, 0, nullptr, &(int32_t){3})), nn[3], ll = nt_const(0);
+    for (int a = 0; a < 3; a++) {
+        int32_t ax[64];
+        for (int64_t b = 0; b < B; b++) ax[b] = str[6 * b + a] == 1 ? 2 : str[6 * b + a] == (int32_t)GE ? 1 : 0;
+        nt g = nt_adds(nt_cast(nt_gather(nv, nt_add(n3, nt_reshape(nt_input(NT_I32, 1, (int64_t[]){B}, ax), 5, b1))), NT_F32), -128);
+        nn[a] = nt_mul(g, nt_where(nt_lt(COL(G_D + a), nt_const(0)), nt_const(-1), nt_const(1))), ll = nt_add(ll, nt_square(nn[a]));
+    }
+    nt il = nt_recip(nt_max(ll, nt_const(4000)));   /* (127^2 for a normal; far less: none there, or a packed box's rounding of none) */
+    static const int QA[6][2] = {{0, 0}, {1, 1}, {2, 2}, {0, 1}, {0, 2}, {1, 2}};
+    o.nn = nt_concat(3, nn, 1);
+    nt qq[6];
+    for (int k = 0; k < 6; k++) qq[k] = nt_mul(nt_mul(nn[QA[k][0]], nn[QA[k][1]]), il);
+    o.l.q = nt_reshape(nt_concat(6, qq, 1), 5, c6), o.l.wq = nt_mul(nt_mul(nt_mul(hs, L[1]), see), nt_cast(nt_gt(ll, nt_const(4000)), NT_F32));
+    if (aug && HOT > 0) {   /* what cannot be read: 1 one grey and noise, 2 smeared, 3 the gaps filled to papyrus' grey */
+        nt cu = firsts(x), np = nt_adds(sm(o.pap), 1e-3), gp = nt_div(sm(nt_mul(cu, o.pap)), np), gb = nt_div(sm(nt_mul(cu, seen)), nt_adds(sm(seen), 1e-3));
+        nt mx = pooled(pooled(nt_mean(nt_mul(x, fg), 2u, 1), 8, 8, 0), 3, 1, 1), mf = pooled(pooled(nt_mean(fg, 2u, 1), 8, 8, 0), 3, 1, 1), bl = nt_upsample_linear(nt_div(mx, nt_adds(mf, 1e-3)), (int64_t[]){h, h, h}, 0);
+        const double want = HOT * (double)S3 / ((pow(HHI, 3) - pow(HLO, 3)) / 3 / log(HHI / HLO) * 4.19 / pow(GUM, 3));
+        const int nb = want + 1 > KB ? KB : (int)want + 1;
+        for (int k = 0; k < nb; k++) {
+            nt e = ball(P, B, k, h, 2, .5), n = nt_mul(ga, COL(G_BL + 10 * k + 9)), k1 = COL(G_BL + 10 * k + 6), k2 = COL(G_BL + 10 * k + 7), k3 = COL(G_BL + 10 * k + 8);
+            nt y = nt_add(nt_mul(k1, nt_add(gb, n)), nt_add(nt_mul(k2, nt_add(bl, nt_muls(n, .3))), nt_mul(k3, nt_max(x, nt_add(gp, n)))));
+            x = nt_mul(round8(nt_add(x, nt_mul(e, nt_sub(y, x)))), fg);
+            nt in = nt_mul(nt_cast(nt_gt(ball(P, B, k, H, CE, 0), nt_const(.5)), NT_F32), seen);
+            hot = nt_max(hot, in), kind = nt_where(nt_gt(in, nt_const(.5)), nt_add(k1, nt_add(nt_muls(k2, 2), nt_muls(k3, 3))), kind);
+        }
+        o.l.ww = nt_mul(o.l.ww, nt_adds(nt_muls(hot, HOTW - 1), 1)), o.l.wb = nt_mul(o.l.wb, nt_adds(nt_muls(hot, -.75), 1)), o.l.wq = nt_mul(o.l.wq, nt_adds(nt_muls(hot, -.5), 1));
+    }
+    o.hot = nt_expand(kind, 5, cs), o.fg = fg, o.r = nt_mul(x, fg), o.x = normed(x, fg, &o.ms);
+    if (LOOK) {
+        const double R = WUM / GUM, at_ = (double)(S - 1) / 2 - R * (double)(LOOK - 1) / 2;
+        nt fw, y = view(nt_input_ref(NT_U8, 1, (int64_t[]){B * GW * GW * GW}, w->wd), P, I, B, GW, LOOK, G_PW, G_DW, 3, Tw, 0, aug, &fw);
+        if (aug) fw = within(P, B, LOOK / 2, R, at_, fw), y = nt_mul(y, fw);
+        if (aug && GREY) y = nt_mul(round8(nt_muls(nt_exp(nt_mul(nt_log(nt_muls(nt_max(y, nt_const(1)), 1. / 255)), gm)), 255)), fw);
+        if (aug && HOT > 0) {
+            nt gb = nt_div(sm(y), nt_adds(sm(fw), 1e-3)), n = gauss(Tw, B, LOOK / 2);
+            for (int k = 0; k < KB; k++) { nt e = nt_cast(nt_gt(ball(P, B, k, LOOK / 2, 2 * R, at_ + R / 2), nt_const(0)), NT_F32); y = nt_add(y, nt_mul(e, nt_sub(nt_mul(nt_add(gb, nt_mul(n, COL(G_BL + 10 * k + 9))), fw), y))); }
+        }
+        o.rw = y, o.fw = fw, o.xw = normed(y, fw, &o.mw);
+    }
+    return o;
+}
+/* The windows are made by a program of their own and stay on the card as bytes, for the net's program to read: made within the net's step they would be kept as floats until its backward pass (34 GB instead of 27 at
+   1024^3). ~: not in a checkpoint. q as 1 + 127 (q + 1), the weights in 1/40, the rest in 1/255 */
+typedef struct { nt x, xw, ms, mw, t, lab; } gkeep;
+static gkeep gkept(int64_t B)
+{
+    static gkeep k;
+    static int had;
+    if (!had) {
+        const int64_t h = S / 2, w = LOOK / 2;
+        had = 1, k.x = nt_state_dt("~x", NT_U8, 5, (int64_t[]){B, 8, h, h, h}), k.ms = nt_state("~ms", 2, (int64_t[]){B, 2}), k.t = nt_state("~t", 5, (int64_t[]){B, 1, H, H, H}), k.lab = nt_state_dt("~lab", NT_U8, 5, (int64_t[]){B, 11, H, H, H});
+        if (LOOK) k.xw = nt_state_dt("~xw", NT_U8, 5, (int64_t[]){B, 8, w, w, w}), k.mw = nt_state("~mw", 2, (int64_t[]){B, 2});
+    }
+    return k;
+}
+static void gstep(const crop_ *w, int64_t B, const float *p, const int32_t *str, const float *gain, const float *rnd)
+{
+    const gkeep k = gkept(B);
+    nt_step_begin();
+    const gwin g = gmake(w, B, p, str, gain, rnd, 1);
+    nt_assign(k.x, nt_cast(nt_adds(g.r, .5), NT_U8)), nt_assign(k.ms, nt_reshape(g.ms, 2, (int64_t[]){B, 2})), nt_assign(k.t, g.l.t);
+    nt by = nt_muls(nt_concat(4, (nt[]){g.l.wb, g.l.wq, g.l.ts, g.l.tb}, 1), 255);
+    nt_assign(k.lab, nt_cast(nt_adds(nt_min(nt_concat(3, (nt[]){nt_muls(g.l.ww, 40), by, nt_adds(nt_muls(g.l.q, 127), 128)}, 1), nt_const(255)), .5), NT_U8));
+    if (LOOK) nt_assign(k.xw, nt_cast(nt_adds(g.rw, .5), NT_U8)), nt_assign(k.mw, nt_reshape(g.mw, 2, (int64_t[]){B, 2}));
+    nt_step_end();
+}
+static fold gfold(nt x, nt ms, int64_t B)
+{
+    nt m = nt_reshape(ms, 5, (int64_t[]){B, 2, 1, 1, 1}), v = nt_cast(x, NT_F32), fg = nt_cast(nt_gt(v, nt_const(0)), NT_F32);
+    return (fold){nt_mul(nt_mul(nt_sub(v, cut(m, 1, 0, 1)), cut(m, 1, 1, 2)), fg), fg};
+}
+static blab glab(int64_t B)
+{
+    const gkeep k = gkept(B);
+    nt l = nt_cast(k.lab, NT_F32);
+    return (blab){k.t, nt_muls(cut(l, 1, 0, 1), 1. / 40), nt_muls(cut(l, 1, 1, 2), 1. / 255), nt_muls(cut(l, 1, 2, 3), 1. / 255), nt_muls(cut(l, 1, 3, 4), 1. / 255), nt_muls(cut(l, 1, 4, 5), 1. / 255), nt_adds(nt_muls(cut(l, 1, 5, 11), 1. / 127), -128. / 127)};
+}
