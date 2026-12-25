@@ -13,6 +13,8 @@
         compare nets trained at several, each run at its own (--sides), all with one --outer: the places, the marks and the greys' standard are then the same.
         --empty 1: the net always sees the outer window, emptied outside the middle side^3
      bignet far CKPT LIST OUT.tsv [--side 512] [--n 8] [--rad 48]     the same middle when all beyond R is another box's, a smoothed copy, or nothing: how much its answer changes, and how right it stays
+     bignet hard LIST [--side 224]     where plain distance fails in each box, by the truth alone: the middle 96^3, of all in the window, in which it gets the most next sheets wrong, a line each: share wrong, pairs, crushed share, the middle in mm (Z,Y,X), the box
+        (render boxes round the worst of them to test nets on)
      bignet tiles CKPT SRC NZ NY NX OUTDIR [--side 512] [--tile 192] [--margin 64] [--org Z,Y,X] [--overlap 38] [--shift Z,Y,X] [--tta LIST] [--minfg .001] [--zt A,B] [--only FILE] [--sure 0|1]
         the grid and files of `cube tiles` at --side TILE; the net sees windows of SIDE that hold several tiles, margin voxels from the window's faces except at the box's; what lies outside the box is empty
      bignet plan [train's options] [--infer 1]              the memory plan of a step (with MCUDA_DRY=1 no GPU is touched) */
@@ -80,12 +82,16 @@ static outs anet(const uint8_t *u, const float *ms, int64_t B, nt *fg) { return 
 enum { L_W, L_TB, L_TS, L_WB, L_WQ, L_Q, NLAB = L_Q + 6 };   /* w in 1/40, the rest in 1/255, q (-1 .. 1) as 1 + 127 (q + 1) */
 typedef struct { uint8_t *u, *lab, *pap, *tch, *crk, *hot; int8_t *n; float *ms, *t, *pen; double dir[3]; } bwin;   /* lab [NLAB][B][H^3]; crk: crushed; hot: 1 blank 2 blurred 3 fused; dir: the normals' mean, for pen */
 static double HOT = .08, HOTW = 2, CUT = .2, FAR = 1;
+static pthread_mutex_t HMU = PTHREAD_MUTEX_INITIALIZER;   /* (nwc's list of page-locked blocks has no lock of its own) */
 static bwin bwalloc(int64_t B)
 {
     const size_t h = (size_t)(B * H3);
-    return (bwin){nt_host_alloc((size_t)(B * S3)), nt_host_alloc(NLAB * h), xm(h), xm(h), xm(h), xm(h), xm(3 * h), calloc((size_t)B, 8), nt_host_alloc(4 * h), calloc((size_t)B, 8), {0}};
+    pthread_mutex_lock(&HMU);
+    const bwin w = {nt_host_alloc((size_t)(B * S3)), nt_host_alloc(NLAB * h), xm(h), xm(h), xm(h), xm(h), xm(3 * h), calloc((size_t)B, 8), nt_host_alloc(4 * h), calloc((size_t)B, 8), {0}};
+    pthread_mutex_unlock(&HMU);
+    return w;
 }
-static void bwfree(bwin *w) { nt_host_free(w->u), nt_host_free(w->lab), free(w->pap), free(w->tch), free(w->crk), free(w->hot), free(w->n), free(w->ms), nt_host_free(w->t), free(w->pen); }
+static void bwfree(bwin *w) { pthread_mutex_lock(&HMU), nt_host_free(w->u), nt_host_free(w->lab), nt_host_free(w->t), pthread_mutex_unlock(&HMU), free(w->pap), free(w->tch), free(w->crk), free(w->hot), free(w->n), free(w->ms), free(w->pen); }
 /* the price on the sign along which the turns fall, while the net has not settled on one (cube.c) */
 static void signpen(bwin *w, double conv_)
 {
@@ -797,6 +803,7 @@ static int cmd_window(int argc, char **argv, int far)
                 const uint8_t *sel = pl ? w.crk : kind ? w.hot : nullptr;
                 double z[NK] = {0};
                 bjudge(nullptr, HW, &w, HW, 0, of, of + MID, sel, dk, z), trow_(f, v, nm, 0, "distance", z);
+                if (!far) memset(z, 0, sizeof z), bjudge(nullptr, HW, &w, HW, 0, of, of + MID, sel, bdens(&w, HW, 0, HW), z), trow_(f, v, nm, 0, "distance, wide", z);   /* (its spacing taken from the whole window, not from the very voxels it is judged on) */
                 if (!far) for (int i = 0; i < ns; i++) {
                     nt fg;
                     if (empty) {   /* the window whole, all outside the middle sd^3 emptied */
@@ -841,6 +848,37 @@ static int cmd_window(int argc, char **argv, int far)
     }
     printf("%d places; the crushed ones: %.2f of the middle on average\n", made, qc / fmax(N, 1));
     return fclose(f) != 0;
+}
+
+/* ---- where distance fails ---- */
+static int cmd_hard(int argc, char **argv)
+{
+    if (argc < 3) return fprintf(stderr, "usage: bignet hard LIST [--side 224]\n"), 2;
+    O.side = 224, noise_init(), bopts(argc, argv, 3), load_list(argv[2], 1);
+    bwin w = bwalloc(1);
+    for (int q = 0; q < NB[1]; q++) {
+        const boxf *b = &BL[1][q];
+        double o[3], best[3] = {0}, um = 0, og[3] = {0}, bs = -1, bn = 0, bc = 0;
+        char l[1300];
+        for (int d = 0; d < 3; d++) o[d] = 2 * floor((double)(b->n[d] - S) / 4);
+        snprintf(l, sizeof l, "%s/box.txt", b->path);
+        FILE *f = fopen(l, "r");
+        while (f && fgets(l, sizeof l, f)) sscanf(l, "um %lf", &um), sscanf(l, "org %lf %lf %lf", og, og + 1, og + 2);
+        if (!f || fclose(f) || um <= 0) die("no place of", b->path);
+        if (bmake(&w, 1, 1, 0, 0, b, o)) { printf("# %s: no fit window\n", b->path); continue; }
+        for (int64_t z = 0; z + MID <= H; z += 16) for (int64_t y = 0; y + MID <= H; y += 16) for (int64_t x = 0; x + MID <= H; x += 16) {   /* the middle at z, y, x: bjudge's cube is a diagonal one, so by hand */
+            double n = 0, bad = 0, ab = 0, a2 = 0, cr = 0;
+            for (int pass = 0; pass < 2; pass++) for (int a = 0; a < 3; a++) for (int64_t i = z; i < z + MID - 6 * (a == 0); i++) for (int64_t j = y; j < y + MID - 6 * (a == 1); j++) for (int64_t k = x; k < x + MID - 6 * (a == 2); k++) {
+                const int64_t I = (i * H + j) * H + k, K = I + 6 * (a == 0 ? H * H : a == 1 ? H : 1);
+                if (!w.pap[I] || !w.pap[K]) continue;
+                const double d = 6 * ((double)(w.n[3 * I + a] + w.n[3 * K + a]) / 254), dt = w.t[K] - w.t[I];
+                if (!pass) ab += d * dt, a2 += d * d; else if (fabs(dt) > .75) n++, bad += fabs(d * ab / fmax(a2, 1e-9) - dt) > .5, cr += w.crk[I];
+            }
+            if (n >= 1000 && bad / n > bs) bs = bad / n, bn = n, bc = cr / n, best[0] = (double)z, best[1] = (double)y, best[2] = (double)x;
+        }
+        if (bs >= 0) printf("%.4f\t%.0f\t%.3f\t%.4f,%.4f,%.4f\t%s\n", bs, bn, bc, og[0] + (o[0] + 2 * best[0] + MID) * um / 1e3, og[1] + (o[1] + 2 * best[1] + MID) * um / 1e3, og[2] + (o[2] + 2 * best[2] + MID) * um / 1e3, b->path), fflush(stdout);
+    }
+    return 0;
 }
 
 /* ---- tiles: cube.c's grid and files, from windows larger than a tile ---- */
@@ -1022,7 +1060,8 @@ int main(int argc, char **argv)
     if (!strcmp(c, "check")) return cmd_bcheck(argc, argv);
     if (!strcmp(c, "window")) return cmd_window(argc, argv, 0);
     if (!strcmp(c, "far")) return cmd_window(argc, argv, 1);
+    if (!strcmp(c, "hard")) return cmd_hard(argc, argv);
     if (!strcmp(c, "dump")) return cmd_bdump(argc, argv);
     if (!strcmp(c, "tiles")) return cmd_btiles(argc, argv);
-    return fprintf(stderr, "usage: bignet train|plan|check|window|far|dump|tiles ... (the head of src/bignet.c)\n"), 2;
+    return fprintf(stderr, "usage: bignet train|plan|check|window|far|hard|dump|tiles ... (the head of src/bignet.c)\n"), 2;
 }

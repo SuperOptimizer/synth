@@ -1,18 +1,26 @@
 """bigscore.py NAME=FILE.tsv..       the tables of `bignet window` side by side: share of pairs over half a turn off, by place and window side, and how much each differs from the first
-Files made with the same LIST, --outer, --n, --rad and --seed hold the same places. A place is resampled whole, 1000 times (+- one error); differences are paired by place. --per K: places v and v + K, ... lie in one box and are drawn together"""
+Files made with the same LIST, --outer, --n, --rad and --seed hold the same places. A place is resampled whole, 1000 times (+- one error); differences are paired by place. --per K: places v and v + K, ... lie in one box and are drawn together.
+--hard T: one more table, of the plain and crushed places where distance gets under T of the next sheets right. --only A-B: windows A to B alone (one scroll's, say)"""
 import sys, numpy as np
-A = sys.argv[1:]; per = 0
+A = sys.argv[1:]; per = 0; T = 0; lo = 0; hi = 1 << 30
+if "--only" in A: i = A.index("--only"); lo, hi = map(int, A[i + 1].split("-")); del A[i:i + 2]
+if "--hard" in A: i = A.index("--hard"); T = float(A[i + 1]); del A[i:i + 2]
 if "--per" in A: i = A.index("--per"); per = int(A[i + 1]); del A[i:i + 2]
 if not A: sys.exit(__doc__)
 D = {}; order = []; places = []
 for a in A:
     n, _, f = a.rpartition("="); h, *R = [l.rstrip("\n").split("\t") for l in open(f)]
     for r in R:
-        v = dict(zip(h, r)); who = "distance" if v["who"] == "distance" else f"{n} {v['who'].split(':')[0]} {v['side']}"
+        v = dict(zip(h, r))
+        if not lo <= int(v["window"]) <= hi: continue
+        who = v["who"] if v["who"].startswith("distance") else f"{n} {v['who'].split(':')[0]} {v['side']}"
         if who not in order: order.append(who)
         if v["place"] not in places: places.append(v["place"])
         D.setdefault((v["place"], who), {})[int(v["window"])] = {k: float(x) for k, x in v.items() if k not in ("window", "place", "side", "who")}
-order.sort(key=lambda w: w == "distance"); rng = np.random.default_rng(0)
+if T:
+    P = {(p, v): x for p in ("plain", "crushed") for v, x in D.get((p, "distance"), {}).items() if x["next_n"] > 0 and x["next_right"] < T * x["next_n"]}; places.append(h_ := f"distance under {T:g} right (plain and crushed)")
+    for w in order: D[h_, w] = {v + (p == "crushed") * 1000 * max(per, 1): D[p, w][v] for p, v in P if v in D.get((p, w), {})}
+order.sort(key=lambda w: w.startswith("distance")); rng = np.random.default_rng(0)
 Q = (("off, 12 voxels", "off12", "n12"), ("off, 32", "off32", "n32"), ("off, 64", "off64", "n64"), ("next sheet wrong", None, "next_n"))
 for p in places:
     W = [w for w in order if (p, w) in D]; V = sorted(set.intersection(*[set(D[p, w]) for w in W])); G = np.array([v % per if per else v for v in V]); U = np.unique(G)

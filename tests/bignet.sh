@@ -73,7 +73,8 @@ out/bignet tiles $T/att/net.nwc $T/s/ct.u8 80 136 136 $T/vw --tile 64 --overlap 
 # 5. the tests of the window run and count: distance knows a plain spiral
 out/bignet window $T/att/net.nwc $T/vl $T/w.tsv --sides 96,128 --n 1 --rad 24 > $T/w.log 2>&1 || { tail -3 $T/w.log; fail window; }
 out/bignet far $T/att/net.nwc $T/l $T/f.tsv --side 128 --n 1 --rad 24 > $T/f.log 2>&1 || { tail -3 $T/f.log; fail far; }
-awk -F'\t' 'NR > 1 && $4 == "distance" { n++; bad += $11 } NR > 1 && $4 == "net" { m++; p += $5 } END { print n " places, " m " answers"; exit !(n == 4 && m == 8 && p > 1000 && bad == 0) }' $T/w.tsv || fail "the window's table"
+awk -F'\t' 'NR > 1 && $4 ~ /^distance/ { n++; bad += $11 } NR > 1 && $4 == "net" { m++; p += $5 } END { print n " places, " m " answers"; exit !(n == 8 && m == 8 && p > 1000 && bad == 0) }' $T/w.tsv || fail "the window's table"
 out/bignet window $T/att/net.nwc $T/vl $T/e.tsv --sides 64,96 --outer 128 --empty 1 --n 1 --rad 24 > $T/e.log 2>&1 || { tail -3 $T/e.log; fail "window --empty"; }
 "$P" tools/bigscore.py att=$T/w.tsv att=$T/e.tsv | tee $T/bs.txt; [ "$(grep -c '^att emptied 64' $T/bs.txt)" = 4 ] || fail bigscore.py
+out/bignet hard $T/vl --side 128 | tee $T/hard.txt; awk -F'\t' '{ split($4, c, ","); ok = $1 < .01 && $2 > 1000; for (i = 1; i < 4; i++) ok = ok && c[i] == c[i] + 0 } END { exit !(NR == 1 && ok) }' $T/hard.txt || fail "a plain spiral is no hard place"
 echo "tests/bignet.sh: ok"
