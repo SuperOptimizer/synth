@@ -3,7 +3,7 @@
    interpolation's, the scan's noise keeps its strength. Greys, noise, what cannot be read and all labels are made there too. What differs between windows is data: one program serves every turn. */
 typedef struct { uint8_t *ct, *mk, *see, *nv, *wd; float *ph; double *dir, *lo; } crop_;   /* [B] crops of GE^3 voxels and GC^3 cells (n + 128; ph without NaN: NOPH), the wide look's GW^3; dir: the normals' mean, lo: the crop's middle from the box's, wide voxels */
 typedef struct { nt t, ww, wb, wq, ts, tb, q; } blab;
-typedef struct { nt x, fg, r, xw, fw, rw, ms, mw, pap, hot, crk, nn; blab l; } gwin;   /* x, fg, xw, fw folded, x standardised by ms = (mean, 1 / deviation) */
+typedef struct { nt x, fg, r, u, xw, fw, rw, ms, mw, pap, hot, crk, nn; blab l; } gwin;   /* x, fg, xw, fw folded, x standardised by ms = (mean, 1 / deviation) */
 enum { KB = 12, G_P = 0, G_D = 3, G_PW = 6, G_DW = 9, G_CP = 12, G_CD = 15, G_LO = 18, G_HI = 21, G_NS = 24, G_GM, G_BL, NG = G_BL + 10 * KB };
 #define NOPH (-1e6f)
 static int64_t GE, GC, GW;
@@ -247,6 +247,8 @@ static nt within(nt P, int64_t B, int64_t n, double step, double at, nt fg)   /*
     return fg;
 }
 static nt gauss(nt T, int64_t B, int64_t h) { return nt_mul(nt_sqrt(nt_muls(nt_log(nt_sub(nt_const(1), grand(T, B, h, 1))), -2)), nt_cos(nt_muls(grand(T, B, h, 2), 2 * M_PI))); }
+/* whole numbers 0 .. 255, 0 where there is nothing, held as bytes between the passes that make a window (as floats a window of 1024^3 took 4 GB a pass, and eight of them); *fg from them, not a field of its own */
+static nt bytes(nt x, nt *fg, nt *u) { *u = nt_cast(x, NT_U8), x = nt_cast(*u, NT_F32), *fg = nt_cast(nt_gt(x, nt_const(0)), NT_F32); return x; }
 static nt pooled(nt x, int k, int s, int p) { return nt_avg_pool(x, (int[]){k, k, k}, (int[]){s, s, s}, (int[]){p, p, p}); }
 static gwin gmake(const crop_ *w, int64_t B, const float *par_, const int32_t *str, const float *gain, const float *rnd, int aug)   /* rnd: planes() of S / 2 and then of the wide look's half side */
 {
@@ -261,8 +263,8 @@ static gwin gmake(const crop_ *w, int64_t B, const float *par_, const int32_t *s
         ga = gauss(T, B, h);
         nt gn = nt_upsample_linear(nt_input(NT_F32, 5, (int64_t[]){B, 1, 5, 5, 5}, gain), f3, 1);
         if (GREY) x = nt_add(nt_mul(nt_muls(nt_exp(nt_mul(nt_log(nt_muls(nt_max(x, nt_const(1)), 1. / 255)), gm)), 255), gn), nt_mul(ga, COL(G_NS)));
-        x = nt_mul(round8(x), fg);
-    }
+        x = bytes(nt_mul(round8(x), fg), &fg, &o.u);
+    } else o.u = nt_cast(x, NT_U8);
     /* labels: cells by the nearest of the crop's, the turn between eight of them where they are one sheet */
     nt near_ = nt_const(0), c0 = nt_const(0), f[3], sa[3], base = nt_reshape(nt_mul(nt_arange(B), nt_input(NT_I32, 0, nullptr, &(int32_t){(int32_t)C3})), 5, b1);
     float cs3[3 * 64];   /* strides of the crop's cells along the window's axes */
@@ -314,7 +316,7 @@ static gwin gmake(const crop_ *w, int64_t B, const float *par_, const int32_t *s
     o.l.q = nt_reshape(nt_concat(6, qq, 1), 5, c6), o.l.wq = nt_mul(nt_mul(nt_mul(hs, L[1]), see), nt_cast(nt_gt(ll, nt_const(4000)), NT_F32));
     if (aug && HOT > 0) {   /* what cannot be read: 1 one grey and noise, 2 smeared, 3 the gaps filled to papyrus' grey */
         nt cu = firsts(x), np = nt_adds(sm(o.pap), 1e-3), gp = nt_div(sm(nt_mul(cu, o.pap)), np), gb = nt_div(sm(nt_mul(cu, seen)), nt_adds(sm(seen), 1e-3));
-        nt mx = pooled(pooled(nt_mean(nt_mul(x, fg), 2u, 1), 8, 8, 0), 3, 1, 1), mf = pooled(pooled(nt_mean(fg, 2u, 1), 8, 8, 0), 3, 1, 1), bl = nt_upsample_linear(nt_div(mx, nt_adds(mf, 1e-3)), (int64_t[]){h, h, h}, 0);
+        nt mx = pooled(pooled(nt_mean(x, 2u, 1), 8, 8, 0), 3, 1, 1), mf = pooled(pooled(nt_mean(fg, 2u, 1), 8, 8, 0), 3, 1, 1), bl = nt_upsample_linear(nt_div(mx, nt_adds(mf, 1e-3)), (int64_t[]){h, h, h}, 0);
         const double want = HOT * (double)S3 / ((pow(HHI, 3) - pow(HLO, 3)) / 3 / log(HHI / HLO) * 4.19 / pow(GUM, 3));
         const int nb = want + 1 > KB ? KB : (int)want + 1;
         for (int k = 0; k < nb; k++) {
@@ -324,9 +326,10 @@ static gwin gmake(const crop_ *w, int64_t B, const float *par_, const int32_t *s
             nt in = nt_mul(nt_cast(nt_gt(ball(P, B, k, H, CE, 0), nt_const(.5)), NT_F32), seen);
             hot = nt_max(hot, in), kind = nt_where(nt_gt(in, nt_const(.5)), nt_add(k1, nt_add(nt_muls(k2, 2), nt_muls(k3, 3))), kind);
         }
+        x = bytes(x, &fg, &o.u);
         o.l.ww = nt_mul(o.l.ww, nt_adds(nt_muls(hot, HOTW - 1), 1)), o.l.wb = nt_mul(o.l.wb, nt_adds(nt_muls(hot, -.75), 1)), o.l.wq = nt_mul(o.l.wq, nt_adds(nt_muls(hot, -.5), 1));
     }
-    o.hot = nt_expand(kind, 5, cs), o.fg = fg, o.r = nt_mul(x, fg), o.x = normed(x, fg, &o.ms);
+    o.hot = nt_expand(kind, 5, cs), o.fg = fg, o.r = x, o.x = normed(x, fg, &o.ms);
     if (LOOK) {
         const double R = WUM / GUM, at_ = (double)(S - 1) / 2 - R * (double)(LOOK - 1) / 2;
         nt fw, y = view(nt_input_ref(NT_U8, 1, (int64_t[]){B * GW * GW * GW}, w->wd), P, I, B, GW, LOOK, G_PW, G_DW, 3, Tw, 0, aug, &fw);
@@ -359,11 +362,11 @@ static void gstep(const crop_ *w, int64_t B, const float *p, const int32_t *str,
     const gkeep k = gkept(B);
     nt_step_begin();
     const gwin g = gmake(w, B, p, str, gain, rnd, 1);
-    nt_assign(k.x, nt_cast(nt_adds(g.r, .5), NT_U8)), nt_assign(k.ms, nt_reshape(g.ms, 2, (int64_t[]){B, 2})), nt_assign(k.t, g.l.t);
+    nt_assign(k.x, g.u), nt_assign(k.ms, nt_reshape(g.ms, 2, (int64_t[]){B, 2})), nt_assign(k.t, g.l.t);
     nt by = nt_muls(nt_concat(4, (nt[]){g.l.wb, g.l.wq, g.l.ts, g.l.tb}, 1), 255);
     nt_assign(k.lab, nt_cast(nt_adds(nt_min(nt_concat(3, (nt[]){nt_muls(g.l.ww, 40), by, nt_adds(nt_muls(g.l.q, 127), 128)}, 1), nt_const(255)), .5), NT_U8));
     if (LOOK) nt_assign(k.xw, nt_cast(nt_adds(g.rw, .5), NT_U8)), nt_assign(k.mw, nt_reshape(g.mw, 2, (int64_t[]){B, 2}));
-    nt_step_end();
+    nt_step_end_async();   /* (the host builds the net's step meanwhile, which waits for it; w lives until that one is done) */
 }
 /* --keep: the windows on the card turned where they lie, for another step: two axes swapped and one mirrored, by op 0 .. 8 (a program each), the normals' products and pen with them. The same scan, damage and greys */
 static void gturn(int64_t B, int op, double conv_, float *pen)
