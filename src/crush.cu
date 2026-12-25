@@ -679,6 +679,7 @@ typedef struct {   /* all that changes and is not a point; saved with the points
     uint64_t seed;
     event e[16];
     plate pl[NPL];
+    double at, before;         /* how much of the event is done, 0..1; steps' worth of the events before it */
     double travel[NPL], wide, over, zlo, zhi;
     float shift[3];
     options o;
@@ -997,7 +998,7 @@ static void save(state *s, grid *g)
     FILE *f = fopen(p, "wb");
     const size_t n = (size_t)g->nu * g->nv;
     const int64_t dim[2] = {g->nu, g->nv};
-    int ok = f && fwrite("crushck2", 8, 1, f) == 1 && fwrite(s, sizeof *s, 1, f) == 1 && fwrite(dim, 16, 1, f) == 1 && fwrite(&g->h, 8, 1, f) == 1 && fwrite(g->x, 12, n, f) == n && fwrite(g->t, 4, n, f) == n
+    int ok = f && fwrite("crushck3", 8, 1, f) == 1 && fwrite(s, sizeof *s, 1, f) == 1 && fwrite(dim, 16, 1, f) == 1 && fwrite(&g->h, 8, 1, f) == 1 && fwrite(g->x, 12, n, f) == n && fwrite(g->t, 4, n, f) == n
         && fwrite(g->t0, 4, n, f) == n && fwrite(g->kap, 8, n, f) == n && fwrite(g->press, 4, n, f) == n && fwrite(g->fl, 1, n, f) == n;
     if (f) ok &= !fclose(f);
     remove(ckpt);
@@ -1009,7 +1010,7 @@ static int load(const char *path, state *s, grid *g)
     char m[8];
     int64_t dim[2];
     double h;
-    if (!f || fread(m, 8, 1, f) != 1 || memcmp(m, "crushck2", 8) || fread(s, sizeof *s, 1, f) != 1 || s->version != 1 || fread(dim, 16, 1, f) != 1 || fread(&h, 8, 1, f) != 1) return 1;
+    if (!f || fread(m, 8, 1, f) != 1 || memcmp(m, "crushck3", 8) || fread(s, sizeof *s, 1, f) != 1 || s->version != 1 || fread(dim, 16, 1, f) != 1 || fread(&h, 8, 1, f) != 1) return 1;
     galloc(g, (int)dim[0], (int)dim[1], h);
     const size_t n = (size_t)g->nu * g->nv;
     const int ok = fread(g->x, 12, n, f) == n && fread(g->t, 4, n, f) == n && fread(g->t0, 4, n, f) == n && fread(g->kap, 8, n, f) == n && fread(g->press, 4, n, f) == n && fread(g->fl, 1, n, f) == n;
@@ -1055,7 +1056,7 @@ int main(int argc, char **argv)
     if (resume) {
         if (load(resume, &S, &g)) { fprintf(stderr, "crush: cannot read %s\n", resume); return 1; }
         opt = S.o, n_iter = S.rounds, device_for(&g);
-        printf("going on from step %lld of %lld\n", (long long)S.done, (long long)S.total);
+        printf("going on from step %lld\n", (long long)S.done);
     } else {
         for (int d = 0; d < 3; d++) S.shift[d] = (float)(.5 * (s.h.lo[d] + s.h.hi[d]));
         program(&S, list);
@@ -1090,28 +1091,29 @@ int main(int argc, char **argv)
     const unsigned seed = (unsigned)(S.seed * 2654435761u + 12345u);
     double t0 = now(), tl = t0;
     int64_t it0 = n_iter, fi0 = 0;
-    for (; S.ev < S.nev; S.ev++, S.step = 0) {
+    for (; S.ev < S.nev; S.before += S.e[S.ev].steps, S.ev++, S.step = 0, S.at = 0) {
         event *e = &S.e[S.ev];
         if (!S.step) get_grid(&g), begin(&S, &g);
-        for (; S.step < e->steps; ) {
+        while (S.at < 1 - 1e-9) {
             /* refine: two levels up at 0, one at 60 %, the finest from 80 % of the steps on */
-            while (S.level > 0 && (double)S.done >= (double)S.total * (S.level == 1 ? .8 : S.level == 2 ? .6 : .4)) {
+            while (S.level > 0 && S.before + S.at * e->steps >= (double)S.total * (S.level == 1 ? .8 : S.level == 2 ? .6 : .4)) {
                 get_grid(&g), finer(&g), S.level--, mark(&g, &s, (int)S.level), device_for(&g), find(1);
                 printf("level %d: %d x %d points %.2f mm apart, %.2f GB, nearest %.4f mm, %u crossings\n", (int)S.level, g.nu, g.nv, g.h, (double)held / 1e9, u2f(cnt(C_NEAR)), cnt(C_MEET));
             }
             loads L = {};
-            float want = 1;
+            const double part = fmin(1. / e->steps, 1 - S.at);
+            float want = 1, go = 1;
             memcpy(L.pl, S.pl, sizeof L.pl);
             for (int k = 0; k < NPL; k++) if (L.pl[k].on) {
-                L.pl[k].push = (float)(S.travel[k] / e->steps);
+                L.pl[k].push = (float)(S.travel[k] * part);
                 if (e->kind == SIDE) {
-                    const double w0 = S.wide - 2 * S.travel[k] * S.step / e->steps, w1 = w0 - 2 * L.pl[k].push, r0 = way(.5 * S.over, .5 * S.wide) / way(1, 1);
+                    const double w0 = S.wide - 2 * S.travel[k] * S.at, w1 = w0 - 2 * L.pl[k].push, r0 = way(.5 * S.over, .5 * S.wide) / way(1, 1);
                     L.pl[k].depth = (float)w0;
                     L.pl[k].bulge = (float)(log(wider(r0, .5 * w1) / wider(r0, .5 * w0)) / log(w0 / w1));
                 }
                 S.pl[k].p = L.pl[k].p;
             }
-            if (e->kind == LEAN) lean_table(&S, e, e->amount * M_PI / 180 * (double)S.step / e->steps, e->amount * M_PI / 180 * (double)(S.step + 1) / e->steps, &L);
+            if (e->kind == LEAN) lean_table(&S, e, e->amount * M_PI / 180 * S.at, e->amount * M_PI / 180 * (S.at + part), &L);
             if (e->kind == SQUEEZE) L.squeeze = (float)(e->amount * g.h * g.h / .09);
             if (e->kind == SETTLE) L.g = mul(S.pl[0].n, (float)(-e->amount * g.h * g.h / .09));
             find(0);
@@ -1121,10 +1123,11 @@ int main(int argc, char **argv)
                 RUN(k_warp, D.n, G, 1, 0);
                 const float r = u2f(cnt(C_WARP));
                 if (r > 1) want = 1 / r;
+                go = fmax2(want, .2f);   /* the plates wait for the map, but not for ever */
                 RUN(k_warp, D.n, G, want, 1);
                 find(0);
             }
-            for (int k = 0; k < NPL; k++) if (S.pl[k].on) S.pl[k].p = L.pl[k].p = mad(S.pl[k].p, S.pl[k].n, L.pl[k].push), L.pl[k].push = 0;
+            for (int k = 0; k < NPL; k++) if (S.pl[k].on) S.pl[k].p = L.pl[k].p = mad(S.pl[k].p, S.pl[k].n, L.pl[k].push * go), L.pl[k].push = 0;
             RUN(k_copy, 3 * D.n, D.x0, D.x, 3 * D.n);
             stale = 0;
             float mv = 0;
@@ -1136,12 +1139,12 @@ int main(int argc, char **argv)
                 longest = u2f(cnt(C_STRETCH));
                 if (longest < 1.02f) break;
             }
-            RUN(k_yield, D.n, G, seed, (float)(e->crinkle / e->steps), (float)opt.wave);
-            S.step++, S.done++;
-            if (S.done % 10 == 0 || check || S.step == e->steps) {
+            RUN(k_yield, D.n, G, seed, (float)(e->crinkle * part * go), (float)opt.wave);
+            S.step++, S.done++, S.at += part * go;
+            if (S.done % 10 == 0 || check || S.at >= 1 - 1e-9) {
                 if (check) find(1);
                 const double t = now();
-                printf("step %lld of %lld, %s: map %.2f, last move %.4f mm, nearest %.4f mm, longest edge %.3f, %u contacts, %.1f ms a round, %.2f searches a round", (long long)S.done, (long long)S.total, kname[e->kind], want, mv, u2f(cnt(C_NEAR)),
+                printf("step %lld, %.0f %%, %s: map %.2f, last move %.4f mm, nearest %.4f mm, longest edge %.3f, %u contacts, %.1f ms a round, %.2f searches a round", (long long)S.done, 100 * (S.before + S.at * e->steps) / (double)S.total, kname[e->kind], want, mv, u2f(cnt(C_NEAR)),
                     longest, cnt(C_CONTACT), 1e3 * (t - tl) / (double)(n_iter - it0), (double)(n_find - fi0) / (double)(n_iter - it0));
                 if (check) printf(", %u crossings", cnt(C_MEET));
                 printf("\n"), fflush(stdout);
