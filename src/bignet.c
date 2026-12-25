@@ -7,9 +7,10 @@
         hot: the share of a window made unreadable in blobs (blanked, blurred, fused) where only the surroundings give the turn, hotw: what such a cell counts; cut: windows with a side cut off; far: what pairs over 80 voxels apart count
         LIST, OUT as cube train; --pool, --fresh, --round too
      bignet check CKPT LIST [--side 512] [--val-n 4]        the figures of a net
-     bignet window CKPT LIST OUT.tsv [--sides 128,192,256,384,512] [--outer 512] [--n 16] [--rad 32,64]      does the window help? the same middle 96^3 voxels scored in windows of growing side round them: as they are, made unreadable in
+     bignet window CKPT LIST OUT.tsv [--sides 128,192,256,384,512] [--outer 512] [--empty 1] [--n 16] [--rad 32,64]      does the window help? the same middle 96^3 voxels scored in windows of growing side round them: as they are, made unreadable in
         a ball of radius rad (blank, blur, fuse), and at the most crushed places of the boxes; a row a window, for tools/bigscore.py. A net is only itself at the side it was trained at:
-        compare nets trained at several, each run at its own (--sides), all with one --outer: the places, the marks and the greys' standard are then the same
+        compare nets trained at several, each run at its own (--sides), all with one --outer: the places, the marks and the greys' standard are then the same.
+        --empty 1: the net always sees the outer window, emptied outside the middle side^3
      bignet far CKPT LIST OUT.tsv [--side 512] [--n 8] [--rad 48]     the same middle when all beyond R is another box's, a smoothed copy, or nothing: how much its answer changes, and how right it stays
      bignet tiles CKPT SRC NZ NY NX OUTDIR [--side 512] [--tile 192] [--margin 64] [--org Z,Y,X] [--overlap 38] [--shift Z,Y,X] [--tta LIST] [--minfg .001] [--zt A,B] [--only FILE] [--sure 0|1]
         the grid and files of `cube tiles` at --side TILE; the net sees windows of SIDE that hold several tiles, margin voxels from the window's faces except at the box's; what lies outside the box is empty
@@ -70,6 +71,9 @@ static outs bnet(const uint8_t *u, const float *ms, int64_t B, nt *fg)
     r.band = cut(o, 1, 1, 2), r.sheet = cut(o, 1, 2, 3), r.sure = cut(o, 1, 3, 4), r.q = cut(o, 1, 4, 10);
     return r;
 }
+
+static int OLD;   /* the net at hand is one of cube.c's */
+static outs anet(const uint8_t *u, const float *ms, int64_t B, nt *fg) { return OLD ? net(u, ms, B, fg) : bnet(u, ms, B, fg); }
 
 /* ---- windows: cube.c's, their weights and marks in bytes (a window of 768^3 would else take 4 GB), and the blobs where nothing can be read ---- */
 enum { L_W, L_TB, L_TS, L_WB, L_WQ, L_Q, NLAB = L_Q + 6 };   /* w in 1/40, the rest in 1/255, q (-1 .. 1) as 1 + 127 (q + 1) */
@@ -416,7 +420,7 @@ static void bvalidate(int64_t step, FILE *f)
     for (int v = 0; v < VN; v++) {
         bwin *w = &BV[v];
         nt fg;
-        nt_step_begin(), nt_out(bnet(w->u, w->ms, 1, &fg).ph, ph), nt_step_end();
+        nt_step_begin(), nt_out(anet(w->u, w->ms, 1, &fg).ph, ph), nt_step_end();
         const double g = bsign(ph, H, w, H, 0, 0, H), k = bdens(w, H, 0, H);
         bjudge(ph, H, w, H, 0, 0, H, nullptr, g, s), bjudge(nullptr, H, w, H, 0, 0, H, nullptr, k, d);
         if (v & 1) bjudge(ph, H, w, H, 0, 0, H, w->hot, g, sh), bjudge(nullptr, H, w, H, 0, 0, H, w->hot, k, dh);
@@ -471,7 +475,7 @@ static void bconf(const char *ckpt, int write)
             sscanf(l, "bignet %d", &big), sscanf(l, "att %d", &ATT), sscanf(l, "attw %d", &ATW), sscanf(l, "rb %d", &RB);
             if (sscanf(l, "side %lld", &sd) == 1) O.side = sd;
         }
-        if (!big) die("not a net of bignet:", ckpt);
+        if (!big) OLD = 1, LV = 4, WID = 32, ATT = 6, netconf(ckpt);   /* (cube.c's, for the scores beside each other) */
     }
     if (fclose(f)) die("cannot write", p);
 }
@@ -480,7 +484,7 @@ static void bready(const char *ckpt)
     uint8_t *u = nt_host_alloc((size_t)S3);
     float ms[2] = {0}, *sink = xm(4 * (size_t)H3);
     nt fg;
-    memset(u, 0, (size_t)S3), nt_step_begin(), nt_out(bnet(u, ms, 1, &fg).ph, sink), netload(ckpt), nt_step_end(), free(sink), nt_host_free(u);
+    memset(u, 0, (size_t)S3), nt_step_begin(), nt_out(anet(u, ms, 1, &fg).ph, sink), netload(ckpt), nt_step_end(), free(sink), nt_host_free(u);
 }
 
 /* ---- training ---- */
@@ -653,16 +657,16 @@ static void trow_(FILE *f, int v, const char *place, int side_, const char *who,
 static int cmd_window(int argc, char **argv, int far)
 {
     if (argc < 5) return fprintf(stderr, "usage: bignet %s CKPT LIST OUT.tsv [options]: the head of src/bignet.c\n", far ? "far" : "window"), 2;
-    int sd[16] = {128, 192, 256, 384, 512}, ns = 5, rad[8] = {32, 64}, nr = 2, N = far ? 8 : 16, outer = 0;
+    int sd[16] = {128, 192, 256, 384, 512}, ns = 5, rad[8] = {32, 64}, nr = 2, N = far ? 8 : 16, outer = 0, empty = 0;
     if (far) rad[0] = 48, nr = 1;
     noise_init();
     if (strcmp(argv[2], "-")) bconf(argv[2], 0);
     if (!far) O.side = 512;
     char *a2[64] = {0};
     int n2 = 0;
-    for (int i = 5; i + 1 < argc && n2 < 60; i += 2) if (!strcmp(argv[i], "--sides")) ns = ints(argv[i + 1], sd, 16); else if (!strcmp(argv[i], "--rad")) nr = ints(argv[i + 1], rad, 8); else if (!strcmp(argv[i], "--n")) N = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--outer")) outer = atoi(argv[i + 1]); else a2[n2++] = argv[i], a2[n2++] = argv[i + 1];
+    for (int i = 5; i + 1 < argc && n2 < 60; i += 2) if (!strcmp(argv[i], "--sides")) ns = ints(argv[i + 1], sd, 16); else if (!strcmp(argv[i], "--rad")) nr = ints(argv[i + 1], rad, 8); else if (!strcmp(argv[i], "--n")) N = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--outer")) outer = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--empty")) empty = atoi(argv[i + 1]); else a2[n2++] = argv[i], a2[n2++] = argv[i + 1];
     O.side = far ? O.side : 0;
-    for (int i = 0; i < ns && !far; i++) if (sd[i] > O.side) O.side = sd[i];
+    for (int i = 0; i < ns && !far; i++) { if (sd[i] < 2 * MID && !empty) die("--sides: at least 96, the middle that is scored", nullptr); if (sd[i] > O.side) O.side = sd[i]; }
     if (outer && !far) { if (outer < O.side) die("--outer: at least the largest of --sides", nullptr); O.side = outer; }
     bopts(n2, a2, 0), load_list(argv[3], 1);
     const int64_t W = S, HW = H;
@@ -703,10 +707,16 @@ static int cmd_window(int argc, char **argv, int far)
                 bjudge(nullptr, HW, &w, HW, 0, of, of + MID, sel, dk, z), trow_(f, v, nm, 0, "distance", z);
                 if (!far) for (int i = 0; i < ns; i++) {
                     nt fg;
-                    bside(sd[i]), crop(u, W, c, S);
+                    if (empty) {   /* the window whole, all outside the middle sd^3 emptied */
+                        const int64_t f = (W - sd[i]) / 2;
+                        for (int64_t z = 0; z < W; z++) for (int64_t y = 0; y < W; y++) {
+                            uint8_t *q = c + (z * W + y) * W;
+                            if (z < f || z >= W - f || y < f || y >= W - f) memset(q, 0, (size_t)W); else memcpy(q, u + (z * W + y) * W, (size_t)W), memset(q, 0, (size_t)f), memset(q + W - f, 0, (size_t)f);
+                        }
+                    } else bside(sd[i]), crop(u, W, c, S);
                     const int64_t s = HW / 2 - H / 2, sr = H < 64 ? H / 2 : 32;
-                    nt_step_begin(), nt_out(bnet(c, w.ms, 1, &fg).ph, ph), nt_step_end();   /* (the greys' mean and spread are the large window's for all: only the surroundings differ) */
-                    memset(z, 0, sizeof z), bjudge(ph, H, &w, HW, s, H / 2 - MID / 2, H / 2 + MID / 2, sel, bsign(ph, H, &w, HW, s, H / 2 - sr, H / 2 + sr), z), trow_(f, v, nm, sd[i], "net", z);
+                    nt_step_begin(), nt_out(anet(c, w.ms, 1, &fg).ph, ph), nt_step_end();   /* (the greys' mean and spread are the large window's for all: only the surroundings differ) */
+                    memset(z, 0, sizeof z), bjudge(ph, H, &w, HW, s, H / 2 - MID / 2, H / 2 + MID / 2, sel, bsign(ph, H, &w, HW, s, H / 2 - sr, H / 2 + sr), z), trow_(f, v, nm, sd[i], empty ? "emptied" : "net", z);
                     bside(W);
                 } else {
                     memcpy(sm_, u, (size_t)(W * W * W));
@@ -722,7 +732,7 @@ static int cmd_window(int argc, char **argv, int far)
                             c[i] = !how ? u[i] : how == 3 ? (m > 2 * R ? 0 : u[i]) : (uint8_t)((float)u[i] + g * ((float)q_[i] - (float)u[i]) + .5f);
                         }
                         nt fg;
-                        nt_step_begin(), nt_out(bnet(c, w.ms, 1, &fg).ph, how ? ph : p0), nt_step_end();
+                        nt_step_begin(), nt_out(anet(c, w.ms, 1, &fg).ph, how ? ph : p0), nt_step_end();
                         const float *a = how ? ph : p0;
                         const double sg = bsign(a, HW, &w, HW, 0, HW / 2 - 32, HW / 2 + 32), sz = bsign(p0, HW, &w, HW, 0, HW / 2 - 32, HW / 2 + 32);
                         memset(z, 0, sizeof z), bjudge(a, HW, &w, HW, 0, of, of + MID, sel, sg, z);
@@ -863,7 +873,7 @@ static int cmd_btiles(int argc, char **argv)
                     nt fg;
                     orient_u8(raw, u, S, t.k, 0);
                     nt_step_begin();
-                    const outs o = bnet(u, ms, 1, &fg);
+                    const outs o = anet(u, ms, 1, &fg);
                     nt b = nt_sigmoid(o.band), f = nt_cast(nt_gt(nt_avg_pool(fg, k2, k2, nullptr), nt_const(0)), NT_F32);
                     if (r.sure) b = nt_mul(b, nt_sigmoid(o.sure));
                     nt_out(o.ph, ph), nt_out_u8(nt_cast(nt_adds(nt_muls(nt_mul(b, f), 255), .5), NT_U8), bd), nt_out_u8(nt_cast(f, NT_U8), fg_), nt_step_end();
