@@ -59,6 +59,17 @@ Eight scrolls of 24 boxes, as many as the old generator's arm gets, and two to c
 **Stop when** more than two seeds fail, or painted.txt has under 170 boxes: then the arms are no longer alike; take the same boxes out of simple.txt.
 **Before step 5:** `python3 tools/measure.py` on five boxes of each scroll against docs/style-measured.md, and a look at them. The leak test on crushed boxes: `python3 tools/leak.py simple.txt` (can the turn be read off the greys alone, beyond what the sheet's shape explains?). On 18 boxes of three small scrolls r was .14; .8 grey more a turn, planted, gave .33 and is caught.
 
+### The first run, 25 December 2026: what was fixed before any arm trained
+
+Order: `simple`, `old`, `frayed`, `painted`; if hours run out the last ones fall away. All train the same net from the same seed, with the code of tag `canary-1`.
+
+- **simple:** ten scrolls (21-28 to train on, 31 and 32 to check on) made and drawn by `canary-1`. **old:** 8 scrolls of the old generator, 192 boxes.
+- **frayed:** the same ten `B.scr` and the same box places, drawn anew by a renderer that parts sheets into leaves and strands, once it has passed its tests; its commit is written down with the result. Only the drawing differs from `simple`.
+- **painted:** the painter over the frayed boxes, or over the simple ones if there are none; it is to be compared with the arm it was painted from.
+- **Judged** by docs/ladder.md's rule on the volcomp copies it was frozen for. The same scores on the raw scan are given beside them and decide nothing.
+- **Compared:** every arm with `old`; `frayed` with `simple`; `painted` with its source. All checked on the simple boxes of 31 and 32.
+- One seed an arm: the ladder's errors cover the choice of places, not another training run, so a small win is a hint until a second seed says the same. A win of `old` is a result like any other.
+
 ### 4 and 5. The canary
 
     VAL=val.txt PAINTED=painted.txt sh tools/canary.sh /data/canary simple.txt        # arms: new (simple), painted, old
