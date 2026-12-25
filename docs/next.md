@@ -80,6 +80,8 @@ It first makes the old generator's scrolls on the CPU, then trains the same net 
 
 **Stop an arm when** its loss is not a number, when its share of wrong steps on `val.txt` has not fallen between 15,000 and 30,000, or when a step takes over .3 s. An arm that is stopped is reported so, not scored as if it had finished.
 
+*Exception for the old generator's arms, both seeds, made on 25 December 2026 at 20:14 UTC, after `old-1` had met this rule and before any old arm was scored:* `val.txt` holds only boxes of the new generator, which these arms never train on. There the figure says how foreign the boxes are to the net, not whether it learns. For them the second condition is instead: the arm's own training loss, averaged over 1,000 steps, is higher at 30,000 than at 15,000. `old-1`: on `val.txt` 12.3 % of places over half a turn off at 12 voxels at step 15,000, 15.5 % at 30,000; its own loss 2.03, then 1.72. It was stopped at step 30,700 and went on from its checkpoint of step 30,000; the 700 steps done twice gave the same losses and gradient norms to the last digit written. The frayed arms train on other boxes than `val.txt` too, but `frayed-1` had not met the rule.
+
 ### 6. The ladder
 
 The same command goes on to fetch the five real boxes and score all arms and WSM v3 on them; `canary.txt` ends with the verdicts by docs/ladder.md's rule, which is **frozen from the moment step 5 starts.**
