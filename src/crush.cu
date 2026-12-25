@@ -1,0 +1,1071 @@
+/* crush IN.scr OUT.scr --seed N [--loads LIST] [--levels L] [--ckpt FILE --every N] [--resume FILE] ...    (usage below)
+   Presses a rolled scroll. The whole sheet is one thin shell; it is moved in small steps to places where the forces balance, and no step lets it pass through itself.
+
+   Solver: block descent as in vertex block descent (Chen et al. 2024), but a block is a piece of a grid line, 64 points: it goes to its own least energy while the others stand; pieces that do not feel each other move
+   at once (k_line). Contact is worked out once a round and split between the points so that all may move together without overshooting.
+   No crossings: Offset Geometric Contact (Chen, Hsu, Liu, Macklin, Yang, Yuksel, SIGGRAPH 2025, section 3.7). After each search for neighbours every point gets a bound: GAMMA x the least distance from anything
+   it is a corner of (point, edges, triangles) to anything it is not. As long as no point leaves its bound, two parts d apart move less than d together and cannot meet. No continuous collision test is needed.
+   Loads move the scroll faster than the bounds would let them by a smooth map of space applied to all points at once (k_warp). A smooth map cannot make sheets cross, its bending inside one triangle might: that part
+   is measured at every point and kept to a third of the bound.
+   Forces: springs along the fibres (nearly no stretch) and across the diagonals (shear), bending by second differences with a rest curvature that follows where the bend is too sharp, contact on the nearest piece of sheet
+   on either side (each point against triangles, each edge against edges), friction, plates. Thickness gives under pressure and stays given.
+   Refinement puts new points on the middles of the old edges: the same surface, cut finer along the same diagonals, so it cannot make crossings.
+   Forces on a point are summed as whole numbers, so that the order does not matter: the same seed gives the same bytes on the same machine.
+   Units: mm; force: contact stiffness of one point at .3 mm = 1 per mm. */
+#include <cuda_runtime.h>
+#include <cub/device/device_radix_sort.cuh>
+#include <cub/device/device_scan.cuh>
+#include <math.h>
+#include <time.h>
+#include "scroll.h"
+
+#define HD __host__ __device__ static __forceinline__
+#define CK(e) do { cudaError_t e_ = (e); if (e_ != cudaSuccess) { fprintf(stderr, "crush: %s:%d: %s\n", __FILE__, __LINE__, cudaGetErrorString(e_)); exit(1); } } while (0)
+static const unsigned NONE = 0xffffffffu;
+static const float GAMMA = .42f;
+static const float FIX = 4294967296.f;   /* sums of forces: whole numbers of 2^-32 */
+enum { HAS_U = 1, HAS_V = 2, HAS_Q = 4 };  /* fl: the edge to (i+1, j), to (i, j+1), the quad (and its diagonal) */
+enum { NT = 512, NPL = 2 };
+
+/* ---- small vectors ---- */
+typedef float3 v3;
+HD v3 V(float x, float y, float z) { v3 r = {x, y, z}; return r; }
+HD v3 add(v3 a, v3 b) { return V(a.x + b.x, a.y + b.y, a.z + b.z); }
+HD v3 sub(v3 a, v3 b) { return V(a.x - b.x, a.y - b.y, a.z - b.z); }
+HD v3 mul(v3 a, float s) { return V(a.x * s, a.y * s, a.z * s); }
+HD v3 mad(v3 a, v3 b, float s) { return V(a.x + b.x * s, a.y + b.y * s, a.z + b.z * s); }
+HD float dot(v3 a, v3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+HD v3 cross(v3 a, v3 b) { return V(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x); }
+HD float len(v3 a) { return sqrtf(dot(a, a)); }
+HD v3 unit(v3 a) { const float l = len(a); return l > 1e-20f ? mul(a, 1 / l) : V(0, 0, 0); }
+HD v3 ld(const float *x, int i) { return V(x[3 * i], x[3 * i + 1], x[3 * i + 2]); }
+HD void st(float *x, int i, v3 a) { x[3 * i] = a.x, x[3 * i + 1] = a.y, x[3 * i + 2] = a.z; }
+HD float clamp01(float x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
+HD float fmin2(float a, float b) { return a < b ? a : b; }
+HD float fmax2(float a, float b) { return a > b ? a : b; }
+
+/* ---- loads ---- */
+typedef struct {          /* a plate or roller: pushes what lies behind its face */
+    int on;
+    v3 p, n, a, b;        /* a point of the face, its direction (into the scroll), two directions along it */
+    float ka, kb;         /* 1 / radius along a and b (0: flat) */
+    float depth, bulge;   /* the map: how deep the push is felt, how much goes sideways along a */
+    float push;           /* mm in this step */
+} plate;
+typedef struct {
+    plate pl[NPL];
+    int lean;             /* the leaning map: height -> sideways; tables lz1 -> (lz2, lm) over the height */
+    float zlo, dz; v3 lm; /* direction of leaning */
+    v3 g;                 /* body force on a point */
+    float squeeze;        /* body force towards the axis */
+    float cy, cx;         /* the axis */
+} loads;
+HD float gap(const plate *p, v3 x)
+{
+    const v3 d = sub(x, p->p);
+    const float a = dot(d, p->a), b = dot(d, p->b);
+    return dot(d, p->n) + .5f * (a * a * p->ka + b * b * p->kb);
+}
+
+typedef struct {
+    int nu, nv, n;
+    float h, rq, hd;                 /* point distance; how far neighbours are looked for; the furthest corner from a quad's middle */
+    float kc, ks, kv, kg, kb, ktw, kd, kp, mu, p0, yield, floor, tau;
+    float *x, *xp, *x0, *xs, *nn, *b, *t, *t0, *kap, *press;
+    long long *f;                    /* [n][10]: force, its derivative (6), pressure */
+    unsigned *vf, *ee;               /* [n][2] quad; [n][3][2] 3 quad + edge: the nearest on either side */
+    unsigned char *fl;
+    unsigned *cs; float4 *sc;        /* first of each cell; middles of quads by cell, w: which */
+    unsigned *key, *val, *key2, *val2;
+    float ox, oy, oz, ic; int dx, dy, dz;
+    float *work;                     /* for the lines: SEG x KEEP a line */
+    float *lt;                       /* [3][NT]: the leaning map */
+    unsigned *cnt;                   /* [8] counters */
+} dev;
+enum { C_SAT, C_MAX, C_HD, C_MEET, C_WARP, C_STRETCH, C_CONTACT, C_NEAR };
+
+HD unsigned f2u(float f) { union { float f; unsigned u; } c; c.f = f; return c.u; }   /* keeps the order for f >= 0 */
+HD float u2f(unsigned u) { union { float f; unsigned u; } c; c.u = u; return c.f; }
+
+/* ---- closest places ---- */
+HD v3 tri_near(v3 p, v3 a, v3 b, v3 c, float w[3])   /* Ericson 5.1.5; returns the place, w: its shares of the corners */
+{
+    const v3 ab = sub(b, a), ac = sub(c, a), ap = sub(p, a);
+    const float d1 = dot(ab, ap), d2 = dot(ac, ap);
+    if (d1 <= 0 && d2 <= 0) { w[0] = 1, w[1] = w[2] = 0; return a; }
+    const v3 bp = sub(p, b);
+    const float d3 = dot(ab, bp), d4 = dot(ac, bp);
+    if (d3 >= 0 && d4 <= d3) { w[1] = 1, w[0] = w[2] = 0; return b; }
+    const float vc = d1 * d4 - d3 * d2;
+    if (vc <= 0 && d1 >= 0 && d3 <= 0) { const float v = d1 / fmax2(d1 - d3, 1e-30f); w[0] = 1 - v, w[1] = v, w[2] = 0; return mad(a, ab, v); }
+    const v3 cp = sub(p, c);
+    const float d5 = dot(ab, cp), d6 = dot(ac, cp);
+    if (d6 >= 0 && d5 <= d6) { w[2] = 1, w[0] = w[1] = 0; return c; }
+    const float vb = d5 * d2 - d1 * d6;
+    if (vb <= 0 && d2 >= 0 && d6 <= 0) { const float v = d2 / fmax2(d2 - d6, 1e-30f); w[0] = 1 - v, w[1] = 0, w[2] = v; return mad(a, ac, v); }
+    const float va = d3 * d6 - d5 * d4;
+    if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) { const float v = (d4 - d3) / fmax2(d4 - d3 + d5 - d6, 1e-30f); w[0] = 0, w[1] = 1 - v, w[2] = v; return mad(b, sub(c, b), v); }
+    const float q = 1 / fmax2(va + vb + vc, 1e-30f), v = vb * q, u = vc * q;
+    w[0] = 1 - u - v, w[1] = u, w[2] = v;
+    return mad(mad(a, ab, u), ac, v);
+}
+HD v3 seg_near(v3 p1, v3 q1, v3 p2, v3 q2, float *s_, float *t_)   /* Ericson 5.1.9; returns second - first */
+{
+    const v3 d1 = sub(q1, p1), d2 = sub(q2, p2), r = sub(p1, p2);
+    const float a = fmax2(dot(d1, d1), 1e-20f), e = fmax2(dot(d2, d2), 1e-20f), f = dot(d2, r), c = dot(d1, r), b = dot(d1, d2), den = a * e - b * b;
+    float s = den > 1e-6f * a * e ? clamp01((b * f - c * e) / den) : 0, t = (b * s + f) / e;
+    if (t < 0) t = 0, s = clamp01(-c / a);
+    else if (t > 1) t = 1, s = clamp01((b - c) / a);
+    *s_ = s, *t_ = t;
+    return sub(mad(p2, d2, t), mad(p1, d1, s));
+}
+/* the edges that belong to point i: 0 to (i+1, j), 1 to (i, j+1), 2 the diagonal */
+HD int e_end(const dev *D, int i, int e) { return e == 0 ? i + D->nv : e == 1 ? i + 1 : i + D->nv + 1; }
+HD int e_has(int fl, int e) { return fl >> e & 1; }
+
+/* ---- the search ---- */
+__global__ void k_mid(dev D)   /* half the size of the largest quad */
+{
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= D.n) return;
+    const int fl = D.fl[i];
+    const v3 a = ld(D.x, i);
+    v3 c = a;
+    float r = 0;
+    if (fl & HAS_Q) c = mul(add(a, ld(D.x, i + D.nv + 1)), .5f), r = fmax2(len(sub(ld(D.x, i + D.nv), c)), fmax2(len(sub(ld(D.x, i + 1), c)), len(sub(a, c))));
+    else if (fl & HAS_U) c = mul(add(a, ld(D.x, i + D.nv)), .5f), r = len(sub(a, c));
+    else if (fl & HAS_V) c = mul(add(a, ld(D.x, i + 1)), .5f), r = len(sub(a, c));
+    if (!(fl & HAS_Q) && (fl & 3) == 3) r = fmax2(r, len(sub(ld(D.x, i + 1), c)));
+    D.sc[i].x = c.x, D.sc[i].y = c.y, D.sc[i].z = c.z;
+    atomicMax(&D.cnt[C_HD], f2u(r));
+}
+HD int cell1(float v, float o, float ic, int n) { const int c = (int)floorf((v - o) * ic); return c < 0 ? 0 : c >= n ? n - 1 : c; }
+__global__ void k_key(dev D)
+{
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= D.n) return;
+    const unsigned k = ((unsigned)cell1(D.sc[i].x, D.ox, D.ic, D.dx) * D.dy + cell1(D.sc[i].y, D.oy, D.ic, D.dy)) * D.dz + cell1(D.sc[i].z, D.oz, D.ic, D.dz);
+    D.key[i] = k, D.val[i] = i;
+    atomicAdd(&D.cs[k], 1u);
+}
+__global__ void k_place(dev D)   /* middles in the order of cells, worked out again as the unsorted ones are overwritten */
+{
+    const int m = blockIdx.x * blockDim.x + threadIdx.x;
+    if (m >= D.n) return;
+    const int i = D.val2[m], fl = D.fl[i];
+    const v3 a = ld(D.x, i), c = fl & HAS_Q ? mul(add(a, ld(D.x, i + D.nv + 1)), .5f) : fl & HAS_U ? mul(add(a, ld(D.x, i + D.nv)), .5f) : fl & HAS_V ? mul(add(a, ld(D.x, i + 1)), .5f) : a;
+    D.sc[m].x = c.x, D.sc[m].y = c.y, D.sc[m].z = c.z, D.sc[m].w = u2f(i);
+}
+#define NEAR_LOOP(P, R) \
+    const int z0_ = cell1(P.x - (R), D.ox, D.ic, D.dx), z1_ = cell1(P.x + (R), D.ox, D.ic, D.dx), y0_ = cell1(P.y - (R), D.oy, D.ic, D.dy), y1_ = cell1(P.y + (R), D.oy, D.ic, D.dy), \
+        x0_ = cell1(P.z - (R), D.oz, D.ic, D.dz), x1_ = cell1(P.z + (R), D.oz, D.ic, D.dz); \
+    for (int z_ = z0_; z_ <= z1_; z_++) for (int y_ = y0_; y_ <= y1_; y_++) \
+        for (unsigned m_ = D.cs[((unsigned)z_ * D.dy + y_) * D.dz + x0_], e_ = D.cs[((unsigned)z_ * D.dy + y_) * D.dz + x1_ + 1]; m_ < e_; m_++)
+
+/* points against triangles: bounds of both, and the nearest quad on either side */
+__global__ void k_find_v(dev D)
+{
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= D.n) return;
+    const v3 p = ld(D.x, i), n = ld(D.nn, i);
+    const float R = D.rq + D.hd, R2 = R * R;
+    float least = D.rq * D.rq, best[2] = {least, least};
+    unsigned slot[2] = {NONE, NONE};
+    NEAR_LOOP(p, R) {
+        const float4 c = D.sc[m_];
+        const v3 dc = V(c.x - p.x, c.y - p.y, c.z - p.z);
+        if (dot(dc, dc) > R2) continue;
+        const int q = (int)f2u(c.w);
+        if (!(D.fl[q] & HAS_Q) || i == q || i == q + D.nv + 1) continue;
+        const v3 x0 = ld(D.x, q), x2 = ld(D.x, q + D.nv + 1);
+        for (int k = 0; k < 2; k++) {
+            const int o = k ? q + 1 : q + D.nv;
+            if (i == o) continue;
+            const v3 x1 = ld(D.x, o);
+            float w[3];
+            const v3 d = sub(tri_near(p, x0, x1, x2, w), p);
+            const float d2 = dot(d, d);
+            if (d2 >= D.rq * D.rq) continue;
+            const unsigned u = f2u(d2);
+            atomicMin((unsigned *)&D.b[q], u), atomicMin((unsigned *)&D.b[o], u), atomicMin((unsigned *)&D.b[q + D.nv + 1], u);
+            if (d2 < least) least = d2;
+            const float side = dot(d, n), l = sqrtf(d2);
+            const int s = side > 0;
+            if (d2 > best[s] || (d2 == best[s] && (unsigned)q >= slot[s])) continue;
+            /* pieces of the same flat stretch lie sideways, not above or below: no contact */
+            if (fabsf(side) > .5f * l || fabsf(dot(d, unit(cross(sub(x1, x0), sub(x2, x0))))) > .5f * l) best[s] = d2, slot[s] = q;
+        }
+    }
+    atomicMin((unsigned *)&D.b[i], f2u(least));
+    D.vf[2 * i] = slot[0], D.vf[2 * i + 1] = slot[1];
+}
+/* edges against edges */
+__global__ void k_find_e(dev D)
+{
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= D.n) return;
+    const int fl = D.fl[i];
+    const v3 p = ld(D.x, i), n = ld(D.nn, i);
+    v3 end[3];
+    float least[3], best[6];
+    unsigned slot[6];
+    for (int e = 0; e < 3; e++) end[e] = e_has(fl, e) ? ld(D.x, e_end(&D, i, e)) : p, least[e] = best[2 * e] = best[2 * e + 1] = D.rq * D.rq, slot[2 * e] = slot[2 * e + 1] = NONE;
+    if (fl) {
+        const v3 mid = fl & HAS_Q ? mul(add(p, end[2]), .5f) : fl & HAS_U ? mul(add(p, end[0]), .5f) : mul(add(p, end[1]), .5f);
+        const float R = D.rq + 2 * D.hd, R2 = R * R;
+        NEAR_LOOP(mid, R) {
+            const float4 c = D.sc[m_];
+            const v3 dc = V(c.x - mid.x, c.y - mid.y, c.z - mid.z);
+            if (dot(dc, dc) > R2) continue;
+            const int q = (int)f2u(c.w), fq = D.fl[q];
+            if (q == i) { continue; }   /* the three edges of one point meet in it */
+            const v3 a = ld(D.x, q);
+            for (int g = 0; g < 3; g++) {
+                if (!e_has(fq, g)) continue;
+                const int qe = e_end(&D, q, g);
+                const v3 b = ld(D.x, qe);
+                for (int e = 0; e < 3; e++) {
+                    if (!e_has(fl, e)) continue;
+                    const int ie = e_end(&D, i, e);
+                    if (ie == q || ie == qe || i == qe) continue;
+                    float s, t;
+                    const v3 d = seg_near(p, end[e], a, b, &s, &t);
+                    const float d2 = dot(d, d);
+                    if (d2 < least[e]) least[e] = d2;
+                    const float side = dot(d, n);
+                    const int k = 2 * e + (side > 0);
+                    const unsigned id = 3u * q + g;
+                    if (d2 > best[k] || (d2 == best[k] && id >= slot[k]) || s <= 0 || s >= 1 || t <= 0 || t >= 1) continue;
+                    if (side * side > .25f * d2) best[k] = d2, slot[k] = id;
+                }
+            }
+        }
+        for (int e = 0; e < 3; e++) if (e_has(fl, e)) atomicMin((unsigned *)&D.b[i], f2u(least[e])), atomicMin((unsigned *)&D.b[e_end(&D, i, e)], f2u(least[e]));
+    }
+    for (int k = 0; k < 6; k++) D.ee[6 * i + k] = slot[k];
+}
+__global__ void k_bound(dev D)   /* least distances to bounds; where the points are now is where the bounds are counted from */
+{
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= D.n) return;
+    const float d = sqrtf(u2f(((unsigned *)D.b)[i]));
+    atomicMin(&D.cnt[C_NEAR], f2u(d));
+    D.b[i] = fmax2(GAMMA * d - 2e-5f, 0);   /* 2e-5: rounding of places up to 100 mm */
+    st(D.xp, i, ld(D.x, i));
+}
+/* does any edge pass through a triangle? In f64; not the judge (that is cross), but tells whether a start is sound */
+__global__ void k_meet(dev D)
+{
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= D.n || !D.fl[i]) return;
+    const v3 p = ld(D.x, i);
+    const float R = 3 * D.hd, R2 = R * R;
+    unsigned hit = 0;
+    NEAR_LOOP(p, R) {
+        const float4 c = D.sc[m_];
+        const v3 dc = V(c.x - p.x, c.y - p.y, c.z - p.z);
+        if (dot(dc, dc) > R2) continue;
+        const int q = (int)f2u(c.w);
+        if (!(D.fl[q] & HAS_Q) || q == i || q + D.nv + 1 == i) continue;
+        for (int k = 0; k < 2; k++) for (int e = 0; e < 3; e++) {
+            const int o = k ? q + 1 : q + D.nv, ie = e_end(&D, i, e);
+            if (!e_has(D.fl[i], e) || i == o || ie == q || ie == o || ie == q + D.nv + 1) continue;
+            const int id[5] = {q, o, q + D.nv + 1, i, ie};
+            double v[5][3], s[5];
+            for (int m = 0; m < 5; m++) for (int d = 0; d < 3; d++) v[m][d] = (double)D.x[3 * id[m] + d] - D.x[3 * i + d];
+            for (int m = 0; m < 5; m++) {
+                const int T[4] = {m < 2 ? 0 : 3, m < 2 ? 1 : 4, m < 2 ? 2 : m - 2, m < 2 ? 3 + m : m == 4 ? 0 : m - 1};   /* 0 1 2 with 3 and 4; 3 4 with each side of 0 1 2 */
+                double a[3][3];
+                for (int r = 0; r < 3; r++) for (int d = 0; d < 3; d++) a[r][d] = v[T[r]][d] - v[T[3]][d];
+                s[m] = a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1]) + a[0][1] * (a[1][2] * a[2][0] - a[1][0] * a[2][2]) + a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0]);
+            }
+            const double z = 1e-10;   /* mm^3: flat neighbours give rounding, not a crossing */
+            if (((s[0] > z && s[1] < -z) || (s[0] < -z && s[1] > z)) && ((s[2] > z && s[3] > z && s[4] > z) || (s[2] < -z && s[3] < -z && s[4] < -z))) hit++;
+        }
+    }
+    if (hit) atomicAdd(&D.cnt[C_MEET], hit);
+}
+
+/* ---- forces that are summed ---- */
+__global__ void k_normal(dev D)
+{
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= D.n) return;
+    const int nv = D.nv, j = i % nv, u = i / nv;
+    const int up = D.fl[i] & HAS_U, um = u > 0 && (D.fl[i - nv] & HAS_U), vp = D.fl[i] & HAS_V, vm = j > 0 && (D.fl[i - 1] & HAS_V);
+    const v3 a = sub(ld(D.x, up ? i + nv : i), ld(D.x, um ? i - nv : i)), b = sub(ld(D.x, vp ? i + 1 : i), ld(D.x, vm ? i - 1 : i));
+    st(D.nn, i, unit(cross(a, b)));
+}
+HD void put(long long *f, v3 g, float c, float hn, float ht, v3 n, float p)   /* force c g; derivative: hn along n, ht across */
+{
+#ifdef __CUDA_ARCH__
+#define ADD(k, v) atomicAdd((unsigned long long *)&f[k], (unsigned long long)(long long)((v) * FIX))
+#else
+#define ADD(k, v) f[k] += (long long)((v) * FIX)
+#endif
+    ADD(0, g.x * c); ADD(1, g.y * c); ADD(2, g.z * c);
+    const float q = hn - ht;
+    ADD(3, ht + q * n.x * n.x); ADD(4, ht + q * n.y * n.y); ADD(5, ht + q * n.z * n.z);
+    ADD(6, q * n.x * n.y); ADD(7, q * n.x * n.z); ADD(8, q * n.y * n.z);
+    if (p > 0) ADD(9, p);
+}
+/* contact force for distance d, reach r: a spring down to tau r, below that rising as 1 / d (OGC eq. 18) */
+HD float push(const dev *D, float d, float r, float *h)
+{
+    const float s = D->tau * r;
+    if (d >= s) { *h = D->kc; return D->kc * (r - d); }
+    d = fmax2(d, 1e-3f * r);
+    *h = D->kc * (r - s) * s / (d * d);
+    return D->kc * (r - s) * s / d;
+}
+/* the force between two places made of m points with shares w (first side +, second -). The derivative used is one that is never too small when all points move at once: 2 |w| k */
+__device__ static __forceinline__ void contact(const dev *D, const int *id, const float *w, int m, v3 d, float l, float r, float part)
+{
+    float k;
+    const float fn = push(D, l, r, &k) * part;
+    k *= part;
+    const v3 n = mul(d, 1 / fmax2(l, 1e-9f));   /* from the first to the second */
+    v3 s = V(0, 0, 0);
+    for (int a = 0; a < m; a++) s = mad(s, sub(ld(D->x, id[a]), ld(D->x0, id[a])), w[a]);
+    s = mad(s, n, -dot(s, n));
+    const float eps = .02f * r, sl = len(s), kt = D->mu * fn / fmax2(sl, eps);
+    const v3 g = add(mul(n, -fn), mul(s, -kt));
+    for (int a = 0; a < m; a++) {
+        const float wa = fabsf(w[a]);
+        if (wa > 1e-4f) put(D->f + 10 * (long long)id[a], g, w[a], 2 * wa * k, 2 * wa * kt, n, wa * fn);
+    }
+}
+__global__ void k_zero(dev D)
+{
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < D.n) for (int k = 0; k < 10; k++) D.f[10 * (long long)i + k] = 0;
+}
+__global__ void k_contact(dev D, loads L)
+{
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= D.n) return;
+    const v3 p = ld(D.x, i);
+    const float ti = D.t[i];
+    unsigned nc = 0;
+    for (int s = 0; s < 2; s++) {
+        const unsigned q = D.vf[2 * i + s];
+        if (q == NONE) continue;
+        const int a = q, c = q + D.nv + 1;
+        float w[3], wb[3], bd = 1e30f;
+        int bo = 0;
+        v3 dd = V(0, 0, 0);
+        for (int k = 0; k < 2; k++) {
+            const int o = k ? a + 1 : a + D.nv;
+            if (o == i) continue;
+            const v3 d = sub(tri_near(p, ld(D.x, a), ld(D.x, o), ld(D.x, c), w), p);
+            const float d2 = dot(d, d);
+            if (d2 < bd) bd = d2, bo = o, dd = d, wb[0] = w[0], wb[1] = w[1], wb[2] = w[2];
+        }
+        const float l = sqrtf(bd), r = .5f * (ti + wb[0] * D.t[a] + wb[1] * D.t[bo] + wb[2] * D.t[c]);
+        if (l >= r) continue;
+        const int id[4] = {i, a, bo, c};
+        const float ww[4] = {1, -wb[0], -wb[1], -wb[2]};
+        contact(&D, id, ww, 4, dd, l, r, 1), nc++;
+    }
+    for (int k = 0; k < 6; k++) {
+        const unsigned g = D.ee[6 * i + k];
+        if (g == NONE) continue;
+        const int q = g / 3, qe = e_end(&D, q, g % 3), ie = e_end(&D, i, k / 2);
+        float s, t;
+        const v3 d = seg_near(p, ld(D.x, ie), ld(D.x, q), ld(D.x, qe), &s, &t);
+        const float l = len(d), r = .5f * ((1 - s) * ti + s * D.t[ie] + (1 - t) * D.t[q] + t * D.t[qe]);
+        if (l >= r || s <= 0 || s >= 1 || t <= 0 || t >= 1) continue;
+        const int id[4] = {i, ie, q, qe};
+        const float ww[4] = {1 - s, s, t - 1, -t};
+        contact(&D, id, ww, 4, d, l, r, .25f), nc++;
+    }
+    long long *f = D.f + 10 * (long long)i;
+    const v3 zero = V(0, 0, 0), drag = mul(sub(p, ld(D.x0, i)), -D.kd);
+    put(f, add(drag, L.g), 1, D.kd, D.kd, zero, 0);
+    if (L.squeeze > 0) {
+        const v3 r = V(0, L.cy - p.y, L.cx - p.z);
+        put(f, unit(r), L.squeeze * fmin2(1, len(r)), 0, 0, zero, 0);
+    }
+    for (int k = 0; k < NPL; k++) if (L.pl[k].on) {
+        const float g = gap(&L.pl[k], p) - .5f * ti;
+        if (g >= 0) continue;
+        const float fn = -D.kp * g;
+        const v3 s0 = sub(p, ld(D.x0, i)), n = L.pl[k].n, s = mad(s0, n, -dot(s0, n));
+        const float kt = D.mu * fn / fmax2(len(s), .02f * ti);
+        put(f, add(mul(n, fn), mul(s, -kt)), 1, D.kp, kt, n, fn);
+    }
+    if (nc) atomicAdd(&D.cnt[C_CONTACT], nc);
+}
+
+/* ---- pieces of lines, each to its own best place ----
+   A block is SEG points along u or along v: stretching and bending carry far along the fibres and would need thousands of rounds from point to point. Blocks that feel each other are never moved at once: every third line,
+   every other piece. The system of a block has 3 x 3 blocks, two beside the middle on either side; it is solved exactly. */
+enum { SEG = 64, KEEP = 19 };
+HD v3 mulsym(const float *m, v3 a) { return V(m[0] * a.x + m[3] * a.y + m[4] * a.z, m[3] * a.x + m[1] * a.y + m[5] * a.z, m[4] * a.x + m[5] * a.y + m[2] * a.z); }   /* xx yy zz xy xz yz */
+HD void invsym(float *m)
+{
+    const float a = m[0], b = m[1], c = m[2], d = m[3], e = m[4], f = m[5], A = b * c - f * f, B = e * f - d * c, C = d * f - b * e, det = a * A + d * B + e * C, q = 1 / fmax2(det, 1e-30f);
+    m[0] = A * q, m[1] = (a * c - e * e) * q, m[2] = (a * b - d * d) * q, m[3] = B * q, m[4] = C * q, m[5] = (d * e - a * f) * q;
+}
+/* point i: the force on it g, its own derivative H (6), and within line a those with the next point E (6) and the one after F */
+__device__ static __forceinline__ void point(const dev *D, int i, int a, v3 *g_, float *H, float *E, float *F)
+{
+    const int nv = D->nv, u = i / nv, j = i % nv;
+    const long long *ff = D->f + 10 * (long long)i;
+    const v3 p = ld(D->x, i), o = sub(p, ld(D->xs, i));
+    const float s = 1 / FIX;
+    for (int k = 0; k < 6; k++) H[k] = (float)ff[3 + k] * s, E[k] = 0;
+    *F = 0;
+    v3 g = sub(V((float)ff[0] * s, (float)ff[1] * s, (float)ff[2] * s), mulsym(H, o));   /* contact as it was at xs, carried on */
+    const int f0 = D->fl[i];
+    const int up = f0 & HAS_U, um = u > 0 && (D->fl[i - nv] & HAS_U), vp = f0 & HAS_V, vm = j > 0 && (D->fl[i - 1] & HAS_V);
+    const int qpp = f0 & HAS_Q, qmp = u > 0 && (D->fl[i - nv] & HAS_Q), qpm = j > 0 && (D->fl[i - 1] & HAS_Q), qmm = u > 0 && j > 0 && (D->fl[i - nv - 1] & HAS_Q);
+    /* springs */
+    const int nb[8] = {i + nv, i - nv, i + 1, i - 1, i + nv + 1, i - nv - 1, i + nv - 1, i - nv + 1}, has[8] = {up, um, vp, vm, qpp, qmm, qpm, qmp};
+    v3 q[8];
+    for (int e = 0; e < 8; e++) {
+        q[e] = p;
+        if (!has[e]) continue;
+        q[e] = ld(D->x, nb[e]);
+        const float K = e < 2 ? D->ks : e < 4 ? D->kv : D->kg, L = e < 4 ? D->h : 1.41421356f * D->h;
+        const v3 d = sub(q[e], p);
+        const float l = fmax2(len(d), 1e-6f), ht = K * fmax2(0, 1 - L / l), q2 = (K - ht) / (l * l);
+        const float m[6] = {ht + q2 * d.x * d.x, ht + q2 * d.y * d.y, ht + q2 * d.z * d.z, q2 * d.x * d.y, q2 * d.x * d.z, q2 * d.y * d.z};
+        g = mad(g, d, K * (l - L) / l);
+        for (int k = 0; k < 6; k++) { H[k] += m[k]; if (e == 2 * a) E[k] -= m[k]; }
+    }
+    /* bending: (second difference - rest curvature h^2 n)^2 at this point and at the ones next to it */
+    const float h2 = D->h * D->h;
+    float hb = 0, eb = 0;
+    for (int c = 0; c < 2; c++) {
+        const int st_ = c ? 1 : nv, bit = c ? HAS_V : HAS_U;
+        const v3 P = q[2 * c], M = q[2 * c + 1];
+        const int hp = has[2 * c], hm = has[2 * c + 1];
+        if (hp && hm) {
+            g = mad(g, sub(sub(add(P, M), mul(p, 2)), mul(ld(D->nn, i), h2 * D->kap[2 * i + c])), 2 * D->kb), hb += 4 * D->kb;
+            if (c == a) eb -= 2 * D->kb;
+        }
+        const int i1 = i + st_, i2 = i - st_, far = c ? j < nv - 2 : u < D->nu - 2, far2 = c ? j > 1 : u > 1;
+        if (hp && far && (D->fl[i1] & bit)) {
+            g = mad(g, sub(sub(add(ld(D->x, i1 + st_), p), mul(P, 2)), mul(ld(D->nn, i1), h2 * D->kap[2 * i1 + c])), -D->kb), hb += D->kb;
+            if (c == a) eb -= 2 * D->kb, *F = D->kb;
+        }
+        if (hm && far2 && (D->fl[i2 - st_] & bit)) g = mad(g, sub(sub(add(ld(D->x, i2 - st_), p), mul(M, 2)), mul(ld(D->nn, i2), h2 * D->kap[2 * i2 + c])), -D->kb), hb += D->kb;
+    }
+    /* twist: x00 - x10 - x01 + x11 of the quads around */
+    if (qpp) g = mad(g, sub(add(p, q[4]), add(q[0], q[2])), -D->ktw), hb += D->ktw, eb -= D->ktw;
+    if (qmm) g = mad(g, sub(add(p, q[5]), add(q[1], q[3])), -D->ktw), hb += D->ktw;
+    if (qpm) g = mad(g, sub(add(p, q[6]), add(q[0], q[3])), -D->ktw), hb += D->ktw, eb -= a ? 0 : D->ktw;
+    if (qmp) g = mad(g, sub(add(p, q[7]), add(q[1], q[2])), -D->ktw), hb += D->ktw, eb -= a ? D->ktw : 0;
+    for (int k = 0; k < 3; k++) H[k] += hb, E[k] += eb;
+    *g_ = g;
+}
+__global__ void k_line(dev D, int a, int colour, int odd, int off)
+{
+    const int T = blockDim.x * gridDim.x, me = blockIdx.x * blockDim.x + threadIdx.x;
+    const int nl = ((a ? D.nu : D.nv) - colour + 2) / 3, L = a ? D.nv : D.nu, st_ = a ? 1 : D.nv;
+    const int line = me % nl * 3 + colour, piece = 2 * (me / nl) + odd;
+    int k0 = piece * SEG - off, k1 = k0 + SEG;
+    if (k0 < 0) k0 = 0;
+    if (k1 > L) k1 = L;
+    if (k0 >= k1) return;
+    const int i0 = (a ? line * D.nv : line) + k0 * st_, m = k1 - k0;
+#define W(k, c) D.work[((size_t)(k) * KEEP + (c)) * T + me]
+    /* down: S = H - B' P B - f^2 P'', with P the inverse of S of the point before, B its (changed) block with this one */
+    float P1[6], P2[6], B1[9], f1 = 0, f2 = 0;
+    v3 r1 = V(0, 0, 0), r2 = r1;
+    for (int k = 0; k < 6; k++) P1[k] = P2[k] = 0;
+    for (int k = 0; k < 9; k++) B1[k] = 0;
+    for (int k = 0; k < m; k++) {
+        float S[6], E[6], F;
+        v3 g;
+        point(&D, i0 + k * st_, a, &g, S, E, &F);
+        if (k >= m - 1) for (int c = 0; c < 6; c++) E[c] = 0;
+        if (k >= m - 2) F = 0;
+        float PB[9];   /* P1 B1, columns of B1: rows c of [r][c] */
+        for (int c = 0; c < 3; c++) { const v3 t = mulsym(P1, V(B1[c], B1[3 + c], B1[6 + c])); PB[c] = t.x, PB[3 + c] = t.y, PB[6 + c] = t.z; }
+#define BPB(r, c) (B1[r] * PB[c] + B1[3 + (r)] * PB[3 + (c)] + B1[6 + (r)] * PB[6 + (c)])
+        const float ff = f2 * f2;
+        S[0] -= BPB(0, 0) + ff * P2[0], S[1] -= BPB(1, 1) + ff * P2[1], S[2] -= BPB(2, 2) + ff * P2[2], S[3] -= BPB(0, 1) + ff * P2[3], S[4] -= BPB(0, 2) + ff * P2[4], S[5] -= BPB(1, 2) + ff * P2[5];
+        const v3 pr1 = mulsym(P1, r1), pr2 = mulsym(P2, r2);
+        const v3 r = sub(sub(g, V(B1[0] * pr1.x + B1[3] * pr1.y + B1[6] * pr1.z, B1[1] * pr1.x + B1[4] * pr1.y + B1[7] * pr1.z, B1[2] * pr1.x + B1[5] * pr1.y + B1[8] * pr1.z)), mul(pr2, f2));
+        float B[9] = {E[0], E[3], E[4], E[3], E[1], E[5], E[4], E[5], E[2]};
+        for (int x = 0; x < 3; x++) for (int y = 0; y < 3; y++) B[3 * x + y] -= PB[3 * y + x] * f1;   /* (P1 B1)' f1 */
+        invsym(S);
+        for (int c = 0; c < 6; c++) W(k, c) = S[c], P2[c] = P1[c], P1[c] = S[c];
+        for (int c = 0; c < 9; c++) W(k, 6 + c) = B[c], B1[c] = B[c];
+        W(k, 15) = r.x, W(k, 16) = r.y, W(k, 17) = r.z, W(k, 18) = F;
+        r2 = r1, r1 = r, f2 = f1, f1 = F;
+    }
+    /* up */
+    v3 d1 = V(0, 0, 0), d2 = d1;
+    float most = 0;
+    unsigned sat = 0;
+    for (int k = m - 1; k >= 0; k--) {
+        float S[6], B[9];
+        for (int c = 0; c < 6; c++) S[c] = W(k, c);
+        for (int c = 0; c < 9; c++) B[c] = W(k, 6 + c);
+        const v3 r = sub(sub(V(W(k, 15), W(k, 16), W(k, 17)), V(B[0] * d1.x + B[1] * d1.y + B[2] * d1.z, B[3] * d1.x + B[4] * d1.y + B[5] * d1.z, B[6] * d1.x + B[7] * d1.y + B[8] * d1.z)), mul(d2, W(k, 18)));
+        v3 d = mulsym(S, r);
+        const float l0 = len(d);
+        if (!(l0 < 1e6f)) d = V(0, 0, 0); else if (l0 > most) most = l0;
+        d2 = d1, d1 = d;
+        /* never out of its bound */
+        const int i = i0 + k * st_;
+        const v3 o = ld(D.xp, i), to = sub(add(ld(D.x, i), d), o);
+        const float l = len(to), b = D.b[i];
+        if (l > b) sat++;
+        st(D.x, i, l > b ? (b > 0 ? mad(o, to, b * .9999f / l) : o) : add(o, to));
+    }
+#undef W
+#undef BPB
+    if (sat) atomicAdd(&D.cnt[C_SAT], sat);
+    atomicMax(&D.cnt[C_MAX], f2u(most));
+}
+
+/* ---- after a step: folds, thickness ---- */
+HD unsigned mix(unsigned a) { a ^= a >> 16; a *= 0x7feb352du; a ^= a >> 15; a *= 0x846ca68bu; a ^= a >> 16; return a; }
+HD float rnd2(int x, int y, unsigned s) { return (float)mix(mix(mix(s) + (unsigned)x) + (unsigned)y) * 4.6566129e-10f - 1; }
+HD float noise(float x, float y, unsigned s)   /* smooth, about -1..1, one swing over about 2 */
+{
+    const float fx = floorf(x), fy = floorf(y), a = x - fx, b = y - fy, u = a * a * a * (a * (a * 6 - 15) + 10), v = b * b * b * (b * (b * 6 - 15) + 10);
+    const int i = (int)fx, j = (int)fy;
+    return (rnd2(i, j, s) * (1 - u) + rnd2(i + 1, j, s) * u) * (1 - v) + (rnd2(i, j + 1, s) * (1 - u) + rnd2(i + 1, j + 1, s) * u) * v;
+}
+__global__ void k_yield(dev D, unsigned seed, float crinkle, float wave)
+{
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= D.n) return;
+    const int nv = D.nv, j = i % nv, u = i / nv;
+    const v3 p = ld(D.x, i), n = ld(D.nn, i);
+    const float ih2 = 1 / (D.h * D.h);
+    const float c = crinkle == 0 ? 0 : crinkle * noise((float)u * D.h / wave, (float)j * D.h / wave, seed) * (.5f + .5f * noise((float)u * D.h / (9 * wave), (float)j * D.h / (9 * wave), seed ^ 77));
+    for (int a = 0; a < 2; a++) {
+        const int st_ = a ? 1 : nv, bit = a ? HAS_V : HAS_U;
+        if (!(D.fl[i] & bit) || (a ? j : u) == 0 || !(D.fl[i - st_] & bit)) continue;
+        const float k = dot(sub(add(ld(D.x, i + st_), ld(D.x, i - st_)), mul(p, 2)), n) * ih2, k0 = D.kap[2 * i + a], e = k - k0;
+        D.kap[2 * i + a] = k0 + (e > D.yield ? e - D.yield : e < -D.yield ? e + D.yield : 0) + (a ? -c : c);
+    }
+    const float q = (float)D.f[10 * (long long)i + 9] / FIX * .25f / D.p0, t0 = D.t0[i];
+    if (q > D.press[i]) D.press[i] = q;
+    const float want = t0 * (D.floor + (1 - D.floor) / (1 + (q > .5f ? q - .5f : 0)));   /* gives only above half of p0 */
+    if (want < D.t[i]) D.t[i] += .3f * (want - D.t[i]);
+}
+
+/* ---- the smooth map that goes with a load ---- */
+__device__ static __forceinline__ v3 warp(const dev *D, const loads *L, v3 x)
+{
+    v3 u = V(0, 0, 0);
+    for (int k = 0; k < NPL; k++) if (L->pl[k].on && L->pl[k].push != 0) {
+        const plate *P = &L->pl[k];
+        const float z = 1 - gap(P, x) / P->depth, r = sqrtf(z * z + .01f), f = .5f * (r + z), df = .5f * (1 + z / r);   /* 1 at the face, falls straight to 0 at the depth */
+        u = mad(u, P->n, P->push * f);
+        u = mad(u, P->a, P->push * P->bulge * df / P->depth * dot(sub(x, P->p), P->a));
+    }
+    if (L->lean) {
+        const float a = (x.x - L->zlo) / L->dz;   /* tables over the height as it is now */
+        const int i = a < 0 ? 0 : a > NT - 2 ? NT - 2 : (int)a;
+        const float w = clamp01(a - (float)i);
+        u.x += (1 - w) * D->lt[i] + w * D->lt[i + 1];
+        u = mad(u, L->lm, (1 - w) * D->lt[NT + i] + w * D->lt[NT + i + 1]);
+    }
+    return u;
+}
+__global__ void k_warp(dev D, loads L, float part, int go)   /* go 0: how much of the step the bounds allow; 1: move */
+{
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= D.n) return;
+    const v3 p = ld(D.x, i), u = warp(&D, &L, p);
+    if (go) { st(D.x, i, mad(p, u, part)); return; }
+    const float e = .4f;
+    float m = 0;
+    for (int a = 0; a < 6; a++) {   /* second differences along the axes and three slants */
+        const v3 d = a == 0 ? V(e, 0, 0) : a == 1 ? V(0, e, 0) : a == 2 ? V(0, 0, e) : a == 3 ? V(e * .7f, e * .7f, 0) : a == 4 ? V(e * .7f, 0, e * .7f) : V(0, e * .7f, e * .7f);
+        m = fmax2(m, len(sub(add(warp(&D, &L, add(p, d)), warp(&D, &L, sub(p, d))), mul(u, 2))));
+    }
+    const float ro = 2 * D.hd + .5f * D.rq;   /* two parts that are near lie within this of the middle between them */
+    m = 1.5f * m / (e * e) * ro * ro;
+    atomicMax(&D.cnt[C_WARP], f2u(m / fmax2(.33f * D.b[i], 1e-7f)));
+}
+__global__ void k_copy(float *to, const float *from, int n)
+{
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) to[i] = from[i];
+}
+__global__ void k_stretch(dev D)
+{
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= D.n) return;
+    for (int e = 0; e < 2; e++) if (e_has(D.fl[i], e)) atomicMax(&D.cnt[C_STRETCH], f2u(len(sub(ld(D.x, e_end(&D, i, e)), ld(D.x, i))) / D.h));
+}
+
+/* ================ host ================ */
+#define RUN(K, N, ...) do { K<<<(unsigned)(((N) + 255) / 256), 256>>>(__VA_ARGS__); CK(cudaGetLastError()); if (each) { const cudaError_t w_ = cudaDeviceSynchronize(); if (w_ != cudaSuccess) { fprintf(stderr, "crush: %s: %s\n", #K, cudaGetErrorString(w_)); exit(1); } } } while (0)
+static int each;   /* wait for every kernel: names the one that fails (CRUSH_EACH=1) */
+static dev D;
+static size_t held, cells_held;
+static void *tmp; static size_t tmp_n;
+static long n_find, n_iter;
+static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec + 1e-9 * (double)t.tv_nsec; }
+template <class T> static void take(T **p, size_t n) { CK(cudaMalloc((void **)p, n * sizeof(T))); held += n * sizeof(T); }
+template <class T> static void drop(T **p) { if (*p) CK(cudaFree(*p)); *p = 0; }
+template <class T> static void up(T *d, const T *h, size_t n) { CK(cudaMemcpy(d, h, n * sizeof(T), cudaMemcpyHostToDevice)); }
+template <class T> static void down(T *h, const T *d, size_t n) { CK(cudaMemcpy(h, d, n * sizeof(T), cudaMemcpyDeviceToHost)); }
+static unsigned cnt(int k) { unsigned c[8]; down(c, D.cnt, 8); return c[k]; }
+static void zero(int k, unsigned v) { up(D.cnt + k, &v, 1); }
+
+/* ---- what a run is ---- */
+enum { SIDE, END, LEAN, SQUEEZE, SETTLE, NKIND };
+static const char *const kname[NKIND] = {"side", "end", "lean", "squeeze", "settle"};
+typedef struct {
+    int kind, steps;
+    double angle, amount;      /* degrees; side, end: part of the width or height; lean: degrees; squeeze, settle: force */
+    double tilt, ra, rb;       /* degrees; radii of the faces in mm, 0: flat */
+    double z;                  /* where along the height, 0..1 */
+    double crinkle;
+} event;
+typedef struct {   /* all that changes and is not a point; saved with the points */
+    int64_t version, level, ev, step, done, nev, total;
+    uint64_t seed;
+    event e[16];
+    plate pl[NPL];
+    double travel[NPL], lean_now, zlo, zhi;
+    float shift[3];
+} state;
+static struct { double ks, kv, kg, kb, ktw, kd, mu, p0, yield, floor, tau, push, wave; int iters, rest; } opt = {15, 12, 1, .3, .1, .002, .4, .01, .15, .38, .5, .15, 2.5, 8, 150};
+
+/* host copies of the grid at the present level */
+typedef struct { int nu, nv; double h; float *x, *t, *t0, *kap, *press; unsigned char *fl; } grid;
+static void galloc(grid *g, int nu, int nv, double h)
+{
+    const size_t n = (size_t)nu * nv;
+    g->nu = nu, g->nv = nv, g->h = h;
+    g->x = (float *)malloc(n * 12), g->t = (float *)malloc(n * 4), g->t0 = (float *)malloc(n * 4), g->kap = (float *)calloc(n, 8), g->press = (float *)calloc(n, 4), g->fl = (unsigned char *)calloc(n, 1);
+    if (!g->x || !g->t || !g->t0 || !g->kap || !g->press || !g->fl) { fprintf(stderr, "crush: no memory\n"); exit(1); }
+}
+static void gfree(grid *g) { free(g->x), free(g->t), free(g->t0), free(g->kap), free(g->press), free(g->fl); memset(g, 0, sizeof *g); }
+static void flags(grid *g, const uint8_t *q)   /* q: marks at this level, or 0: whole */
+{
+    const int nu = g->nu, nv = g->nv;
+#define QUAD(a, b) ((a) >= 0 && (b) >= 0 && (a) < nu - 1 && (b) < nv - 1 && !(q && q[(size_t)(a) * nv + (b)] & SQ_MISSING))
+    for (int i = 0; i < nu; i++) for (int j = 0; j < nv; j++)
+        g->fl[(size_t)i * nv + j] = (unsigned char)((QUAD(i, j) || QUAD(i, j - 1) ? HAS_U : 0) | (QUAD(i, j) || QUAD(i - 1, j) ? HAS_V : 0) | (QUAD(i, j) ? HAS_Q : 0));
+#undef QUAD
+}
+static void bends(grid *g)   /* the rest curvature: as it lies */
+{
+    const int nu = g->nu, nv = g->nv;
+    for (int i = 0; i < nu; i++) for (int j = 0; j < nv; j++) {
+        const int k = i * nv + j, up_ = g->fl[k] & HAS_U, um = i && (g->fl[k - nv] & HAS_U), vp = g->fl[k] & HAS_V, vm = j && (g->fl[k - 1] & HAS_V);
+        const v3 n = unit(cross(sub(ld(g->x, up_ ? k + nv : k), ld(g->x, um ? k - nv : k)), sub(ld(g->x, vp ? k + 1 : k), ld(g->x, vm ? k - 1 : k))));
+        for (int a = 0; a < 2; a++) {
+            const int s = a ? 1 : nv;
+            g->kap[2 * k + a] = (a ? vp && vm : up_ && um) ? (float)(dot(sub(add(ld(g->x, k + s), ld(g->x, k - s)), mul(ld(g->x, k), 2)), n) / (g->h * g->h)) : 0;
+        }
+    }
+}
+static void finer(grid *g)   /* new points on the middles of edges: the same surface */
+{
+    grid f;
+    galloc(&f, 2 * g->nu - 1, 2 * g->nv - 1, g->h / 2);
+    const int nv = g->nv;
+#define MID(A, w) for (int d = 0; d < (w); d++) f.A[(size_t)(w) * k + d] = .5f * (g->A[(size_t)(w) * a + d] + g->A[(size_t)(w) * b + d])
+    for (int i = 0; i < f.nu; i++) for (int j = 0; j < f.nv; j++) {
+        const size_t k = (size_t)i * f.nv + j, a = (size_t)(i / 2) * nv + j / 2, b = (size_t)((i + 1) / 2) * nv + (j + 1) / 2;   /* both odd: the diagonal's middle */
+        MID(x, 3); MID(t, 1); MID(t0, 1); MID(press, 1); MID(kap, 2);
+    }
+    flags(&f, 0);
+    gfree(g), *g = f;
+}
+static void put_grid(const grid *g)
+{
+    const size_t n = (size_t)g->nu * g->nv;
+    up(D.x, g->x, 3 * n), up(D.t, g->t, n), up(D.t0, g->t0, n), up(D.kap, g->kap, 2 * n), up(D.press, g->press, n), up(D.fl, g->fl, n);
+}
+static void get_grid(grid *g)
+{
+    const size_t n = (size_t)g->nu * g->nv;
+    down(g->x, D.x, 3 * n), down(g->t, D.t, n), down(g->kap, D.kap, 2 * n), down(g->press, D.press, n);
+}
+static int lines_n(int a, int c) { return ((a ? D.nu : D.nv) - c + 2) / 3 * (((a ? D.nv : D.nu) + SEG) / (2 * SEG) + 1); }
+static void device_for(const grid *g)
+{
+    drop(&D.x), drop(&D.xp), drop(&D.x0), drop(&D.xs), drop(&D.work), drop(&D.nn), drop(&D.b), drop(&D.t), drop(&D.t0), drop(&D.kap), drop(&D.press), drop(&D.f), drop(&D.vf), drop(&D.ee), drop(&D.fl), drop(&D.sc), drop(&D.key), drop(&D.val), drop(&D.key2), drop(&D.val2);
+    drop(&D.cs), drop((char **)&tmp), tmp_n = cells_held = 0, held = 0;
+    const size_t n = (size_t)g->nu * g->nv;
+    D.nu = g->nu, D.nv = g->nv, D.n = (int)n, D.h = (float)g->h;
+    take(&D.x, 3 * n), take(&D.xp, 3 * n), take(&D.x0, 3 * n), take(&D.xs, 3 * n), take(&D.nn, 3 * n), take(&D.b, n), take(&D.t, n), take(&D.t0, n), take(&D.kap, 2 * n), take(&D.press, n), take(&D.f, 10 * n);
+    take(&D.vf, 2 * n), take(&D.ee, 6 * n), take(&D.fl, n), take(&D.sc, n), take(&D.key, n), take(&D.val, n), take(&D.key2, n), take(&D.val2, n);
+    size_t w = 0;
+    for (int a = 0; a < 2; a++) for (int c = 0; c < 3; c++) { const size_t m = ((size_t)lines_n(a, c) + 255) / 256 * 256 * SEG * KEEP; if (m > w) w = m; }
+    take(&D.work, w);
+    if (!D.lt) take(&D.lt, 2 * NT), take(&D.cnt, 8);
+    /* a point stands for h^2 of sheet: contact grows with it, stretching along and across does not, bending falls */
+    const float s = (float)(g->h * g->h / .09);
+    D.kc = s, D.kp = 2 * s, D.kd = (float)opt.kd * s, D.p0 = (float)opt.p0 * s, D.ks = (float)opt.ks, D.kv = (float)opt.kv, D.kg = (float)opt.kg, D.kb = (float)opt.kb / s, D.ktw = (float)opt.ktw / s;
+    D.mu = (float)opt.mu, D.yield = (float)opt.yield, D.floor = (float)opt.floor, D.tau = (float)opt.tau;
+    float tm = 0;
+    for (size_t i = 0; i < n; i++) tm = fmax2(tm, g->t0[i]);
+    D.rq = 1.7f * tm + .1f * D.h;
+    put_grid(g);
+}
+
+/* bounds and nearest pieces for where the points are now */
+static void cells(float cell)
+{
+    static float *hx; static size_t hn;   /* the box: from the points themselves */
+    const size_t n = (size_t)D.n;
+    if (hn < n) free(hx), hx = (float *)malloc(12 * n), hn = n;
+    down(hx, D.x, 3 * n);
+    float lo[3] = {1e30f, 1e30f, 1e30f}, hi[3] = {-1e30f, -1e30f, -1e30f};
+    for (size_t i = 0; i < n; i++) for (int d = 0; d < 3; d++) lo[d] = fmin2(lo[d], hx[3 * i + d]), hi[d] = fmax2(hi[d], hx[3 * i + d]);
+    for (;; cell *= 1.2f) {
+        D.dx = (int)((hi[0] - lo[0]) / cell) + 3, D.dy = (int)((hi[1] - lo[1]) / cell) + 3, D.dz = (int)((hi[2] - lo[2]) / cell) + 3;
+        if ((double)D.dx * D.dy * D.dz < 3e8) break;
+    }
+    D.ox = lo[0] - cell, D.oy = lo[1] - cell, D.oz = lo[2] - cell, D.ic = 1 / cell;
+}
+static void find(int meet)
+{
+    n_find++;
+    zero(C_HD, 0);
+    RUN(k_mid, D.n, D);
+    D.hd = u2f(cnt(C_HD)) * 1.0001f + 1e-5f;
+    static int age;
+    if (!D.ic || age++ % 16 == 0 || meet) cells(.5f * (D.rq + 2 * D.hd));
+    const size_t nc = (size_t)D.dx * D.dy * D.dz + 1;
+    if (nc > cells_held) { drop(&D.cs); cells_held = nc + nc / 4; CK(cudaMalloc((void **)&D.cs, cells_held * 4)); }
+    CK(cudaMemset(D.cs, 0, nc * 4));
+    RUN(k_key, D.n, D);
+    int bits = 1;
+    while (((size_t)1 << bits) < nc) bits++;
+    size_t need = 0, need2 = 0;
+    CK(cub::DeviceRadixSort::SortPairs(nullptr, need, D.key, D.key2, D.val, D.val2, D.n, 0, bits));
+    CK(cub::DeviceScan::ExclusiveSum(nullptr, need2, D.cs, D.cs, (int)nc));
+    if (need2 > need) need = need2;
+    if (need + 16 > tmp_n) { drop((char **)&tmp); tmp_n = need + 16; CK(cudaMalloc(&tmp, tmp_n)); }
+    size_t have = tmp_n;
+    CK(cub::DeviceRadixSort::SortPairs(tmp, have, D.key, D.key2, D.val, D.val2, D.n, 0, bits));
+    have = tmp_n;
+    CK(cub::DeviceScan::ExclusiveSum(tmp, have, D.cs, D.cs, (int)nc));
+    RUN(k_place, D.n, D);
+    RUN(k_normal, D.n, D);
+    CK(cudaMemset(D.b, 0x7f, (size_t)D.n * 4));
+    RUN(k_find_v, D.n, D);
+    RUN(k_find_e, D.n, D);
+    zero(C_NEAR, f2u(1e9f));
+    RUN(k_bound, D.n, D);
+    if (meet) { zero(C_MEET, 0); RUN(k_meet, D.n, D); }
+}
+static int stale;   /* the bounds are used up somewhere */
+static float iterate(const loads *L)   /* one round over all points; returns the longest wish to move */
+{
+    if (stale) find(0);
+    RUN(k_normal, D.n, D);
+    RUN(k_zero, D.n, D);
+    const unsigned z[3] = {0, 0, 0};
+    up(D.cnt, z, 2), zero(C_CONTACT, 0);
+    RUN(k_contact, D.n, D, *L);
+    RUN(k_copy, 3 * D.n, D.xs, D.x, 3 * D.n);
+    const int off = n_iter % 4 * 16;   /* where the pieces end changes from round to round */
+    for (int a = 0; a < 2; a++) for (int odd = 0; odd < 2; odd++) for (int c = 0; c < 3; c++) RUN(k_line, lines_n(a, c), D, a, c, odd, off);
+    unsigned r[8];
+    down(r, D.cnt, 8);
+    stale = r[C_SAT] > 0;
+    n_iter++;
+    return u2f(r[C_MAX]);
+}
+
+/* ---- the loads as a list of events ---- */
+static uint64_t rs;
+static double rnd(void) { rs += 0x9E3779B97F4A7C15ull; uint64_t z = rs; z = (z ^ z >> 30) * 0xBF58476D1CE4E5B9ull, z = (z ^ z >> 27) * 0x94D049BB133111EBull, z ^= z >> 31; return (double)(z >> 11) * 0x1p-53; }
+static double between(double a, double b) { return a + (b - a) * rnd(); }
+static event ev(int kind, double amount)
+{
+    event e = {};
+    e.kind = kind, e.amount = amount, e.angle = between(0, 180), e.tilt = kind == SIDE ? between(-6, 6) : between(-4, 4), e.z = between(.2, .8);
+    if (kind == SIDE && rnd() < .5) e.rb = between(150, 600);   /* a roller, pressing most at one height */
+    if (kind == SIDE && rnd() < .3) e.ra = between(60, 200);
+    e.crinkle = between(0, .3);
+    return e;
+}
+static void program(state *s, const char *list)
+{
+    rs = s->seed * 0x9E3779B97F4A7C15ull + 99;
+    if (!list) {
+        s->e[s->nev++] = ev(SIDE, between(.15, .5));
+        if (rnd() < .5) s->e[s->nev++] = ev(SQUEEZE, between(.0005, .002));
+        if (rnd() < .6) { event b = ev(SIDE, between(.05, .25)); b.angle = s->e[0].angle + between(-40, 40); s->e[s->nev++] = b; }
+        if (rnd() < .6) { event b = ev(LEAN, between(20, 80)); b.angle = s->e[0].angle; s->e[s->nev++] = b; }
+        if (rnd() < .5) s->e[s->nev++] = ev(END, between(.01, .05));
+        s->e[s->nev++] = ev(SETTLE, between(.0002, .001));
+        return;
+    }
+    char b[1024], *save = 0;   /* side=.4:angle=30:rb=200,lean=60,settle=.0005 */
+    snprintf(b, sizeof b, "%s", list);
+    for (char *w = strtok_r(b, ",", &save); w && s->nev < 16; w = strtok_r(0, ",", &save)) {
+        char *in = 0, *a = strtok_r(w, ":", &in), *eq = strchr(a, '=');
+        int k = 0;
+        if (eq) *eq = 0;
+        while (k < NKIND && strcmp(a, kname[k])) k++;
+        if (k == NKIND || !eq) { fprintf(stderr, "crush: no load '%s' (side, end, lean, squeeze, settle: NAME=AMOUNT)\n", a); exit(2); }
+        event e = ev(k, atof(eq + 1));
+        while ((a = strtok_r(0, ":", &in))) {
+            eq = strchr(a, '=');
+            if (!eq) continue;
+            *eq = 0;
+            const double v = atof(eq + 1);
+            if (!strcmp(a, "angle")) e.angle = v; else if (!strcmp(a, "tilt")) e.tilt = v; else if (!strcmp(a, "ra")) e.ra = v; else if (!strcmp(a, "rb")) e.rb = v;
+            else if (!strcmp(a, "z")) e.z = v; else if (!strcmp(a, "crinkle")) e.crinkle = v; else if (!strcmp(a, "steps")) e.steps = (int)v;
+            else { fprintf(stderr, "crush: load: no '%s'\n", a); exit(2); }
+        }
+        s->e[s->nev++] = e;
+    }
+}
+static void extent(const grid *g, v3 d, float *lo, float *hi)
+{
+    *lo = 1e30f, *hi = -1e30f;
+    for (size_t i = 0, n = (size_t)g->nu * g->nv; i < n; i++) { const float a = dot(ld(g->x, (int)i), d); *lo = fmin2(*lo, a), *hi = fmax2(*hi, a); }
+}
+/* the plates of an event that begins, laid against the scroll as it is; the number of steps */
+static int begin(state *s, const grid *g)
+{
+    event *e = &s->e[s->ev];
+    memset(s->pl, 0, sizeof s->pl), s->travel[0] = s->travel[1] = 0;
+    const double a = e->angle * M_PI / 180, ti = e->tilt * M_PI / 180;
+    float lo, hi, alo, ahi, zlo, zhi;
+    extent(g, V(1, 0, 0), &zlo, &zhi);
+    s->zlo = zlo, s->zhi = zhi;
+    if (e->kind == SIDE || e->kind == END) {
+        const v3 r = V(0, (float)sin(a), (float)cos(a)), z = V(1, 0, 0);
+        v3 n = e->kind == SIDE ? r : z, b = e->kind == SIDE ? z : r;
+        const v3 n0 = n;
+        n = unit(add(mul(n0, (float)cos(ti)), mul(b, (float)sin(ti))));
+        b = unit(sub(b, mul(n, dot(b, n))));
+        const v3 along = cross(n, b);
+        extent(g, n, &lo, &hi), extent(g, along, &alo, &ahi);
+        const float wide = hi - lo, over = ahi - alo;
+        for (int k = 0; k < 2; k++) {
+            plate *p = &s->pl[k];
+            p->on = 1, p->n = k ? mul(n, -1) : n, p->a = along, p->b = b;
+            const float zc = zlo + (float)e->z * (zhi - zlo);
+            const v3 mid = e->kind == SIDE ? V(zc, 0, 0) : V(0, 0, 0);
+            p->p = add(mad(mid, n, (k ? hi : lo) - dot(mid, n)), mul(along, .5f * (alo + ahi) - dot(mid, along)));
+            p->ka = e->ra > 0 ? (float)(1 / e->ra) : 0, p->kb = e->rb > 0 ? (float)(1 / e->rb) : 0;
+            p->depth = e->kind == SIDE ? wide : fmin2(wide, 12);
+            p->bulge = e->kind == SIDE ? fmin2(1, wide * wide / (over * over)) * .8f : 0;
+            s->travel[k] = .5 * e->amount * wide;
+        }
+        return (int)ceil(s->travel[0] / opt.push);
+    }
+    if (e->kind == LEAN) { s->lean_now = 0; return (int)ceil(e->amount / 180 * M_PI * .25 * (zhi - zlo) / (2 * opt.push)); }
+    if (e->kind == SETTLE) {   /* lying on a plate */
+        const v3 n = V(0, (float)sin(a), (float)cos(a));
+        extent(g, n, &lo, &hi);
+        plate *p = &s->pl[0];
+        p->on = 1, p->n = n, p->a = V(0, -n.z, n.y), p->b = V(1, 0, 0), p->p = mul(n, lo), p->depth = hi - lo;
+    }
+    return 40;
+}
+/* leaning: along its height the scroll turns by amount x shape(v), v along the sheet; the table is the step from one amount to the next over the height as it is before the step */
+static void lean_table(const state *s, const event *e, double a0, double a1, loads *L)
+{
+    static float tb[2 * NT];
+    enum { M = 4096 };
+    static double z0[M + 1], z1[M + 1], m0[M + 1], m1[M + 1];
+    const double H = s->zhi - s->zlo;
+    z0[0] = z1[0] = m0[0] = m1[0] = 0;
+    for (int i = 0; i < M; i++) {
+        const double q = ((i + .5) / M - e->z) / .18, w = exp(-q * q * q * q);   /* one leaning stretch of about a third of the height */
+        const double p0 = a0 * w, p1 = a1 * w;
+        z0[i + 1] = z0[i] + H / M * cos(p0), z1[i + 1] = z1[i] + H / M * cos(p1), m0[i + 1] = m0[i] + H / M * sin(p0), m1[i + 1] = m1[i] + H / M * sin(p1);
+    }
+    const double top = z0[M];
+    for (int k = 0, i = 0; k < NT; k++) {
+        const double z = top * k / (NT - 1);
+        while (i < M - 1 && z0[i + 1] < z) i++;
+        const double w = (z - z0[i]) / (z0[i + 1] - z0[i]);
+        tb[k] = (float)(z1[i] - z0[i] + w * (z1[i + 1] - z0[i + 1] - z1[i] + z0[i]) - .5 * (z1[M] - z0[M]));
+        tb[NT + k] = (float)(m1[i] - m0[i] + w * (m1[i + 1] - m0[i + 1] - m1[i] + m0[i]) - .5 * (m1[M] - m0[M]));
+    }
+    up(D.lt, tb, 2 * NT);
+    const double a = e->angle * M_PI / 180;
+    L->lean = 1, L->dz = (float)(top / (NT - 1)), L->zlo = (float)(.5 * (s->zlo + s->zhi) - .5 * top), L->lm = V(0, (float)sin(a), (float)cos(a));
+}
+
+static const char *ckpt;
+static void save(const state *s, grid *g)
+{
+    get_grid(g);
+    char p[1024];
+    snprintf(p, sizeof p, "%s.part", ckpt);
+    FILE *f = fopen(p, "wb");
+    const size_t n = (size_t)g->nu * g->nv;
+    const int64_t dim[2] = {g->nu, g->nv};
+    int ok = f && fwrite("crushck1", 8, 1, f) == 1 && fwrite(s, sizeof *s, 1, f) == 1 && fwrite(dim, 16, 1, f) == 1 && fwrite(&g->h, 8, 1, f) == 1 && fwrite(g->x, 12, n, f) == n && fwrite(g->t, 4, n, f) == n
+        && fwrite(g->t0, 4, n, f) == n && fwrite(g->kap, 8, n, f) == n && fwrite(g->press, 4, n, f) == n && fwrite(g->fl, 1, n, f) == n;
+    if (f) ok &= !fclose(f);
+    remove(ckpt);
+    if (!ok || rename(p, ckpt)) fprintf(stderr, "crush: cannot write %s\n", ckpt);
+}
+static int load(const char *path, state *s, grid *g)
+{
+    FILE *f = fopen(path, "rb");
+    char m[8];
+    int64_t dim[2];
+    double h;
+    if (!f || fread(m, 8, 1, f) != 1 || memcmp(m, "crushck1", 8) || fread(s, sizeof *s, 1, f) != 1 || s->version != 1 || fread(dim, 16, 1, f) != 1 || fread(&h, 8, 1, f) != 1) return 1;
+    galloc(g, (int)dim[0], (int)dim[1], h);
+    const size_t n = (size_t)g->nu * g->nv;
+    const int ok = fread(g->x, 12, n, f) == n && fread(g->t, 4, n, f) == n && fread(g->t0, 4, n, f) == n && fread(g->kap, 8, n, f) == n && fread(g->press, 4, n, f) == n && fread(g->fl, 1, n, f) == n;
+    fclose(f);
+    return !ok;
+}
+static int usage(void)
+{
+    fprintf(stderr, "usage: crush IN.scr OUT.scr --seed N [--loads side=.4:angle=30:rb=200,lean=60,end=.03,squeeze=.001,settle=.0005] [--levels 1..3: start at 1, 2, 4 x the point distance]\n"
+        "  [--ckpt FILE --every STEPS] [--resume FILE] [--stop STEPS] [--iters N a step] [--rest N at the end] [--push MM a step] [--check: look for crossings after every step]\n"
+        "  [--soft S: 1 as papyrus, less is softer] [--floor F: thickness left at most pressure] [--yield K 1/mm] [--mu M]\n");
+    return 2;
+}
+int main(int argc, char **argv)
+{
+    const char *in = 0, *out = 0, *list = 0, *resume = 0;
+    int levels = 1, every = 0, check = 0, stop = 0;
+    double soft = 1;
+    state S = {};
+    S.version = 1;
+    for (int i = 1; i < argc; i++) {
+        const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : 0;
+        if (a[0] != '-') { if (!in) in = a; else if (!out) out = a; else return usage(); continue; }
+        if (!strcmp(a, "--check")) { check = 1; continue; }
+        if (!v) return usage();
+        i++;
+        if (!strcmp(a, "--seed")) S.seed = strtoull(v, 0, 10); else if (!strcmp(a, "--loads")) list = v; else if (!strcmp(a, "--levels")) levels = atoi(v);
+        else if (!strcmp(a, "--ckpt")) ckpt = v; else if (!strcmp(a, "--every")) every = atoi(v); else if (!strcmp(a, "--resume")) resume = v; else if (!strcmp(a, "--stop")) stop = atoi(v);
+        else if (!strcmp(a, "--iters")) opt.iters = atoi(v); else if (!strcmp(a, "--rest")) opt.rest = atoi(v); else if (!strcmp(a, "--push")) opt.push = atof(v); else if (!strcmp(a, "--soft")) soft = atof(v);
+        else if (!strcmp(a, "--floor")) opt.floor = atof(v); else if (!strcmp(a, "--yield")) opt.yield = atof(v); else if (!strcmp(a, "--mu")) opt.mu = atof(v);
+        else return usage();
+    }
+    if (!in || !out || levels < 1 || levels > 4) return usage();
+    opt.kb *= soft, opt.ktw *= soft, opt.p0 *= soft;
+    static scr s;
+    if (scr_load(in, &s)) { fprintf(stderr, "crush: cannot read %s\n", in); return 1; }
+    if (scr_n(&s) > 700000000 / 10) { fprintf(stderr, "crush: too many points\n"); return 1; }
+    each = getenv("CRUSH_EACH") != 0;
+    const double t00 = now();
+    grid g = {};
+    int miss = 0;
+    for (int64_t i = 0; i < scr_n(&s); i++) miss |= s.q[i] & SQ_MISSING;
+    if (miss) levels = 1;
+    if (resume) {
+        if (load(resume, &S, &g)) { fprintf(stderr, "crush: cannot read %s\n", resume); return 1; }
+        device_for(&g);
+        printf("going on from step %lld of %lld\n", (long long)S.done, (long long)S.total);
+    } else {
+        for (int d = 0; d < 3; d++) S.shift[d] = (float)(.5 * (s.h.lo[d] + s.h.hi[d]));
+        program(&S, list);
+        for (S.level = levels - 1;; S.level--) {   /* the coarsest start that does not cross itself */
+            const int m = 1 << S.level, nu = (int)((s.h.nu - 2) / m) + 2, nv = (int)((s.h.nv - 2) / m) + 2;
+            galloc(&g, nu, nv, s.h.step * m);
+            for (int i = 0; i < nu; i++) for (int j = 0; j < nv; j++) {   /* past the sheet's end: straight on; cut off again when written */
+                const int64_t a = (int64_t)i * m, b = (int64_t)j * m, a1 = a < s.h.nu ? a : s.h.nu - 1, b1 = b < s.h.nv ? b : s.h.nv - 1, k = a1 * s.h.nv + b1, ku = a > a1 ? k - s.h.nv : k, kv = b > b1 ? k - 1 : k;
+                const size_t o = (size_t)i * nv + j;
+                for (int d = 0; d < 3; d++) g.x[3 * o + d] = s.x[3 * k + d] - S.shift[d] + (float)(a - a1) * (s.x[3 * k + d] - s.x[3 * ku + d]) + (float)(b - b1) * (s.x[3 * k + d] - s.x[3 * kv + d]);
+                g.t[o] = g.t0[o] = s.t[k], g.press[o] = s.press[k];
+            }
+            flags(&g, miss ? s.q : 0), bends(&g), device_for(&g), D.ic = 0, find(1);
+            const unsigned bad = cnt(C_MEET);
+            printf("level %d: %d x %d points %.2f mm apart, %.2f GB, nearest %.4f mm, %u crossings\n", (int)S.level, g.nu, g.nv, g.h, (double)held / 1e9, u2f(cnt(C_NEAR)), bad);
+            if (!bad) break;
+            if (!S.level) { fprintf(stderr, "crush: the scroll crosses itself before it is pressed\n"); return 1; }
+            gfree(&g);
+        }
+        S.total = 0;
+        /* rough count of steps, for where to refine; steps of an event are fixed when it begins */
+        for (int i = 0; i < S.nev; i++) {
+            event *e = &S.e[i];
+            const double w = fmax(s.h.hi[1] - s.h.lo[1], s.h.hi[2] - s.h.lo[2]), hh = s.h.hi[0] - s.h.lo[0];
+            if (!e->steps) e->steps = e->kind == SIDE ? (int)ceil(.5 * e->amount * w / opt.push) : e->kind == END ? (int)ceil(.5 * e->amount * hh / opt.push) : e->kind == LEAN ? (int)ceil(e->amount / 180 * M_PI * .25 * hh / (2 * opt.push)) : 40;
+            if (e->steps < 1) e->steps = 1;
+            S.total += e->steps;
+            printf("load %d: %s %.4g, angle %.0f, tilt %.1f, radii %.0f %.0f, height %.2f, crinkle %.2f, %d steps\n", i, kname[e->kind], e->amount, e->angle, e->tilt, e->ra, e->rb, e->z, e->crinkle, e->steps);
+        }
+    }
+    fflush(stdout);
+    const unsigned seed = (unsigned)(S.seed * 2654435761u + 12345u);
+    double t0 = now(), tl = t0;
+    int64_t it0 = 0, fi0 = 0;
+    for (; S.ev < S.nev; S.ev++, S.step = 0) {
+        event *e = &S.e[S.ev];
+        if (!S.step) get_grid(&g), begin(&S, &g);
+        for (; S.step < e->steps; ) {
+            /* refine: two levels up at 0, one at 60 %, the finest from 80 % of the steps on */
+            while (S.level > 0 && (double)S.done >= (double)S.total * (S.level == 1 ? .8 : S.level == 2 ? .6 : .4)) {
+                get_grid(&g), finer(&g), S.level--, device_for(&g), find(1);
+                printf("level %d: %d x %d points %.2f mm apart, %.2f GB, nearest %.4f mm, %u crossings\n", (int)S.level, g.nu, g.nv, g.h, (double)held / 1e9, u2f(cnt(C_NEAR)), cnt(C_MEET));
+            }
+            loads L = {};
+            float want = 1;
+            memcpy(L.pl, S.pl, sizeof L.pl);
+            for (int k = 0; k < NPL; k++) if (L.pl[k].on) {
+                L.pl[k].push = (float)(S.travel[k] / e->steps);
+                S.pl[k].p = L.pl[k].p;
+            }
+            if (e->kind == LEAN) lean_table(&S, e, e->amount * M_PI / 180 * (double)S.step / e->steps, e->amount * M_PI / 180 * (double)(S.step + 1) / e->steps, &L);
+            if (e->kind == SQUEEZE) L.squeeze = (float)(e->amount * g.h * g.h / .09);
+            if (e->kind == SETTLE) L.g = mul(S.pl[0].n, (float)(-e->amount * g.h * g.h / .09));
+            find(0);
+            if (e->kind <= LEAN) {
+                zero(C_WARP, 0);
+                RUN(k_warp, D.n, D, L, 1, 0);
+                const float r = u2f(cnt(C_WARP));
+                if (r > 1) want = 1 / r;
+                RUN(k_warp, D.n, D, L, want, 1);
+                find(0);
+            }
+            for (int k = 0; k < NPL; k++) if (S.pl[k].on) S.pl[k].p = L.pl[k].p = mad(S.pl[k].p, S.pl[k].n, L.pl[k].push), L.pl[k].push = 0;
+            RUN(k_copy, 3 * D.n, D.x0, D.x, 3 * D.n);
+            stale = 0;
+            float mv = 0;
+            for (int k = 0; k < opt.iters; k++) mv = iterate(&L);
+            RUN(k_yield, D.n, D, seed, (float)(e->crinkle / e->steps), (float)opt.wave);
+            S.step++, S.done++;
+            if (S.done % 10 == 0 || check || S.step == e->steps) {
+                zero(C_STRETCH, 0);
+                RUN(k_stretch, D.n, D);
+                if (check) find(1);
+                const double t = now();
+                printf("step %lld of %lld, %s: map %.2f, last move %.4f mm, nearest %.4f mm, longest edge %.3f, %u contacts, %.1f ms a round, %.2f searches a round", (long long)S.done, (long long)S.total, kname[e->kind], want, mv, u2f(cnt(C_NEAR)),
+                    u2f(cnt(C_STRETCH)), cnt(C_CONTACT), 1e3 * (t - tl) / (double)(n_iter - it0), (double)(n_find - fi0) / (double)(n_iter - it0));
+                if (check) printf(", %u crossings", cnt(C_MEET));
+                printf("\n"), fflush(stdout);
+                tl = t, it0 = n_iter, fi0 = n_find;
+                if (check && cnt(C_MEET)) return 1;
+            }
+            if (ckpt && every && S.done % every == 0) save(&S, &g);
+            if (stop && S.done >= stop) { if (ckpt) save(&S, &g); printf("stopped at step %lld\n", (long long)S.done); return 0; }
+        }
+    }
+    while (S.level > 0) get_grid(&g), finer(&g), S.level--, device_for(&g);
+    /* nothing presses any more: to rest */
+    loads L = {};
+    find(0), stale = 0;
+    float mv = 0, first = 0;
+    for (int k = 0; k < opt.rest; k++) {
+        if (k % 10 == 0) RUN(k_copy, 3 * D.n, D.x0, D.x, 3 * D.n);
+        mv = iterate(&L);
+        if (!k) first = mv;
+        if (k % 10 == 9) RUN(k_yield, D.n, D, seed, 0, (float)opt.wave);
+    }
+    printf("rest: longest move %.5f mm at first, %.5f mm after %d rounds\n", first, mv, opt.rest);
+    get_grid(&g);
+    for (int64_t i = 0; i < s.h.nu; i++) for (int64_t j = 0; j < s.h.nv; j++) {
+        const int64_t k = i * s.h.nv + j, o = i * g.nv + j;
+        for (int d = 0; d < 3; d++) s.x[3 * k + d] = g.x[3 * o + d] + S.shift[d];
+        s.t[k] = g.t[o], s.press[k] = g.press[o];
+    }
+    if (scr_save(out, &s)) { fprintf(stderr, "crush: cannot write %s\n", out); return 1; }
+    printf("%s: %ld rounds, %ld searches, %.1f s\n", out, n_iter, n_find, now() - t00);
+    return 0;
+}
