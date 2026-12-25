@@ -175,7 +175,7 @@ static double tri_dist(const tri *a, const tri *b, double *half)   /* half: the 
 }
 
 /* ---- the search ---- */
-enum { MAXLIST = 1000, HIST = 40 };
+enum { MAXLIST = 1000000, HIST = 40 };
 static scr S;
 static int64_t NQ, *cell_at, ncell, dim[3];
 static uint32_t *order, *big;   /* quads by cell; those too large for a cell */

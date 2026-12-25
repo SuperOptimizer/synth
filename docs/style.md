@@ -37,6 +37,12 @@ The defaults are the middles of the fitted styles, none of a scroll of the ladde
 | `air` | 58; 42 | grey of open air |
 | `sheet` | 170; 172 | grey of solid papyrus, density 1: density d has air + d (sheet - air) |
 | `mask_mm` | 1.5 | mm outside the scroll's outline beyond which the volume is 0; negative: no mask |
+| **fine shape** (`src/fray.h`) | | the defaults here are those of `render --fray 1`; without it `fray`, `bend` and `crumble` are 0. Labels follow the shape, so one scroll takes one set of these |
+| `fray` | 1 | how far a sheet's leaves part, 0 .. 1.5; 0: whole sheets, as the `.scr` has them |
+| `dense` | .5 | how much of the scroll is dense masses with short openings; 0: none is closed |
+| `bend` | 1 | strength of the fine bends, 0 .. 1.2 |
+| `bend_mm` | .55 | their size, mm; a second set is .42 times as large |
+| `crumble` | .5 | how much of the scroll is crumbled and pressed together beyond telling, 0 .. 1.5 |
 
 Papyrus of the default style is about .6 dense on average, its walls and fibres 1 and more, so a sheet's own mean grey is well below `sheet`.
 Everything but the outermost mask is in 1 .. 255; 0 means outside only.
