@@ -13,8 +13,6 @@
    Forces on a point are summed as whole numbers, so that the order does not matter: the same seed gives the same bytes on the same machine.
    Units: mm; force: contact stiffness of one point at .3 mm = 1 per mm. */
 #include <cuda_runtime.h>
-#include <cub/device/device_radix_sort.cuh>
-#include <cub/device/device_scan.cuh>
 #include <math.h>
 #include <time.h>
 #include "scroll.h"
@@ -76,13 +74,13 @@ typedef struct {
     unsigned *vf, *ee;               /* [n][2] quad; [n][3][2] 3 quad + edge: the nearest on either side */
     unsigned char *fl;
     unsigned *cs; float4 *sc;        /* first of each cell; middles of quads by cell, w: which */
-    unsigned *key, *val, *key2, *val2;
+    unsigned *key;
     float ox, oy, oz, ic; int dx, dy, dz;
     float *work;                     /* for the lines: SEG x KEEP a line */
     float *lt;                       /* [3][NT]: the leaning map */
-    unsigned *cnt;                   /* [8] counters */
+    unsigned *cnt;                   /* counters */
 } dev;
-enum { C_SAT, C_MAX, C_HD, C_MEET, C_WARP, C_STRETCH, C_CONTACT, C_NEAR };
+enum { C_SAT, C_MAX, C_HD, C_MEET, C_WARP, C_STRETCH, C_CONTACT, C_NEAR, C_BOX, NCNT = 16 };
 
 HD unsigned f2u(float f) { union { float f; unsigned u; } c; c.f = f; return c.u; }   /* keeps the order for f >= 0 */
 HD float u2f(unsigned u) { union { float f; unsigned u; } c; c.u = u; return c.f; }
@@ -130,13 +128,12 @@ __global__ void k_mid(dev D)   /* half the size of the largest quad */
     if (i >= D.n) return;
     const int fl = D.fl[i];
     const v3 a = ld(D.x, i);
-    v3 c = a;
+    v3 c = a;   /* as in k_key and k_place */
     float r = 0;
     if (fl & HAS_Q) c = mul(add(a, ld(D.x, i + D.nv + 1)), .5f), r = fmax2(len(sub(ld(D.x, i + D.nv), c)), fmax2(len(sub(ld(D.x, i + 1), c)), len(sub(a, c))));
     else if (fl & HAS_U) c = mul(add(a, ld(D.x, i + D.nv)), .5f), r = len(sub(a, c));
     else if (fl & HAS_V) c = mul(add(a, ld(D.x, i + 1)), .5f), r = len(sub(a, c));
     if (!(fl & HAS_Q) && (fl & 3) == 3) r = fmax2(r, len(sub(ld(D.x, i + 1), c)));
-    D.sc[i].x = c.x, D.sc[i].y = c.y, D.sc[i].z = c.z;
     atomicMax(&D.cnt[C_HD], f2u(r));
 }
 HD int cell1(float v, float o, float ic, int n) { const int c = (int)floorf((v - o) * ic); return c < 0 ? 0 : c >= n ? n - 1 : c; }
@@ -144,17 +141,42 @@ __global__ void k_key(dev D)
 {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= D.n) return;
-    const unsigned k = ((unsigned)cell1(D.sc[i].x, D.ox, D.ic, D.dx) * D.dy + cell1(D.sc[i].y, D.oy, D.ic, D.dy)) * D.dz + cell1(D.sc[i].z, D.oz, D.ic, D.dz);
-    D.key[i] = k, D.val[i] = i;
-    atomicAdd(&D.cs[k], 1u);
+    const int fl = D.fl[i];
+    const v3 a = ld(D.x, i), c = fl & HAS_Q ? mul(add(a, ld(D.x, i + D.nv + 1)), .5f) : fl & HAS_U ? mul(add(a, ld(D.x, i + D.nv)), .5f) : fl & HAS_V ? mul(add(a, ld(D.x, i + 1)), .5f) : a;
+    const unsigned k = ((unsigned)cell1(c.x, D.ox, D.ic, D.dx) * D.dy + cell1(c.y, D.oy, D.ic, D.dy)) * D.dz + cell1(c.z, D.oz, D.ic, D.dz);
+    D.key[i] = k;
+    atomicAdd(&D.cs[k + 2], 1u);
 }
-__global__ void k_place(dev D)   /* middles in the order of cells, worked out again as the unsorted ones are overwritten */
+/* running sums, in pieces of 64: the sums of the pieces, and back */
+__global__ void k_sums(const unsigned *a, unsigned *s, int n)
 {
-    const int m = blockIdx.x * blockDim.x + threadIdx.x;
-    if (m >= D.n) return;
-    const int i = D.val2[m], fl = D.fl[i];
+    const int t = blockIdx.x * blockDim.x + threadIdx.x;
+    if (64LL * t >= n) return;
+    unsigned c = 0;
+    for (int k = 64 * t; k < 64 * t + 64 && k < n; k++) c += a[k];
+    s[t] = c;
+}
+__global__ void k_run(unsigned *a, const unsigned *s, int n)
+{
+    const int t = blockIdx.x * blockDim.x + threadIdx.x;
+    if (64LL * t >= n) return;
+    unsigned c = t ? s[t - 1] : 0;
+    for (int k = 64 * t; k < 64 * t + 64 && k < n; k++) c += a[k], a[k] = c;
+}
+__global__ void k_place(dev D)   /* the middles by cell, in any order within one: what is found does not depend on it. cs[k + 1], the start of cell k, becomes its end */
+{
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= D.n) return;
+    const unsigned m = atomicAdd(&D.cs[D.key[i] + 1], 1u);
+    const int fl = D.fl[i];
     const v3 a = ld(D.x, i), c = fl & HAS_Q ? mul(add(a, ld(D.x, i + D.nv + 1)), .5f) : fl & HAS_U ? mul(add(a, ld(D.x, i + D.nv)), .5f) : fl & HAS_V ? mul(add(a, ld(D.x, i + 1)), .5f) : a;
     D.sc[m].x = c.x, D.sc[m].y = c.y, D.sc[m].z = c.z, D.sc[m].w = u2f(i);
+}
+__global__ void k_box(dev D)   /* least and greatest coordinate, + 4096 so that they compare as whole numbers */
+{
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= D.n) return;
+    for (int d = 0; d < 3; d++) { const unsigned u = f2u(D.x[3 * i + d] + 4096.f); atomicMin(&D.cnt[C_BOX + d], u), atomicMax(&D.cnt[C_BOX + 3 + d], u); }
 }
 #define NEAR_LOOP(P, R) \
     const int z0_ = cell1(P.x - (R), D.ox, D.ic, D.dx), z1_ = cell1(P.x + (R), D.ox, D.ic, D.dx), y0_ = cell1(P.y - (R), D.oy, D.ic, D.dy), y1_ = cell1(P.y + (R), D.oy, D.ic, D.dy), \
@@ -604,14 +626,13 @@ __global__ void k_stretch(dev D)
 static int each;   /* wait for every kernel: names the one that fails (CRUSH_EACH=1) */
 static dev D;
 static size_t held, cells_held;
-static void *tmp; static size_t tmp_n;
 static long n_find, n_iter;
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec + 1e-9 * (double)t.tv_nsec; }
 template <class T> static void take(T **p, size_t n) { CK(cudaMalloc((void **)p, n * sizeof(T))); held += n * sizeof(T); }
 template <class T> static void drop(T **p) { if (*p) CK(cudaFree(*p)); *p = 0; }
 template <class T> static void up(T *d, const T *h, size_t n) { CK(cudaMemcpy(d, h, n * sizeof(T), cudaMemcpyHostToDevice)); }
 template <class T> static void down(T *h, const T *d, size_t n) { CK(cudaMemcpy(h, d, n * sizeof(T), cudaMemcpyDeviceToHost)); }
-static unsigned cnt(int k) { unsigned c[8]; down(c, D.cnt, 8); return c[k]; }
+static unsigned cnt(int k) { unsigned c[NCNT]; down(c, D.cnt, NCNT); return c[k]; }
 static void zero(int k, unsigned v) { up(D.cnt + k, &v, 1); }
 
 /* ---- what a run is ---- */
@@ -629,7 +650,7 @@ typedef struct {   /* all that changes and is not a point; saved with the points
     uint64_t seed;
     event e[16];
     plate pl[NPL];
-    double travel[NPL], lean_now, zlo, zhi;
+    double travel[NPL], wide, over, zlo, zhi;
     float shift[3];
 } state;
 static struct { double ks, kv, kg, kb, ktw, kd, mu, p0, yield, floor, tau, push, wave; int iters, rest; } opt = {15, 12, 1, .3, .1, .002, .4, .01, .15, .38, .5, .15, 2.5, 8, 150};
@@ -690,16 +711,16 @@ static void get_grid(grid *g)
 static int lines_n(int a, int c) { return ((a ? D.nu : D.nv) - c + 2) / 3 * (((a ? D.nv : D.nu) + SEG) / (2 * SEG) + 1); }
 static void device_for(const grid *g)
 {
-    drop(&D.x), drop(&D.xp), drop(&D.x0), drop(&D.xs), drop(&D.work), drop(&D.nn), drop(&D.b), drop(&D.t), drop(&D.t0), drop(&D.kap), drop(&D.press), drop(&D.f), drop(&D.vf), drop(&D.ee), drop(&D.fl), drop(&D.sc), drop(&D.key), drop(&D.val), drop(&D.key2), drop(&D.val2);
-    drop(&D.cs), drop((char **)&tmp), tmp_n = cells_held = 0, held = 0;
+    drop(&D.x), drop(&D.xp), drop(&D.x0), drop(&D.xs), drop(&D.work), drop(&D.nn), drop(&D.b), drop(&D.t), drop(&D.t0), drop(&D.kap), drop(&D.press), drop(&D.f), drop(&D.vf), drop(&D.ee), drop(&D.fl), drop(&D.sc), drop(&D.key);
+    drop(&D.cs), cells_held = 0, held = 0;
     const size_t n = (size_t)g->nu * g->nv;
     D.nu = g->nu, D.nv = g->nv, D.n = (int)n, D.h = (float)g->h;
     take(&D.x, 3 * n), take(&D.xp, 3 * n), take(&D.x0, 3 * n), take(&D.xs, 3 * n), take(&D.nn, 3 * n), take(&D.b, n), take(&D.t, n), take(&D.t0, n), take(&D.kap, 2 * n), take(&D.press, n), take(&D.f, 10 * n);
-    take(&D.vf, 2 * n), take(&D.ee, 6 * n), take(&D.fl, n), take(&D.sc, n), take(&D.key, n), take(&D.val, n), take(&D.key2, n), take(&D.val2, n);
+    take(&D.vf, 2 * n), take(&D.ee, 6 * n), take(&D.fl, n), take(&D.sc, n), take(&D.key, n);
     size_t w = 0;
     for (int a = 0; a < 2; a++) for (int c = 0; c < 3; c++) { const size_t m = ((size_t)lines_n(a, c) + 255) / 256 * 256 * SEG * KEEP; if (m > w) w = m; }
     take(&D.work, w);
-    if (!D.lt) take(&D.lt, 2 * NT), take(&D.cnt, 8);
+    if (!D.lt) take(&D.lt, 2 * NT), take(&D.cnt, NCNT);
     /* a point stands for h^2 of sheet: contact grows with it, stretching along and across does not, bending falls */
     const float s = (float)(g->h * g->h / .09);
     D.kc = s, D.kp = 2 * s, D.kd = (float)opt.kd * s, D.p0 = (float)opt.p0 * s, D.ks = (float)opt.ks, D.kv = (float)opt.kv, D.kg = (float)opt.kg, D.kb = (float)opt.kb / s, D.ktw = (float)opt.ktw / s;
@@ -710,20 +731,52 @@ static void device_for(const grid *g)
     put_grid(g);
 }
 
+static void probe(const char *what)   /* CRUSH_EACH: a sum over each array, to tell one machine from another */
+{
+    if (!each) return;
+    struct { const char *n; void *p; size_t b; } a[] = {{"x", D.x, 12}, {"xp", D.xp, 12}, {"nn", D.nn, 12}, {"b", D.b, 4}, {"f", D.f, 80}, {"vf", D.vf, 8}, {"ee", D.ee, 24}, {"fl", D.fl, 1}, {"sc", D.sc, 16}, {"key", D.key, 4}};
+    printf("%s: hd %g ic %g cells %d %d %d;", what, D.hd, D.ic, D.dx, D.dy, D.dz);
+    for (size_t k = 0; k < sizeof a / sizeof a[0]; k++) {
+        const size_t n = a[k].b * (size_t)D.n;
+        unsigned char *h = (unsigned char *)malloc(n);
+        down(h, (unsigned char *)a[k].p, n);
+        unsigned s = 0;
+        for (size_t i = 0; i < n; i++) s = s * 31 + h[i];
+        printf(" %s %08x", a[k].n, s), free(h);
+    }
+    printf("\n"), fflush(stdout);
+}
 /* bounds and nearest pieces for where the points are now */
 static void cells(float cell)
 {
-    static float *hx; static size_t hn;   /* the box: from the points themselves */
-    const size_t n = (size_t)D.n;
-    if (hn < n) free(hx), hx = (float *)malloc(12 * n), hn = n;
-    down(hx, D.x, 3 * n);
-    float lo[3] = {1e30f, 1e30f, 1e30f}, hi[3] = {-1e30f, -1e30f, -1e30f};
-    for (size_t i = 0; i < n; i++) for (int d = 0; d < 3; d++) lo[d] = fmin2(lo[d], hx[3 * i + d]), hi[d] = fmax2(hi[d], hx[3 * i + d]);
+    const unsigned big = f2u(8192.f), z[6] = {big, big, big, 0, 0, 0};
+    unsigned c[NCNT];
+    up(D.cnt + C_BOX, z, 6);
+    RUN(k_box, D.n, D);
+    down(c, D.cnt, NCNT);
+    float lo[3], hi[3];
+    for (int d = 0; d < 3; d++) lo[d] = u2f(c[C_BOX + d]) - 4096, hi[d] = u2f(c[C_BOX + 3 + d]) - 4096;
     for (;; cell *= 1.2f) {
         D.dx = (int)((hi[0] - lo[0]) / cell) + 3, D.dy = (int)((hi[1] - lo[1]) / cell) + 3, D.dz = (int)((hi[2] - lo[2]) / cell) + 3;
         if ((double)D.dx * D.dy * D.dz < 3e8) break;
     }
     D.ox = lo[0] - cell, D.oy = lo[1] - cell, D.oz = lo[2] - cell, D.ic = 1 / cell;
+}
+static void running(unsigned *a, int n, int level)   /* a[k] = a[0] + .. + a[k] */
+{
+    static unsigned *s[4]; static int held_[4];
+    const int m = (n + 63) / 64;
+    if (n <= 4096 || level == 4) {
+        unsigned *h = (unsigned *)malloc((size_t)n * 4);
+        down(h, a, n);
+        for (int k = 1; k < n; k++) h[k] += h[k - 1];
+        up(a, h, n), free(h);
+        return;
+    }
+    if (held_[level] < m) { drop(&s[level]); held_[level] = m + m / 4; CK(cudaMalloc((void **)&s[level], (size_t)held_[level] * 4)); }
+    RUN(k_sums, m, a, s[level], n);
+    running(s[level], m, level + 1);
+    RUN(k_run, m, a, s[level], n);
 }
 static void find(int meet)
 {
@@ -733,28 +786,22 @@ static void find(int meet)
     D.hd = u2f(cnt(C_HD)) * 1.0001f + 1e-5f;
     static int age;
     if (!D.ic || age++ % 16 == 0 || meet) cells(.5f * (D.rq + 2 * D.hd));
-    const size_t nc = (size_t)D.dx * D.dy * D.dz + 1;
+    const size_t nc = (size_t)D.dx * D.dy * D.dz + 2;
     if (nc > cells_held) { drop(&D.cs); cells_held = nc + nc / 4; CK(cudaMalloc((void **)&D.cs, cells_held * 4)); }
     CK(cudaMemset(D.cs, 0, nc * 4));
     RUN(k_key, D.n, D);
-    int bits = 1;
-    while (((size_t)1 << bits) < nc) bits++;
-    size_t need = 0, need2 = 0;
-    CK(cub::DeviceRadixSort::SortPairs(nullptr, need, D.key, D.key2, D.val, D.val2, D.n, 0, bits));
-    CK(cub::DeviceScan::ExclusiveSum(nullptr, need2, D.cs, D.cs, (int)nc));
-    if (need2 > need) need = need2;
-    if (need + 16 > tmp_n) { drop((char **)&tmp); tmp_n = need + 16; CK(cudaMalloc(&tmp, tmp_n)); }
-    size_t have = tmp_n;
-    CK(cub::DeviceRadixSort::SortPairs(tmp, have, D.key, D.key2, D.val, D.val2, D.n, 0, bits));
-    have = tmp_n;
-    CK(cub::DeviceScan::ExclusiveSum(tmp, have, D.cs, D.cs, (int)nc));
+    running(D.cs, (int)nc, 0);
     RUN(k_place, D.n, D);
+    probe("placed");
     RUN(k_normal, D.n, D);
     CK(cudaMemset(D.b, 0x7f, (size_t)D.n * 4));
     RUN(k_find_v, D.n, D);
+    probe("found v");
     RUN(k_find_e, D.n, D);
+    probe("found e");
     zero(C_NEAR, f2u(1e9f));
     RUN(k_bound, D.n, D);
+    probe("bounds");
     if (meet) { zero(C_MEET, 0); RUN(k_meet, D.n, D); }
 }
 static int stale;   /* the bounds are used up somewhere */
@@ -769,8 +816,8 @@ static float iterate(const loads *L)   /* one round over all points; returns the
     RUN(k_copy, 3 * D.n, D.xs, D.x, 3 * D.n);
     const int off = n_iter % 4 * 16;   /* where the pieces end changes from round to round */
     for (int a = 0; a < 2; a++) for (int odd = 0; odd < 2; odd++) for (int c = 0; c < 3; c++) RUN(k_line, lines_n(a, c), D, a, c, odd, off);
-    unsigned r[8];
-    down(r, D.cnt, 8);
+    unsigned r[NCNT];
+    down(r, D.cnt, NCNT);
     stale = r[C_SAT] > 0;
     n_iter++;
     return u2f(r[C_MAX]);
@@ -844,7 +891,8 @@ static int begin(state *s, const grid *g)
         b = unit(sub(b, mul(n, dot(b, n))));
         const v3 along = cross(n, b);
         extent(g, n, &lo, &hi), extent(g, along, &alo, &ahi);
-        const float wide = hi - lo, over = ahi - alo;
+        const float wide = hi - lo;
+        s->wide = wide, s->over = ahi - alo;
         for (int k = 0; k < 2; k++) {
             plate *p = &s->pl[k];
             p->on = 1, p->n = k ? mul(n, -1) : n, p->a = along, p->b = b;
@@ -853,12 +901,11 @@ static int begin(state *s, const grid *g)
             p->p = add(mad(mid, n, (k ? hi : lo) - dot(mid, n)), mul(along, .5f * (alo + ahi) - dot(mid, along)));
             p->ka = e->ra > 0 ? (float)(1 / e->ra) : 0, p->kb = e->rb > 0 ? (float)(1 / e->rb) : 0;
             p->depth = e->kind == SIDE ? wide : fmin2(wide, 12);
-            p->bulge = e->kind == SIDE ? fmin2(1, wide * wide / (over * over)) * .8f : 0;
             s->travel[k] = .5 * e->amount * wide;
         }
         return (int)ceil(s->travel[0] / opt.push);
     }
-    if (e->kind == LEAN) { s->lean_now = 0; return (int)ceil(e->amount / 180 * M_PI * .25 * (zhi - zlo) / (2 * opt.push)); }
+    if (e->kind == LEAN) return (int)ceil(e->amount / 180 * M_PI * .25 * (zhi - zlo) / (2 * opt.push));
     if (e->kind == SETTLE) {   /* lying on a plate */
         const v3 n = V(0, (float)sin(a), (float)cos(a));
         extent(g, n, &lo, &hi);
@@ -893,6 +940,14 @@ static void lean_table(const state *s, const event *e, double a0, double a1, loa
     L->lean = 1, L->dz = (float)(top / (NT - 1)), L->zlo = (float)(.5 * (s->zlo + s->zhi) - .5 * top), L->lm = V(0, (float)sin(a), (float)cos(a));
 }
 
+/* how much wider the scroll gets for being pressed, so that the way round stays as long: of an ellipse, half axes b (pressed) and a */
+static double way(double a, double b) { return 3 * (a + b) - sqrt((3 * a + b) * (a + 3 * b)); }
+static double wider(double r0, double b)   /* the a that goes with b when a = b = r0 before */
+{
+    double lo = r0, hi = 2 * r0;
+    for (int i = 0; i < 60; i++) { const double m = .5 * (lo + hi); if (way(m, b) < way(r0, r0)) lo = m; else hi = m; }
+    return lo;
+}
 static const char *ckpt;
 static void save(const state *s, grid *g)
 {
@@ -1010,6 +1065,11 @@ int main(int argc, char **argv)
             memcpy(L.pl, S.pl, sizeof L.pl);
             for (int k = 0; k < NPL; k++) if (L.pl[k].on) {
                 L.pl[k].push = (float)(S.travel[k] / e->steps);
+                if (e->kind == SIDE) {
+                    const double w0 = S.wide - 2 * S.travel[k] * S.step / e->steps, w1 = w0 - 2 * L.pl[k].push, r0 = way(.5 * S.over, .5 * S.wide) / way(1, 1);
+                    L.pl[k].depth = (float)w0;
+                    L.pl[k].bulge = (float)(log(wider(r0, .5 * w1) / wider(r0, .5 * w0)) / log(w0 / w1));
+                }
                 S.pl[k].p = L.pl[k].p;
             }
             if (e->kind == LEAN) lean_table(&S, e, e->amount * M_PI / 180 * (double)S.step / e->steps, e->amount * M_PI / 180 * (double)(S.step + 1) / e->steps, &L);
@@ -1028,16 +1088,21 @@ int main(int argc, char **argv)
             RUN(k_copy, 3 * D.n, D.x0, D.x, 3 * D.n);
             stale = 0;
             float mv = 0;
-            for (int k = 0; k < opt.iters; k++) mv = iterate(&L);
+            float longest = 0;
+            for (int m = 0; m < 6; m++) {   /* until no edge is much too long */
+                for (int k = 0; k < opt.iters; k++) mv = iterate(&L);
+                zero(C_STRETCH, 0);
+                RUN(k_stretch, D.n, D);
+                longest = u2f(cnt(C_STRETCH));
+                if (longest < 1.02f) break;
+            }
             RUN(k_yield, D.n, D, seed, (float)(e->crinkle / e->steps), (float)opt.wave);
             S.step++, S.done++;
             if (S.done % 10 == 0 || check || S.step == e->steps) {
-                zero(C_STRETCH, 0);
-                RUN(k_stretch, D.n, D);
                 if (check) find(1);
                 const double t = now();
                 printf("step %lld of %lld, %s: map %.2f, last move %.4f mm, nearest %.4f mm, longest edge %.3f, %u contacts, %.1f ms a round, %.2f searches a round", (long long)S.done, (long long)S.total, kname[e->kind], want, mv, u2f(cnt(C_NEAR)),
-                    u2f(cnt(C_STRETCH)), cnt(C_CONTACT), 1e3 * (t - tl) / (double)(n_iter - it0), (double)(n_find - fi0) / (double)(n_iter - it0));
+                    longest, cnt(C_CONTACT), 1e3 * (t - tl) / (double)(n_iter - it0), (double)(n_find - fi0) / (double)(n_iter - it0));
                 if (check) printf(", %u crossings", cnt(C_MEET));
                 printf("\n"), fflush(stdout);
                 tl = t, it0 = n_iter, fi0 = n_find;
