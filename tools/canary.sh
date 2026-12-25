@@ -72,4 +72,9 @@ grep -v '^#' data/ladder.tsv | tr -d '\r' | sed 1d | while IFS='	' read -r name 
 done
 # shellcheck disable=SC2086
 run "$PYTHON" tools/ladder.py score "$LADDER" $L ${RUNGS:+--only "$(echo $RUNGS | tr ' ' ,)"} --json "$OUT/canary.json" | tee "$OUT/canary.txt"
-say "the table: $OUT/canary.txt"
+case " $ARMS " in *" new "*" old "*|*" old "*" new "*)   # the two arms against each other: the same tiles, the old generator's first
+  L=; for s in $SEEDS; do L="$L old-$s=$OUT/tiles/old-$s new-$s=$OUT/tiles/new-$s"; done; [ -z "$V3" ] || L="$L v3=$OUT/tiles/v3"
+  # shellcheck disable=SC2086
+  run "$PYTHON" tools/ladder.py score "$LADDER" $L ${RUNGS:+--only "$(echo $RUNGS | tr ' ' ,)"} --json "$OUT/arms.json" | tee -a "$OUT/canary.txt" ;;
+esac
+say "the table and the verdicts: $OUT/canary.txt"

@@ -1,5 +1,6 @@
 """ladder.py prep DIR [NAME..]              what is known of the development boxes of data/ladder.tsv, beside their CT (realbox.py ladder DIR): DIR/NAME/fib.npz, traced fibres; DIR/NAME/sheets.npz, sheets followed by people
 ladder.py score DIR [NAME=]TILES.. [--only RUNG,..] [--json F]    every rung for every net, the rule of docs/ladder.md. TILES: a folder with one folder of `wsm tiles` / `cube tiles` files a rung (TILES/RUNG); the first is the one the others are set against
+ladder.py verdict F.json                      the rule of docs/ladder.md on a score's file: every net against the first, rung by rung, then the ladder. `score` prints it too
 ladder.py test                                the score on made-up fibres and phases whose answers are known
 
 fib.npz (the format of max's tools/wsmintile.py): pts z y x in the box's level, off, fam H or V, a point every 6 voxels, fibres of 120 voxels and longer: Qual's AFV V2 as run and published by SharpMeow
@@ -74,6 +75,7 @@ def sheets(r, out):
     P, W = np.concatenate(P), np.concatenate(W); np.savez(out + "/sheets.npz", pts=P, w=W); print(r["name"], "windings", dict(zip(*[v.tolist() for v in np.unique(W, return_counts=True)])), flush=True)
 def tiles(d): return np.concatenate([np.loadtxt(f, comments=("i", "#"), dtype=float, ndmin=2) for f in sorted(glob.glob(d + "/tiles*.tsv"))]).astype(int)
 def phase(d, i): b = np.fromfile(f"{d}/t{i:07d}.bin", np.uint8); h = round((len(b) / 4) ** (1 / 3)); return b[:2 * h ** 3].view("<i2").reshape(h, h, h).astype(np.float32) / 2048
+WALK = 64   # voxels: 3 - 5 turns
 MANY = {"PHerc1667": (13, 18, 23)}   # published segments that go round five times under one number: which turn a point is on is not known
 def judge(d, org, it, sp, dirs):   # one rung. d: fib.npz (and sheets.npz); org: the box's first voxel; it: (name, tiles); sp: the sheets' spacing, voxels; dirs(p): the CT's own normal at box voxels p
     F = np.load(d + "/fib.npz"); P, O, fam = F["pts"] - org, F["off"], F["fam"]; fid = np.repeat(np.arange(len(O) - 1), np.diff(O)); G = np.load(d + "/sheets.npz") if os.path.exists(d + "/sheets.npz") else None; rng = np.random.default_rng(1); names = [n for n, _ in it] + ["distance"]; R = {}
@@ -95,6 +97,11 @@ def judge(d, org, it, sp, dirs):   # one rung. d: fib.npz (and sheets.npz); org:
                     x = [v - u for u, v in zip(at(A), at(B))]; nn = dirs(A); c = dirs(B); c = c * np.sign((c * nn).sum(1) + 1e-9)[:, None]; x.append(((B - A) * (nn + c)).sum(1) / 2 / sp); u = np.ones(len(w))
                     x[-1] = x[-1] * np.sign((nn * np.median(nn * np.sign((nn * ((B - A) * w[:, None])).sum(1))[:, None], 0)).sum(1) + 1e-9)   # (the normals made to point one way, outwards)
                     x = [v * (1 if (abs(v - w) < .5).sum() >= (abs(v + w) < .5).sum() else -1) for v in x]; R.setdefault("turns", {}).setdefault(blk, []).append([len(w)] + [(~(abs(v - w) < .5)).sum() for v in x]); R.setdefault("kept", {}).setdefault(blk, []).append([abs(w).sum()] + [(v * np.sign(w)).sum() for v in x])
+        else:   # how many turns the phase counts on a way of WALK voxels along the CT's own normal, begun anywhere: a phase that runs up and down again counts none, however steep it is
+            p = o + rng.uniform(8, 2 * h - 8, (400, 3)); q, n0 = p.copy(), dirs(p)
+            for _ in range(WALK // 2): m = dirs(np.clip(q, o + 1, o + 2 * h - 2)); n0 = m * np.sign((m * n0).sum(1) + 1e-9)[:, None]; q = q + 2 * n0
+            f = inn(q) & inn(p) & (np.linalg.norm(q - p, axis=1) > .8 * WALK)   # (not where the way bends back)
+            if f.sum() > 20: x = [np.abs(v - u) for u, v in zip(at(p[f]), at(q[f]))]; R.setdefault("kept", {}).setdefault(blk, []).append([f.sum() * WALK / sp] + [v.sum() for v in x] + [f.sum() * WALK / sp])
         for g, x in zip(grad, V): c = x[1:-1, 1:-1, 1:-1]; q = np.sqrt(((x[2:, 1:-1, 1:-1] - x[:-2, 1:-1, 1:-1]) / 4) ** 2 + ((x[1:-1, 2:, 1:-1] - x[1:-1, :-2, 1:-1]) / 4) ** 2 + ((x[1:-1, 1:-1, 2:] - x[1:-1, 1:-1, :-2]) / 4) ** 2); g.append(np.median(q))
     out = {"tiles": len(T), "missing": miss, "names": names, "step": [float(np.median(g) * sp) for g in grad] + [1.]}
     for q, r in R.items():
@@ -104,7 +111,21 @@ def tell(nm, o):
     print(f"\n{nm}: {o['tiles']} tiles" + (f"; {o['missing']} of the nets have others too" if o["missing"] else ""))
     for q, t in (("H60", "one sheet, round, 60"), ("H120", "one sheet, round, 120"), ("V60", "one sheet, along, 60"), ("V120", "one sheet, along, 120"), ("turns", "two sheets, turns apart")):
         if q in o: r = o[q]; print(f"  {t:26s}{r['pairs']:9d} pairs, {r['blocks']:2d} blocks: wrong " + "; ".join(f"{n} {a:.4f}+-{e:.4f}" + (f" ({d:+.4f}+-{f:.4f})" if i else "") for i, (n, a, e, d, f) in enumerate(zip(o["names"], r["share"], r["err"], r["diff"], r["differr"]))))
-    print("  turns kept: " + "; ".join(f"{n} {k:.2f}" for n, k in zip(o["names"], o["kept"]["share"])) if "kept" in o else "  phase's step x the CT's spacing: " + "; ".join(f"{n} {k:.2f}" for n, k in zip(o["names"], o["step"])))
+    if "kept" in o: print("  turns kept" + ("" if "turns" in o else f", on {WALK} voxels along the normal") + ": " + "; ".join(f"{n} {k:.2f}" for n, k in zip(o["names"], o["kept"]["share"])))
+    print("  phase's step x the CT's spacing: " + "; ".join(f"{n} {k:.2f}" for n, k in zip(o["names"], o["step"])))
+def rung(o, i):   # net i against the first, on one rung: +1 won, -1 lost, -2 lost by more than a quarter of the first's figure or by losing the turns, 0 neither
+    nm = o["names"]; y = next((k for k, n in enumerate(nm) if n.startswith("v3")), 0); d = lambda q: (o[q]["diff"][i], 2 * o[q]["differr"][i]); far = [q for q in ("H120", "V120") if q in o]; L = [q for q in ("H60", "H120", "V60", "V120", "turns") if q in o]
+    if "kept" in o and o["kept"]["share"][i] < .8 * o["kept"]["share"][y]: return -2
+    up, down = [d(q)[0] < -d(q)[1] for q in L], [d(q)[0] > d(q)[1] for q in L]; w = [d(q)[0] < -d(q)[1] for q in far]; l = [d(q)[0] > d(q)[1] for q in far]
+    if far and all(w) and not any(down): return 1
+    if far and all(l) and not any(up): return -2 if any(o[q]["share"][i] > 1.25 * o[q]["share"][0] for q in far) else -1
+    return 0
+def verdict(J, say=True):   # {net: +1 the ladder won, -1 lost, 0 neither}, against the first
+    V = {}; names = next(iter(J.values()))["names"]
+    for n in names[1:]:
+        r = {k: rung(o, o["names"].index(n)) for k, o in J.items() if n in o["names"] and o["names"][0] == names[0]}; w, l = sum(v > 0 for v in r.values()), sum(v < 0 for v in r.values()); V[n] = 1 if w > l and -2 not in r.values() else -1 if l > w else 0
+        if say: print(f"verdict: {n} against {names[0]}: " + ", ".join(f"{k} {({1: 'won', 0: 'even', -1: 'lost', -2: 'LOST'})[v]}" for k, v in r.items()) + f": the ladder is {({1: 'won', 0: 'not won', -1: 'lost'})[V[n]]}" + ("" if len(r) == len(rows()) else f" (only {len(r)} of {len(rows())} rungs)"))
+    return V
 def ctdirs(d, n):
     from measure import Dirs
     u = np.memmap(d + "/ct.u8", np.uint8, "r", shape=n); f = d + "/dirs.npz"
@@ -129,16 +150,23 @@ def main():
             d = f"{A[1]}/{r['name']}"; have = [(n, f"{p}/{r['name']}") for n, p in it if os.path.isdir(f"{p}/{r['name']}")]
             if not have: continue
             J[r["name"]] = o = judge(d, np.array([int(r[c]) for c in "zyx"]), have, float(r["spacing"]), ctdirs(d, tuple(int(r[c]) for c in ("nz", "ny", "nx")))); tell(r["name"], o)
+        if J: print(); verdict(J)
         if js: json.dump(J, open(js, "w"), indent=1)
+    elif A[:1] == ["verdict"] and len(A) == 2: verdict(json.load(open(A[1])))
     elif A == ["test"]:
         import tempfile
         rng = np.random.default_rng(0); sp = 16.; t = tempfile.mkdtemp(); S = 192   # flat sheets across x, a turn every 16 voxels; fibres on them, windings on them
         z = np.arange(30) * 6.; fib = [np.stack([z, np.full(30, y), np.full(30, x * sp + 8)], 1) if v else np.stack([np.full(30, y), z, np.full(30, x * sp + 8)], 1) for x in range(1, 11) for y in range(10, 180, 10) for v in (0, 1)]; org = np.array([1000, 2000, 3000])
         np.savez(t + "/fib.npz", pts=np.concatenate(fib) + org, off=np.arange(len(fib) + 1) * 30, fam=np.array(["H", "V"] * (len(fib) // 2))); q = rng.uniform(2, 188, (8000, 3)); w = rng.integers(0, 11, 8000); q[:, 2] = w * sp + 8; np.savez(t + "/sheets.npz", pts=q + org, w=w)
         g = (np.arange(S // 2) * 2 + .5) ; x = np.broadcast_to(g / sp, (S // 2,) * 3); zz = np.broadcast_to(g[:, None, None], x.shape)
-        for nm, ph in (("true", x), ("turned", 7 - x), ("flat", 0 * x), ("slip", x + 1.2 * (zz > 96)), ("lost", x * .5)):
+        for nm, ph in (("true", x), ("turned", 7 - x), ("flat", 0 * x), ("slip", x + 1.2 * (zz > 96)), ("lost", x * .5), ("zigzag", .49 * np.abs((x / .7) % 2 - 1))):
             os.makedirs(f"{t}/{nm}"); open(f"{t}/{nm}/tiles.tsv", "w").write("idx gz gy gx oz oy ox\n0 0 0 0 0 0 0\n"); b = np.zeros(ph.size * 4, np.uint8); b[:2 * ph.size] = np.rint(ph * 2048).astype("<i2").ravel().view(np.uint8); b.tofile(f"{t}/{nm}/t0000000.bin")
-        o = judge(t, org, [(n, f"{t}/{n}") for n in ("true", "turned", "flat", "slip", "lost")], sp, lambda p: np.tile([0., 0, 1], (len(p), 1))); tell("test", o); s = lambda k: np.array(o[k]["share"]); ok = s("V120")[[0, 1, 2, 5]].max() == 0 and s("V120")[3] == 1 and abs(s("V60")[3] - 10 / 19) < 1e-6 and s("H120").max() == 0 and s("turns")[[0, 1, 5]].max() == 0 and s("turns")[2] == 1 and s("turns")[3] > .2 and s("turns")[4] > .7 and abs(s("kept")[[0, 1, 5]] - 1).max() < .01 and abs(s("kept")[4] - .5) < .01 and abs(s("kept")[2]) < .01
+        N = ("true", "turned", "flat", "slip", "lost", "zigzag"); o = judge(t, org, [(n, f"{t}/{n}") for n in N], sp, lambda p: np.tile([0., 0, 1], (len(p), 1))); tell("test", o); s = lambda k: np.array(o[k]["share"]); ok = s("V120")[[0, 1, 2, 5, 6]].max() == 0 and s("V120")[3] == 1 and abs(s("V60")[3] - 10 / 19) < 1e-6 and s("H120").max() == 0 and s("turns")[[0, 1, 6]].max() == 0 and s("turns")[2] == 1 and s("turns")[3] > .2 and s("turns")[4] > .7 and abs(s("kept")[[0, 1, 6]] - 1).max() < .01 and abs(s("kept")[4] - .5) < .01 and abs(s("kept")[2]) < .01
+        # without windings to go by (rungs 3 to 5): a phase that never counts a turn loses, though it is right on every fibre; and the rule itself, on figures made up for it
+        os.remove(t + "/sheets.npz"); o2 = judge(t, org, [(n, f"{t}/{n}") for n in N], sp, lambda p: np.tile([0., 0, 1], (len(p), 1))); tell("no windings", o2); k = np.array(o2["kept"]["share"]); g = [rung(o2, i) for i in range(1, len(N))]
+        ok &= abs(k[[0, 1, 6]] - 1).max() < .03 and k[2] < .01 and k[5] < .2 and abs(k[4] - .5) < .02 and g[0] == 0 and g[1] == g[3] == g[4] == -2
+        f = lambda d, kp=1.: {"names": ["v3", "new"], **{q: {"share": [.2, .2 + d], "diff": [0, d], "differr": [0, .01]} for q in ("H60", "H120", "V60", "V120")}, "kept": {"share": [1, kp]}}; vd = lambda *r: verdict({str(i): x for i, x in enumerate(r)}, False)["new"]
+        ok &= [rung(f(d), 1) for d in (-.05, -.01, .03, .1)] == [1, 0, -1, -2] and rung(f(-.05, .7), 1) == -2 and vd(f(-.05), f(-.05), f(.03)) == 1 and vd(f(-.05), f(-.05), f(.1)) == 0 and vd(f(-.05), f(.03), f(.03)) == -1
         shutil.rmtree(t); print("ladder test", "ok" if ok else "FAILED"); sys.exit(not ok)
     else: sys.exit(__doc__)
 if __name__ == "__main__": main()

@@ -5,7 +5,7 @@ Grand Prize volumes and every other scan of those scrolls), PHerc0332 (the test 
 import json, os, struct, sys, threading, time, urllib.error, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 B = "https://dl.ash2txt.org/community-uploads/forrest/volcomp/"
-# scroll: (the listed scan, its z at level 0, where its reserved third starts); mega data/reserved.tsv
+# scroll: (the listed scan, its z at level 0, where its reserved third starts); the prize's own list
 GP = {"PHerc0125": ("20250821151825", 13893), "PHerc0191": ("20250821151635", 12651), "PHerc0211": ("20250821151803", 12944), "PHerc0257": ("20250821151750", 12581), "PHerc0268": ("20251110183117", 9888),
       "PHerc0358": ("20250821151737", 9829), "PHerc0800": ("20250521135224", 16198), "PHerc0813": ("20250821151723", 11328), "PHerc0826": ("20250821151701", 11280), "PHerc1203": ("20250820131727", 12651),
       "PHerc1218": ("20250521120456", 15498), "PHerc1447": ("20250521151220", 16198), "PHerc1545": ("20250821151648", 13974)}
