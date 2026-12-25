@@ -1,0 +1,48 @@
+#!/bin/sh
+# tests/cube.sh: the cube net against known answers, on the CPU (4 minutes). Needs NWC, MCCDIR, a Python with numpy (PYTHON); UW: max's uw, for the part that unrolls (else left out)
+set -e
+cd "$(dirname "$0")/.."; P=${PYTHON:-python}; T=out/cubetest; rm -rf out/cubetest; mkdir -p $T
+: "${NWC:?a built nwc}" "${MCCDIR:?the folder of mcc}"
+export MCUDA_BACKEND=cpu NWC_TUNE=0 NWC_SEARCH=0 NWC_THREADS="${NWC_THREADS:-6}" NWC_CACHE="${NWC_CACHE:-$PWD/out/cache}"
+[ -n "${NOBUILD:-}" ] || sh build.sh cube
+fail() { echo "FAIL: $*"; exit 1; }
+no() { if out/cube dump $T/l $T/d 1 --side 64 > $T/no.log 2>&1; then fail "the loader took $1"; fi; grep -q "$2" $T/no.log || { cat $T/no.log; fail "refused $1 for another reason"; }; }
+box() { "$P" tests/cubebox.py $T/$1 $2 $2 $2 14 $3 $4 $5 2; }
+box a 128 -100 60 1; box b 128 60 -70 2; box v 128 70 220 3
+# 1. nothing but our own boxes: no scroll line, a real scroll's name, no exact turns
+for k in noline name nolabel; do cp -r $T/a $T/$k; done
+grep -v scroll $T/a/box.txt > $T/noline/box.txt; sed 's/^scroll .*/scroll PHerc0000/' $T/a/box.txt > $T/name/box.txt; rm $T/nolabel/T.f32
+echo $T/noline > $T/l; no "a box without a scroll line" "not a synthetic box"
+echo $T/name > $T/l; no "a real scroll's name" "real scroll"
+echo $T/nolabel > $T/l; no "a box without turns" "exact labels"
+# 2. windows as training sees them: turned, scaled, still the truth (the turn grows by one from sheet to sheet along the normal), the same again for the same seed; boxes with the winding's start line in them
+printf '%s\n' $T/a $T/b > $T/l; echo $T/v > $T/vl
+out/cube dump $T/l $T/d1 6 --side 64 > $T/d1.log; out/cube dump $T/l $T/d2 6 --side 64 > /dev/null; diff -r $T/d1 $T/d2 || fail "not the same windows again"
+"$P" - $T/d1 << 'EOF'
+import sys, numpy as np
+D = sys.argv[1]; H = 32; w = 0; b = 0
+for i in range(6):
+    g = lambda k, t, s: np.fromfile(f"{D}/w{i:02d}.{k}", t).reshape(s); t = g("t.f32", "f4", (H,) * 3); n = g("n.i8", "i1", (H,) * 3 + (3,)) / 127.; p = g("pap.u8", "u1", (H,) * 3) > 0; c = g("ct.u8", "u1", (2 * H,) * 3).reshape(H, 2, H, 2, H, 2).mean((1, 3, 5)); G = np.stack(np.gradient(t), -1); k = p.copy()
+    for a in range(3): k &= np.roll(p, 1, a) & np.roll(p, -1, a)
+    k[[0, -1]] = 0; k[:, [0, -1]] = 0; k[:, :, [0, -1]] = 0; r = (G * n).sum(-1)[k] / np.linalg.norm(G, axis=-1)[k]; w = max(w, 1 - np.percentile(r, 1)); b = max(b, abs(G[k]).max())
+    assert c[p].mean() > c[~p].mean() + 50, "labels off the picture"
+print(f"windows: the turn grows along the normal to within {np.degrees(np.arccos(1 - w)):.1f} degrees, by at most {b:.2f} a cell"); assert w < .02 and b < .3
+EOF
+# 3. from random weights: learns wound sheets and unrolls one it has not seen
+out/cube train $T/l $T/n --side 64 --w 8 --att 2 --steps 300 --lr 2e-3 --warmup 20 --workers 2 --val $T/vl --val-n 3 --val-every 300 > $T/train.log 2>&1 || { tail -5 $T/train.log; fail train; }
+grep "^val 300 net" $T/train.log; awk '/^val 300 net/ { for (i = 1; i <= NF; i++) if ($i == "right") { ok = $(i + 1) > .95; exit } } END { exit !ok }' $T/train.log || fail "the next sheet is not found"
+# stopped and gone on with: the step count goes on
+out/cube train $T/l $T/n --side 64 --w 8 --att 2 --steps 302 --lr 2e-3 --warmup 20 --workers 2 > $T/on.log 2>&1; grep -q "from step 300 of 302" $T/on.log || fail "does not go on from last.nwc"
+# 4. tiles as wsm tiles writes them; the net's, and the truth's through max's sync, field, sheets, join: the true turns come back
+out/cube tiles $T/n/net.nwc $T/v/ct.u8 128 128 128 $T/vt --side 64 --overlap 16 > $T/tiles.log 2>&1 || { tail -3 $T/tiles.log; fail tiles; }
+[ "$(cat $T/vt/t0000000.bin | wc -c)" = 131072 ] || fail "a tile's size"; "$P" tools/score.py tiles $T/v net=$T/vt | tee $T/score.txt
+awk '/^0.12 mm/ { for (i = 1; i <= NF; i++) if ($i == "net") ok = substr($(i + 1), 1, 6) > .9 } END { exit !ok }' $T/score.txt || fail "the tiles are not the net's answer"
+if [ -n "${UW:-}" ]; then
+  "$P" tests/cubebox.py $T/C 346 500 500 17 250 250 6 4; printf '0 250 250\n346 250 250\n' > $T/umb.txt; export UW_GRID="0 43 1024 80"
+  out/cube tiles truth $T/C 346 500 500 $T/Ct
+  "$UW" sync $T/Ct $T/C.f32 --umb-curve $T/umb.txt --whole --circ > $T/uw.log 2>&1; "$UW" field $T/Ct $T/C.f32.tsv $T/Cf.npy --umb $T/umb.txt --sense 1 --lock 0 --snap 1 >> $T/uw.log 2>&1
+  for b in "0 200" "160 336"; do "$UW" sheets $T/Cf.npy ${b% *} ${b#* } $T/Cs.npy --sense 1 --near 0 --wrad .3 --patch 8 --nodes $T/Cn${b% *} --graph $T/Cn${b% *}.g >> $T/uw.log 2>&1; done
+  "$UW" join $T/Cj $T/Cn0 $T/Cn160 >> $T/uw.log 2>&1; "$UW" turns $T/umb.txt $T/Cturns $T/Cj0 $T/Cj1 --native 1 --min 0 >> $T/uw.log 2>&1; [ -s $T/Cturns/turns.tsv ] || fail "no surfaces"
+  "$P" tools/score.py nodes $T/C $T/umb.txt $T/Cj0 $T/Cj1 | tee $T/nodes.txt; awk '/^whole turns right/ { ok = $4 > .999 } END { exit !ok }' $T/nodes.txt || fail "the true turns do not come back"
+fi
+echo "tests/cube.sh: ok"
