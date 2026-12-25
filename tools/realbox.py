@@ -62,7 +62,7 @@ def main():
     a = [v for v in sys.argv[1:] if v != "--raw"]
     if a[:1] == ["box"] and len(a) == 10: box(a[1].strip("/"), int(a[2]), list(map(int, a[3:6])), list(map(int, a[6:9])), a[9])
     elif a[:1] == ["painter"] and len(a) > 2:
-        lad = {r["scroll"] for r in table("real.tsv") if "ladder" in r["use"]} | {r["scroll"] for r in table("ladder.tsv")}
+        lad = {r["scroll"] for r in table("real.tsv") if "ladder" in r["use"] or r["use"] == "sealed"} | {r["scroll"] for r in table("ladder.tsv")}
         if x := [r["scroll"] for r in table("painter.tsv") if r["scroll"] in lad or r["scroll"] == "PHerc0332"]: sys.exit(f"refused: data/painter.tsv has boxes of {x}")
         for r in table("painter.tsv"):
             if int(r["rank"]) <= int(a[1]) and (len(a) == 3 or r["style"] in a[3:]): z, lv, o = row(r); box(z, lv, o, [int(r["side"])] * 3, f"{a[2]}/{r['style']}_r{r['rank']}")
@@ -70,9 +70,9 @@ def main():
         for r in table("ladder.tsv"):
             if len(a) == 2 or r["name"] in a[2:]: z, lv, o = row(r); box(z, lv, o, [int(r[k]) for k in ("nz", "ny", "nx")], f"{a[1]}/{r['name']}")
     elif a == ["check"]:
-        bad = []; P, L, R = table("painter.tsv"), table("ladder.tsv"), table("real.tsv"); lad = {r["scroll"] for r in R if "ladder" in r["use"]}
+        bad = []; P, L, R = table("painter.tsv"), table("ladder.tsv"), table("real.tsv"); lad = {r["scroll"] for r in R if "ladder" in r["use"]}; seal = {r["scroll"] for r in R if r["use"] == "sealed"}
         for r in P:
-            z, lv, o = row(r); why = allowed(z, lv, -(-(o[0] + int(r["side"])) // 128) * 128, False) or ("a ladder scroll" if r["scroll"] in lad else None) or ("off the chunks" if any(v % 128 for v in o) else None); bad += [(z, o, why)] if why else []
+            z, lv, o = row(r); why = allowed(z, lv, -(-(o[0] + int(r["side"])) // 128) * 128, False) or ("a ladder scroll" if r["scroll"] in lad else None) or ("the sealed scroll" if r["scroll"] in seal else None) or ("off the chunks" if any(v % 128 for v in o) else None); bad += [(z, o, why)] if why else []
         for r in L: z, lv, o = row(r); why = (None if r["scroll"] in lad else "not a ladder scroll in real.tsv") or allowed(z, lv, -(-(o[0] + int(r["nz"])) // 128) * 128, False) or ("a Grand Prize scroll" if r["scroll"] in GP else None); bad += [(z, o, why)] if why else []
         for r in R:
             if r["scroll"] == "PHerc0332" or ("ladder" in r["use"] and "paint" in r["use"]) or ("out" in r["use"].split(",")) and "fit" in r["use"].split(","): bad.append((r["scroll"], r["use"]))

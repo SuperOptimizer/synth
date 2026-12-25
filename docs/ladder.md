@@ -60,3 +60,19 @@ Share of pairs wrong, in %, 75 tiles a rung; `distance` in brackets.
 
 The two pressed rolls are the two hard ones, as meant. Even on loose sheets v3 miscounts the turns between two sheets in a quarter of the pairs or more: that is where most is to be won.
 Not run yet: the old generator's net (`tools/canary.sh` trains it) and the faults a centimetre, which need the box unrolled as a whole.
+
+## What was learnt from the boxes on 25 December 2026
+
+`r3-0009B`, `r4-0814` and `r5-0841` were looked at closely after the first two arms had been scored, to find out why the frayed arm loses them. The boxes stay the judge and the rule stays as it is, but **from here on what is built is built knowing this**, so a win on them proves less than it would have; the sealed box below is there for that.
+
+- **What was seen:** the net trained on frayed boxes counts each of a pressed sheet's two fibre layers as a sheet. Turns counted from one traced fibre to the next that runs the same way, truly 1 (`tools/turns.py`): `r3` 1.69 +- .08, `r4` 1.58 +- .09, `r5` 1.91 +- .13; `r1` .97, `r2` .91; WSM v3 .88 to 1.11. On unseen drawn boxes the same net gets 97.7 % of next sheets right where sheets touch on both sides: it learnt what it was shown.
+- **What differs:** how dark the line inside a sheet is against the line to the next touching sheet, in shares of papyrus less air: drawn boxes .22 / .72, `r1` .34 / .72, `r4` .41 / .46, `r3` .43 / .33. That this is the cause is a guess that the next arm tests.
+- **Rule:** no dial is set by these figures. The drawing's targets come from scrolls that are not on the ladder.
+
+## The sealed box
+
+**`s1-0500P2`: PHerc0500P2, scan 20250820143440 (9.362 um), level 0, z 5248, y 1664, x 1536, 384 x 768 x 768.** Nobody looks at its CT and no net runs on it before the work on the drawing is over; then every net on the ladder is run on it once.
+
+- **How it was picked** (no CT was read): eleven of the thirteen wraps the Vesuvius Challenge has published for this scroll one after another (`0500P2-wrap01` to `wrap13`) run through it, 12.8 voxels from one to the next in the middle. It is the most tightly wound of the 455 places with seven wraps and more, among those that overlap none of the painter's boxes of that scan (whether one of its 2.2 um boxes reaches into it was not checked).
+- **How it will be judged:** the wraps give both proofs. Two points of one wrap, 60 and 120 voxels apart, are wrong when their phases differ by over half a turn; two points on wraps 1 to 6 apart, 20 to 110 voxels from each other, when the phase's difference is not within half a turn of the true one. Errors by the ladder's blocks. It has no part in the ladder's verdict; it says whether a win there holds on a pressed scroll that was not looked at.
+- **Its stain:** the scroll is not unseen by the drawing. Three styles are fitted to it, its raw 2.2 um scan was among those the ribbons' dials were set on, and six of its boxes in each of three sets are on the painter's list. From 25 December on it is used for nothing: no dial, no new style, and the painter trains without it. No scroll that is allowed is both traced in numbered wraps and wholly unused.

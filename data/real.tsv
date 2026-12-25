@@ -1,5 +1,5 @@
 # the scans looked at (names, sizes at level 0 z y x, use), all in SCROLL/volumes under dl.ash2txt.org/community-uploads/forrest/volcomp. Use: paint: the painter trains on boxes of it (data/painter.tsv); fit: a style is fitted to it;
-# ladder: a development scroll, boxes in data/ladder.tsv, never painted from; out: kept out of all fitting; none: not used. Not here, so refused: PHerc0332 (the test scroll), the DLS scans, PHerc1203's 2.4 um scan (reserved)
+# ladder: a development scroll, boxes in data/ladder.tsv, never painted from; out: kept out of all fitting; sealed: holds the sealed box (docs/ladder.md), used for nothing else; none: not used. Not here, so refused: PHerc0332 (the test scroll), the DLS scans, PHerc1203's 2.4 um scan (reserved)
 scroll	volume	nz	ny	nx	use	note
 PHerc0009B	20250521125136-8.640um-1.2m-116keV-masked.zarr	9598	7837	7837	ladder,out	
 PHerc0009B	20250820154339-2.401um-0.3m-77keV-masked.zarr	29112	28259	28259	ladder,out	
@@ -28,9 +28,9 @@ PHerc0483A	20250521140913-8.640um-1.2m-116keV-masked.zarr	15898	8849	8849	paint
 PHerc0483B	20251124083638-8.640um-1.2m-116keV-masked.zarr	11880	8343	8343	paint	
 PHerc0490A	20250521151210-8.640um-1.2m-116keV-masked.zarr	11698	9101	9101	paint	
 PHerc0490B	20250521151215-8.640um-1.2m-116keV-masked.zarr	10648	8343	8343	paint	
-PHerc0500P2	20250526151718-2.215um-0.4m-111keV-masked.zarr	28096	18209	18209	paint	
-PHerc0500P2	20250528085330-4.317um-1.2m-111keV-masked.zarr	15838	9423	9423	none	1.1 or 4.3 um: no box of this size of voxel is made
-PHerc0500P2	20250820143440-9.362um-1.2m-113keV-masked.zarr	7057	4196	4196	paint	
+PHerc0500P2	20250526151718-2.215um-0.4m-111keV-masked.zarr	28096	18209	18209	sealed	the sealed box of docs/ladder.md; until 25 December 2026 styles were fitted to it and the painter's list had it
+PHerc0500P2	20250528085330-4.317um-1.2m-111keV-masked.zarr	15838	9423	9423	sealed	the sealed box of docs/ladder.md; until 25 December 2026 styles were fitted to it and the painter's list had it
+PHerc0500P2	20250820143440-9.362um-1.2m-113keV-masked.zarr	7057	4196	4196	sealed	the sealed box of docs/ladder.md; until 25 December 2026 styles were fitted to it and the painter's list had it
 PHerc0525	20261202220017-8.139um-1.65m-99keV-masked.zarr	10293	8563	8563	none	wrapped, the wrapping in the scan
 PHerc0608p	20261205092544-8.139um-1.65m-99keV-masked.zarr	6668	5744	5744	none	wrapped piece
 PHerc0800	20250521135224-8.640um-1.2m-116keV-masked.zarr	24298	9867	9867	paint	
