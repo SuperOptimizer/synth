@@ -164,6 +164,22 @@ Rolls of radius 14 mm, 40 mm high, 50 to 63 turns, 1.3 to 1.5 million points, um
 
 The first row is a first try, with less pad. 101 and 103 had their thickness and pitch given by hand and the pocket too (.55 mm, 8 %); 111 to 113 are `--pad 1.6` and nothing else. The pockets pull at the sheet: in 111 and 112 single edges were 5.6 and 7.5 % longer than they came, over the 5 % allowed. Since then the pockets let go when they are open and the sheet goes back a little: 2.8 % in 112, drawn again, which is the row above; the other rows are from before. Such a roll takes some 5 to 13 minutes of an RTX 5060 Ti, the longer times with other work on the card; the large one took 14 minutes, also with other work beside it, and its longest edge is 2.9 % longer than it came. Not tried yet: more than 3 million points.
 
+**Uneven** (26 December 2026). Pressed so, one distance to the next turn was too much like the one before it: .76/1.01/1.39 at 10/50/90 % of places, where real scrolls have .55/.94/1.54 (by WSM v3's turns, whose own mistakes look uneven too). Now the thickness the sheets are pressed with changes from place to place (`crush --uneven`, the spread of its logarithm, .5): a part goes with the sheet, in stretches of some millimetres, the greater part with the place in the roll before it was pressed, in lumps of 1.5 to 3.5 mm, so that a pack of a few turns lies close and the next few loose. It comes over the first 20 steps and is divided out when the papyrus is written.
+
+| seed 112, radius 12 mm, 16 mm high | one distance over the one before, 10/50/90 % | halves of a 1.8 mm window, larger over smaller, 50/90 % |
+|---|---|---|
+| even | .76/1.01/1.39 | 1.16/1.46 |
+| .35, half and half | .70/1.02/1.51 | 1.25/1.70 |
+| .5, mostly with the sheet | .68/1.01/1.54 | 1.25/1.70 |
+| .5, mostly with the place (kept) | .71/1.02/1.49 | 1.31/1.91 |
+| real, five scans | .55/.94/1.54 | 1.21/1.74 |
+
+`tools/pitch.py` follows single lines and reads wider than `tools/evenness.py`, which takes the middle over a window: the kept row is .70/1.05/1.65 and 1.26/1.64 there. Two mends came with it. The papyrus is now thinned only where it does not fit at its own thickness; before, the thick contact layers were fitted and the papyrus shrank with them, by a fifth in places. And a stretched edge grows a hundred times as stiff past 3.5 %, ten times past 2 % as before: seed 115 had an edge 7.2 % longer than it came, now 3.8 %, with the same spacing; 116 to 119 end at 3.6 to 3.8 % too.
+
+**Leaning.** In 94 real boxes 22 % of the papyrus leans over 45 degrees by its grey values' gradients, in 93 of ours 10 %. Four of five rolls now get a leaning load of 25 to 85 degrees, some a second one another way; before it was every second one, 15 to 75.
+
+`tools/rolls.sh DIR SEED..` makes the rolls of a training set, each with other sizes, pads and loads, and writes a line for each (`DIR/rolls.tsv`); one that crosses itself or has an edge over 5 % longer is thrown out.
+
 ### Where real unrolls fail, measured
 
 Faults a centimetre of sheet followed, against the average place; unrolls made with WSM v3 (24 December 2026). The judges lean on networks themselves, and this says where faults are, not why.

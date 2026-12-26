@@ -55,6 +55,18 @@ for d in sys.argv[1:]:
     m = np.fromfile(d + "/m.u8", "u1").reshape(8, 32, 32); T, see = np.fromfile(d + "/T.f32", "f4").reshape(m.shape), np.fromfile(d + "/see.u8", "u1").reshape(m.shape); st = max(np.nanpercentile(abs(np.diff(T, axis=k)), 99.5) for k in (0, 1, 2)); R.append((((m & 1) > 0).mean(), st, see[np.isfinite(T)].mean() / 255))
 (a, sa, ea), (p, sp, ep) = R; print(f"pressed: papyrus {a:.2f} -> {p:.2f} of the room, largest step of the turn between cells {sa:.2f} -> {sp:.2f}, see {ea:.2f} -> {ep:.2f}"); assert p > a + .1 and p > .85 and sp < sa + .05 and ep > .3, "press"
 P
+# press_gap: only narrow gaps close
+printf 'press 1\npress_line 12\npress_gap 1\n' > "$O/narrow.txt"; r "$O/s.scr" "$O/n" --um 9.6 --org 2.0352,.4224,1.6128 --n 16,64,64 --labels 1 --fray 1 --style "$O/narrow.txt"
+# what lies loose in the gaps: the picture fills, the labels keep their turns and say that it is no papyrus of the sheet; a cut box is the same bytes
+printf 'litter 1.5\nrolls 1\n' > "$O/litter.txt"; r "$O/s.scr" "$O/li" --um 9.6 --org 2.0352,.4224,1.6128 --n 16,64,64 --labels 1 --fray 1 --style "$O/litter.txt"; r "$O/s.scr" "$O/lc" --um 9.6 --org 2.0736,.6144,1.7664 --n 8,32,40 --labels 1 --fray 1 --tile 30 --style "$O/litter.txt"
+for f in T.f32 ph.f32 uv.f32 w.f32 n.i8; do cmp "$O/a/$f" "$O/li/$f"; done; "$PY" tests/render_check.py same "$O/li" "$O/lc" 4 20 16
+"$PY" - "$O/a" "$O/li" "$O/p" "$O/n" <<'P'
+import sys, numpy as np
+M = lambda d: np.fromfile(d + "/m.u8", "u1"); C = lambda d: np.fromfile(d + "/ct.u8", "u1").reshape(8, 2, 32, 2, 32, 2).mean((1, 3, 5)).ravel(); S = lambda d: np.fromfile(d + "/see.u8", "u1").astype(int); a, l, p, n = sys.argv[1:]
+x, y = M(a), M(l); bit = (y & 64) > 0; ca, cl = C(a), C(l); assert ((y & 191) == (x & 191)).all() and not (y[bit] & 1).any(), "litter changes the sheets' marks"; assert bit.mean() > .02 and (cl - ca)[bit].mean() > 25, (bit.mean(), (cl - ca)[bit].mean()); assert abs((cl - ca)[(x & 1) > 0]).mean() < 6 and (S(l) <= S(a)).all() and (S(l) < S(a)).any(), "see"
+print(f"loose bits: {bit.mean():.2f} of the room, {(cl - ca)[bit].mean():.0f} greys brighter there, turns as without them: ok")
+f = lambda d: ((M(d) & 1) > 0).mean(); assert f(n) < f(a) + .3 * (f(p) - f(a)), (f(a), f(n), f(p)); print(f"press_gap 1: papyrus {f(a):.2f} -> {f(n):.2f} of the room, 240: {f(p):.2f}: ok")
+P
 # tools/spread.py: wider only where the sheets are close, no crossings, a box goes with its papyrus; tools/presslist.py: the same draw twice
 printf 'X 1.9,.3,1.5 32,64,64\nY 1.9,-1.8,-.3 32,64,64\n' > "$O/l.txt"; "$PY" tools/spread.py "$O/s.scr" "$O/w.scr" --to .22 --most 1.5 --along .5 --list "$O/l.txt" "$O/lw.txt"; "out/cross$X" "$O/w.scr" | grep "^crossings 0"
 "$PY" tools/spread.py "$O/s.scr" "$O/same.scr" --to .01 > "$O/log"

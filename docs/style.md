@@ -56,8 +56,11 @@ The defaults are the middles of the fitted styles, none of a scroll of the ladde
 | `fray` | 1 | how far a sheet's leaves part, 0 .. 1.5; 0: whole sheets, as the `.scr` has them |
 | `lift` | 1 | how often a strand of a layer lifts off and hangs in the sheet's own air, 0 .. 1.5 |
 | `dense` | .5 | how much of the scroll is dense masses with short openings; 0: none is closed |
+| `litter` | 0 | crumbs in the gaps: the inside of sheets broken down to a sponge of cells, in heaps on their faces, up to .35 mm high or to the next sheet. 1 covers some three quarters of the faces thinly, 1.5 nearly all, .5 a third. In the labels the place keeps its turn, `m` has 64 there, and `see` falls by up to half |
+| `rolls` | 0 | strips of skin rolled up along their fibres and pressed flat, lying in the gaps, .1 to .3 mm wide: the share of the places that have one, 0 .. 1.5 |
 | `press` | 0 | how much of the box is pressed, 0 .. 1: masses of some millimetres where the sheets swell until they touch (.4: a third of the room, .7: five sixths). `tools/presslist.py` gives each box of a list its own |
 | `press_line` | 12 | um: how wide the line between two layers stays there, a sheet's own bond and the next sheet alike; in places it is not there at all, for a tenth of a millimetre or for several, and seldom it opens to a lens three times as wide |
+| `press_gap` | 240 | um: the widest gap between two sheets that pressing closes whole; one of 1.5 times that it closes by half, one of twice that not at all. A sheet grows by at most as much, so 240 makes sheets twice too thick where the turns lie 270 um apart; `tools/presslist.py` draws 40 to 90. With `press` near 1 and 30 to 50 here, sheets that touch have no telling line anywhere and gaps that are open stay so |
 | `press_bond` | 1 | the line inside a sheet, over `press_line` |
 | `press_even` | 0 | 1: at pressed places nothing in one spot says which line is inside a sheet and which lies between two: both come from the same draw, one line each, as wide and as broken, the papyrus as firm beside both. A place is then pressed or not, with an edge of some .1 mm between: half pressed, the line to the next sheet would still be the wider one |
 | `press_way` | 1 | how strong the fibres' fine lines are at pressed places: 0 leaves the ribbons and plies alone to show which way a layer runs |

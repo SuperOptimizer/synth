@@ -31,7 +31,7 @@ int main(void)
     for (int k = 0; k < 200000; k++) {
         const float t = .06f + .1f * rnd(), ply = rnd() < .2f ? .05f * rnd() : 0, in = rnd() < .2f ? -.4f * t * rnd() : maxf(.25f * rnd() - .05f, 0), ou = rnd() < .2f ? -.4f * t * rnd() : maxf(.25f * rnd() - .05f, 0), ruin = rnd() < .3f ? rnd() : 0, fray = 1.5f * rnd();
         const int u = (int)(2e8 * rnd()), v = (int)(2e8 * rnd());
-        const stack s = stack_of(fray, 1.5f * rnd(), rnd(), 5, t, ply, in, ou, ruin, rnd(), .03f * rnd(), .05f * rnd(), k & 1, u, v);
+        const stack s = stack_of(fray, 1.5f * rnd(), rnd(), 5, t, ply, in, ou, ruin, rnd(), .03f * rnd(), .05f * rnd(), k & 2 ? .12f : .015f, k & 1, u, v);
         float z = 0;
         const float h = .5f * (t + ply), eps = 2e-6f;
         for (int i = 0; i < NLEAF; i++) { order += s.to[i] < s.at[i] - eps || (i && s.at[i] < s.to[i - 1] - eps), z += s.to[i] - s.at[i]; }
