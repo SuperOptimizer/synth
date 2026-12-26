@@ -96,6 +96,16 @@ Settings of docs/next.md, 9.6 um, 8 x 96^3 a step on a 5060 Ti (.47 s). Ended by
 
 R: smoothing in voxels / steepness of the S curve / noise; `--rs 1.2 --rk 0 --rn .02` is the setting to use. The critic's figures, trained afresh, are in docs/critic.md.
 
+**The critic's word on the same 23 boxes** (trained afresh for each set, on scans and rolls it had not seen; .5 = cannot tell them from real, unpainted .895, in solid places .917):
+
+| | all places | gain, paired | solid places | gain, paired |
+|---|---|---|---|---|
+| step 10,000, R 1.5 / 3 / .05 | .849 | -.046 +- .023 | .802 | -.115 +- .066 |
+| step 10,000, R 1.2 / 0 / .02 | .881 | -.014 +- .011 | .872 | -.045 +- .053 |
+| step 20,000, R 1.2 / 0 / .02 | .903 | +.008 +- .007 | .904 | -.013 +- .058 |
+
+Only the first set gains, by two errors, and it is the one that failed `paintcheck.py` on 3 of 23 boxes and cost v3 6 to 8 points. At the setting that keeps the labels true the painter brings nothing that can be measured, and training on from 10,000 to 20,000 did not help. The errors do not hold what another start of the critic would change. 2 of its 16 trainings never began to learn and were repeated, by a rule set after the first of them was seen; as they first stood, both mild sets would have looked like a success (.773 and .818). No net was trained on painted boxes.
+
 **The painter keeps the shapes it is given, so it cannot mend them.** R carries what is wider than a voxel or two through unchanged, and that is what gives our boxes away: lines that run four times too far, too few holes, piles too parallel. After painting all of it stands as before. That is R's purpose, since the labels must stay true. So the painter's turn comes when the critic can no longer tell the drawings from real boxes by their shape (`shapes.py`, and `critic.py` on the reduced picture), not before.
 
 ## Not known yet
