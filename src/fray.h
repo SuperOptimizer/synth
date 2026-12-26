@@ -174,6 +174,12 @@ HD float pressed_at(float press, int even, unsigned seed, f3 p)   /* 0 .. 1: whe
     const float n = .6f * noise3(p.z / 9 + 700, p.y / 3.5f + 700, p.x / 3.5f + 700, seed + 594) + .4f * noise3(p.z / 3 + 700, p.y / 1.2f + 700, p.x / 1.2f + 700, seed + 595);
     return clampf((n - (.85f - .7f * minf(press, 1))) * (even ? 24 : 7) + .5f, 0, 1);   /* even: pressed or not, with a short edge between; half pressed, the line to the next sheet is always the wider one */
 }
+HD float touch_at(float touch, unsigned seed, f3 mid)   /* 0 .. 1: where two sheets that lie near each other touch, over some tenths of a millimetre; mid: the middle of the gap, the same place seen from both */
+{
+    if (!(touch > 0)) return 0;
+    const float n = .6f * noise3(mid.z / 1.3f + 800, mid.y / .55f + 800, mid.x / .55f + 800, seed + 597) + .4f * noise3(mid.z / .5f + 800, mid.y / .24f + 800, mid.x / .24f + 800, seed + 598);
+    return clampf((n - (.80f - .30f * minf(touch, 1.5f))) * 9 + .5f, 0, 1);
+}
 HD float way_out(float press, int even, unsigned seed, f3 p, f3 du, f3 dv)   /* 0 .. 1: do the sheets come out of the pressed mass on both sides, within 1 mm along the sheet (du, dv: unit steps along it)? .5 mm away counts whole, 1 mm .6 */
 {
     float best = 0;
@@ -192,12 +198,12 @@ HD float line_at(float line, unsigned s, int u, int v)   /* here to be seen, the
     return line * (clampf(2.6f * (n - .5f) + .42f, 0, 1) + clampf(6 * (lens - .64f), 0, 2));
 }
 #define SWOLLEN 1.5f   /* times as thick as the .scr says, at most */
-HD stack stack_of(float fray, float lift, float full, unsigned seed, float t, float ply, float in, float out, float ruin, float tight, float line, float bond, float closes, int even, int u, int v)   /* line: between two sheets, bond: the one inside a sheet, mm; even: both are drawn alike, one apiece and as wide as the same draw makes them, so that a pressed place does not say which is which; ply: air between the layers that the .scr has already */
+HD stack stack_of(float fray, float lift, float full, unsigned seed, float t, float ply, float in, float out, float ruin, float tight, float tight2, float line, float bond, float closes, int even, int u, int v)   /* line: between two sheets, bond: the one inside a sheet, mm; even: both are drawn alike, one apiece and as wide as the same draw makes them, so that a pressed place does not say which is which; ply: air between the layers that the .scr has already */
 {
     stack k;
     const unsigned s = seed + 600;
     const float h = .5f * (t + ply), F = minf(fray, 1.5f);
-    const float shut[2] = {shut_by(tight, in, closes, even), shut_by(tight, out, closes, even)};   /* each side for itself: narrow air closes, wide air stays */
+    const float shut[2] = {shut_by(tight, in, closes, even), shut_by(tight2, out, closes, even)};   /* each side for itself: narrow air closes, wide air stays */
     tight = maxf(shut[0], shut[1]);
     /* the papyrus itself: thick and thin places, pores */
     const float th = .5f * wave2(u, 1500, v, 1500, s) + .3f * wave2(u, 420, v, 420, s + 1) + .2f * wave2(u, 170, v, 170, s + 2);

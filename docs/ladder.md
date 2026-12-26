@@ -32,6 +32,8 @@ A net gives each tile of 192 voxels (overlap 38, from the box's corner, the same
 2. **Two sheets** (rungs 1 and 2). Points on two windings 1 to 6 turns apart and 20 to 110 voxels from each other. *Wrong* when the phase's difference is not within half a turn of the true one; one sign a tile, the better one, since a phase has no outside.
 3. **Turns kept.** The phase's own turns over the true ones (rungs 1, 2), or, on rungs 3 to 5, the net advance over a way of 64 voxels along the CT's own normal, over 64 / the usual spacing (`spacing` of `data/ladder.tsv`). A phase that runs up and down again keeps none; its mere step, which was used at first, called it nearly whole. A phase pressed flat is right on every fibre: **a net below .8 of WSM v3's figure on a rung has lost that rung,** whatever its share of wrong pairs.
 
+**The second reading, always beside the first** (added 26 December 2026, after the reduced test of docs/next.md showed that a flat phase passes for a good one, and before the next net was scored; the rule above and its verdict stay as they are). Point 3 catches a phase pressed very flat, but one that keeps .8 of the turns still gains on one sheet by being flat. So `ladder.py score` prints for every net, WSM v3 too: the turns it counts from one traced fibre to the next that runs the same way (truly 1; `tools/turns.py`), and under each one-sheet line the same line **with equal turns**, every net's phase stretched until that count is 1. No one-sheet figure is given without the count beside it. After each verdict stands the same verdict with equal turns. It decides nothing; a rung won by the rule and not with equal turns is reported as that. (The stretch's own error, .02 to .08 of a turn, is not in the errors printed.)
+
 **Errors** come from drawing blocks of 2 x 2 neighbouring tiles anew, 1000 times, 27 blocks a box; tiles overlap and a sheet runs through many, so single pairs would make them far too small. A difference between two nets is resampled as a pair.
 One net beats another on a rung when the difference is more than twice its own error in the 120-voxel lines of H and V, and it is not worse by that much in any other line. The ladder is won with more rungs won than lost, and none lost by more than a quarter of v3's figure. `ladder.py score` prints the verdict by this rule; `ladder.py verdict out.json` prints it again.
 
@@ -45,6 +47,8 @@ with the net, so it comes second, for nets that did not lose the rule above.
     python tools/ladder.py prep DIR
     python tools/ladder.py score DIR v3=TILES/v3 new=TILES/new old=TILES/old --json out.json
     sh tools/canary.sh OUT LIST                   # all of it, training included
+
+**Other uses of the ladder's boxes** (none fits anything to them): measured beside drawn boxes to see where those differ (docs/render.md, docs/nets.md); 26 December 2026: reduced to where papyrus and air are and read by the nets that have been scored, to tell the look from the shape (docs/next.md, "reduced"); the same day: twenty places where our nets leave a sheet and WSM v3 does not, looked at to see what kind of place it is (docs/next.md, "steps"). No dial, no net and no choice of a recipe's numbers comes from that; it only says which of two kinds of work goes first.
 
 ## Where WSM v3 stands (24 December 2026)
 

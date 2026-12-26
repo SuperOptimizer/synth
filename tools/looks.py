@@ -9,7 +9,7 @@ R = [l.rstrip("\n").split("\t") for l in open(H + "/../data/real.tsv", encoding=
 S = {}
 for f in sorted(glob.glob(a.styles + "/*.txt")):
     s = os.path.basename(f)[:-4]; d = dict(l.split("#")[0].split()[:2] for l in open(f) if len(l.split("#")[0].split()) > 1); u = use.get(s.split("_")[0], set())
-    if u and not u & {"ladder", "out", "sealed"} and .85 < float(d.get("um", 0)) / a.um < 1.18: S.setdefault(s.split("_")[0], []).append((s, d))
+    if u and not u & {"ladder", "out", "sealed"} and .8 < float(d.get("um", 0)) / a.um < 1.25: S.setdefault(s.split("_")[0], []).append((s, d))
 if len(S) < 2: raise SystemExit("under two scrolls with a style at this voxel size")
 r = np.random.default_rng([a.seed, zlib.crc32(os.path.basename(os.path.normpath(a.out)).encode())]); L = [l.split() for l in open(a.list) if len(l.split()) > 2]; os.makedirs(a.out + "/styles", exist_ok=True); K = sorted(S); one = lambda k: S[k][r.integers(len(S[k]))]
 bag = lambda n: np.concatenate([r.permutation(len(K)) for _ in range(-(-n // len(K)))])[:n]   # every scroll once before any comes again

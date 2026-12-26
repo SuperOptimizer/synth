@@ -31,5 +31,6 @@ D = c.maps(sys.argv[1] + "/bare/maps"); o, r = (np.nanmean([np.nanmean(d["m"]) f
 print("mean answer, marked %.2f, not marked %.2f" % (o, r)); sys.exit(not o > r + .5)
 X
 $PY tools/critic.py worst "$T/bare" "$T/w" --by "$T/bare" --n 4 > "$T/worst.log"; [ -s "$T/w-ours1.jpg" ] && [ -s "$T/w-real.jpg" ]; $PY tools/critic.py inside --real "$T"/b/A_x_r? --at .5,1.01 --all 1 | grep -q "A_x real"; ok "maps, scores and pictures agree with each other"
+$PY tools/shapes.py measure "$T/bare" "$T/sh.tsv" --per 10 --mm .3 --procs 2 && $PY tools/shapes.py weigh "$T/sh.tsv" | grep -q "^pitch "; ok "shapes are measured"
 sed 's/^um .*/&\nreal PHerc0332/' "$T/b/A_x_r1/box.txt" > "$T/x"; mkdir -p "$T/bad"; cp "$T/b/A_x_r1/ct.u8" "$T/bad/"; cp "$T/x" "$T/bad/box.txt"; printf '0\t0\tA_x\t%s\n' "$T/bad" > "$T/badlist"
 if $C view "$T/badlist" "$T/v" > "$T/no.log" 2>&1; then echo "FAIL: PHerc0332 was taken"; exit 1; fi; grep -q 'test scroll' "$T/no.log"; ok "PHerc0332 is refused"

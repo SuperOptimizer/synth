@@ -2,7 +2,7 @@
 DIR: the ladder's boxes (tools/ladder.py prep, and dirs.npz, which `score` leaves there); TILES: a net's folder with a folder of tiles a rung, as for `ladder.py score`.
 It shows whether a net takes a sheet's two fibre layers for two sheets: then the first figure goes to 2 and the second to 1. Two fibres of one kind (H round the scroll, V along it), under 4 voxels apart along the sheet and .8 to 1.2 of the box's
 usual spacing (data/ladder.tsv) across it; the crossing layer: one of each kind, .35 to .65 of it. The figure is the middle of |the phase's difference|. Every third tile from the second (25 of 75), as when it was first measured; --all: every tile.
-Errors: the middle over blocks of 2 x 2 neighbouring tiles drawn anew 1000 times, the same draw for all nets; `less` is the difference to the first net with its paired error. No part of docs/ladder.md's rule."""
+Errors: the middle over blocks of 2 x 2 neighbouring tiles drawn anew 1000 times, the same draw for all nets; `less` is the difference to the first net with its paired error. In the JSON also `off`: the share of pairs not within half a turn of one. No part of docs/ladder.md's rule."""
 import json, os, sys, numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ladder as L
@@ -20,7 +20,7 @@ def count(d, r, it, every):
     out = {}
     for k, *_ in KIND:
         B = {}; [B.setdefault(b, []).append(v) for b, v in X[k] if len(v)]; B = [np.concatenate(v) for v in B.values()]; A = np.concatenate(B); rng = np.random.default_rng(1); D = np.array([np.median(np.concatenate([B[i] for i in rng.integers(0, len(B), len(B))]), 0) for _ in range(1000)]); m = np.median(A, 0)
-        out[k] = {"pairs": len(A), "blocks": len(B), "turns": m.tolist(), "err": D.std(0).tolist(), "less": (m - m[0]).tolist(), "lesserr": (D - D[:, :1]).std(0).tolist(), "two": (A > 1.5).mean(0).tolist()}
+        out[k] = {"pairs": len(A), "blocks": len(B), "turns": m.tolist(), "err": D.std(0).tolist(), "less": (m - m[0]).tolist(), "lesserr": (D - D[:, :1]).std(0).tolist(), "two": (A > 1.5).mean(0).tolist(), "off": ((A <= .5) | (A >= 1.5)).mean(0).tolist(), "offerr": np.array([np.concatenate([(B[i] <= .5) | (B[i] >= 1.5) for i in rng.integers(0, len(B), len(B))]).mean(0) for _ in range(300)]).std(0).tolist()}
     return out
 def main():
     a = sys.argv[1:]; js = None; every = "--all" in a; a = [v for v in a if v != "--all"]
