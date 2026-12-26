@@ -1,7 +1,7 @@
 # The critic
 
 `src/critic.c`: a small 3D net that says of every place of a CT box whether it is real papyrus or one of our drawings. `tools/critic.py`: its lists, scores with errors, and the pictures of the worst places.
-`tools/shapes.py`: what the shapes at a place are like, measured without any net, real beside ours: **the quick check of a drawing.**
+`tools/shapes.py`: what the shapes at a place are like, measured without any net, real beside ours: **the quick check of a drawing.** `tools/pressed.py`: how much of a scroll is pressed solid.
 
 It is there for three things: a **map** of what looks false, so that the drawing's next fault can be picked by looking; a **score** to follow from version to version; later perhaps the painter's opponent.
 What decides whether a drawing is good stays the ladder (docs/ladder.md): a net trained on it and scored on real boxes. A critic that is fooled proves nothing about that.
@@ -60,6 +60,8 @@ The quick check, no net and no card, some 6 s a box; boxes of the same scans on 
     python tools/shapes.py boxes OUT.tsv --real REAL/*_r? --made OURS/* --at .95,1.01     # solid places; without --at: from 10 % papyrus on
     python tools/shapes.py weigh OUT.tsv                                                   # each measure: real, ours, how well it alone tells them apart; then all together
 
+How much is solid: `python tools/pressed.py made OUT.tsv OURS/*`, to hold against the table below (`real` draws and measures the scans anew, some 20 minutes).
+
 The critic:
 
     python tools/critic.py deal RUN/list --real REAL/*_r? --made OURS/*       # our folders are named SCAN_sROLL_N, drawn in that scan's style at its voxel; a roll goes with the scans of one part only (critic.py rolls)
@@ -80,7 +82,7 @@ On an RTX 5060 Ti: 1500 steps of 32 x 64^3 in four minutes, 1.7 GB on the card; 
 |---|---|
 | picture, .43 mm | **.888 +- .021**; by part .901 .902 .877 .872; on seen places .927 |
 | without the places over 95 % papyrus | .857 +- .026 |
-| **real against real, nothing planted** (first deal of three) | **.484 +- .028**; by part .446 .494 .484 .510 |
+| **real against real, nothing planted** (first deal of three) | **.484 +- .028**; by part .446 .494 .484 .510 (these critics never left the start: see test 5 and *The guards again*) |
 | under 60 % papyrus; 60 - 90 %; over 90 % | .78 - .83; .91; .95 - .96 |
 | our boxes with press 0; to .3; .4 - 1 | .877; .876; .897 |
 
@@ -116,6 +118,67 @@ Over 95 % papyrus the same critics reach **.974 +- .016** (real against real .47
 
 **Our lines run about four times too far:** a layer of ours is as alike .4 mm on as a real one .1 mm on. All measures together tell .992, more than the critic. Width of gaps, spacing, slits, thin strands, bend and the share of fine grain hardly differ.
 Over all places from 10 % papyrus on the order is nearly the same and weaker (.874 for the first, .967 for all); there our sheets are also a little too even: thickness varies by .65 against .78 (sd of the logarithm), gaps by .63 against .73, and they lie .128 mm apart against .143.
+
+### New drawings, by the measures alone (08:05 UTC)
+
+One roll (1013, new crush), one box in each of 33 styles, old drawing (first set), 4da5465 (slits, lines along fibres, single contacts) and f5df962 (seams that waver, stop and go on), each against the same real boxes, only on scans that all have. Errors: scans drawn anew; the difference between rolls is not in them.
+
+| over 95 % papyrus, 7 scans | real | old | 4da5465 | f5df962 | AUC old | 4da5465 | f5df962 |
+|---|---|---|---|---|---|---|---|
+| alike .1 mm on | .25 | .51 | .38 | .29 | .98 | .86 | .60 +- .07 |
+| alike .4 mm on | .05 | .21 | .12 | .07 | .93 | .73 | .57 +- .03 |
+| closed holes a mm^3 | 47 | 13 | 44 | 66 | .13 | .45 | .66 +- .09 |
+| breaks across the sheets | .27 | .16 | .18 | .22 | .05 | .09 | .25 +- .07 |
+| parallel | .39 | .58 | .53 | .45 | .87 | .83 | .66 +- .08 |
+| repeats from sheet to sheet | .03 | .11 | .07 | .06 | .89 | .82 | .73 +- .05 |
+| brightest 2 % over the middle grey | .61 | .60 | .80 | .77 | .51 | .81 | .72 +- .18 |
+| all measures together | | | | | .997 | .970 | .82 |
+
+| from 10 % papyrus on, 31 scans | real | old | 4da5465 | f5df962 | AUC f5df962 |
+|---|---|---|---|---|---|
+| alike .1 mm on | .40 | .60 | .48 | .40 | .47 +- .04 |
+| breaks | .15 | .07 | .10 | .13 | .50 +- .04 |
+| parallel | .51 | .68 | .59 | .53 | .48 +- .04 |
+| **brightest 2 %** | 1.03 | 1.02 | 1.35 | 1.41 | **.76 +- .05** |
+| **lines bright (+) or dark (-)** | .08 | .16 | .33 | .37 | **.70 +- .03** |
+| two ways at right angles in the sheet's plane | .155 | .104 | .181 | .117 | .33 +- .05 |
+
+The lines' length is mended. The bright lines came in with 4da5465 and are the clearest fault left. The weave seen from the flat side is faint in real papyrus at 9.6 um (.12 to .16 where a clean weave gives .9), so it weighs little here.
+
+### How much is pressed solid (09:05 UTC)
+
+`tools/pressed.py`: 48 cubes of 1.2 mm a scan, drawn by seed anywhere inside the scroll's outline, 23 raw scans of 8.6 to 9.4 um; places of .43 mm; the holder's foam and slag left out by their evenness; reserved parts read at no level. Real figures as in boxes laid round points of the sheet, which is how `out/boxes` lays ours:
+
+| share of places with .. papyrus | mean papyrus | over 80 % | over 90 % | over 95 % |
+|---|---|---|---|---|
+| **real, median of the scans** | .69 | .45 | **.22** | .09 |
+| real, a sixth lie below, above | .66, .72 | .36, .52 | .13, .30 | .04, .16 |
+| real, a place anywhere inside | .69 | .37 | .17 | .07 |
+| ours, old crush, rolls 1001 - 1004 | .56 | .27 | .24 | .21 |
+| ours, 4da5465, roll 1013 (new crush) | .51 | .14 | .065 | .029 |
+| ours, f5df962, roll 1013 | .50 | .11 | .039 | .016 |
+
+Whole scrolls lie between .07 (1447) and .35 (0846B), their mean papyrus between .61 and .77. The scores above match shares of papyrus and so do not show this: it has to be watched by itself. The real boxes of `data/painter.tsv` were laid where papyrus is all round and hold more (28 % over 90 %).
+
+### The guards again (09:00 UTC)
+
+Real against real from learned weights (test 5):
+
+| planted in one of the two groups | unseen, part by part | |
+|---|---|---|
+| nothing | .54 .44 .61 .60 | **.547 +- .046**, on seen boxes .694 |
+| nothing, reduced on both sides | .44 .46 .59 .44 | .479 +- .042 |
+| 40 holes a mm^3 | .53 .45 | |
+| 160 | .53 | |
+| 640 | .60 .48 | |
+| every line smeared by 3 voxels (`smear3`) | .64 .60 | |
+| by 5 voxels | **.95 .96** | |
+
+The critic learns from this many boxes and finds a changed length of lines at once; to small sparse holes it is nearly blind. The kind of mark was changed on the way, from holes to smears, since holes went on being missed. So .5 on real against real rules out a difference like a smear of 5 voxels, not every small one.
+
+### Reduced on both sides (07:00 UTC, first set)
+
+What the painter is given (`--view coarse`), critics started from the first ones: **.931 +- .018**, over 95 % papyrus .990 +- .008; real against real, reduced, .479 +- .042. These critics had twice the training of the first ones (.888), so the two do not compare yet. What gives ours away is in what the painter is given: the drawing must mend it.
 
 ### Painted boxes (06:26 UTC)
 

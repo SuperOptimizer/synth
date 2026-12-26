@@ -17,7 +17,7 @@
    Views: ct: the picture. shape: where papyrus is and where not, cut hard from the picture smoothed by 1.5 voxels. grain: the picture less its smoothed self, only where the whole cube is papyrus.
    gap: whole sheets (all that a cube of 5 voxels of 9.6 um fits into, and one voxel more) painted over with one grey, so that only the gaps are seen, with what hangs in them. coarse: what the painter is given, its R (docs/painter.md) at s 1.5, k 3, noise .05. body: just those painted places, to compare gap with.
    --plant, to test the guards: marks put on kind 1: grey (another gain and offset), noise (4 greys), blur (half a voxel), codec (steps between cubes of 16^3), vcQ (coded by volcomp at step Q and decoded, as the server's copies are), share (windows with much papyrus, kind 0's with little).
-             And one that must be found, to show that a critic can learn from this many boxes: holesN (N small dark holes a cubic mm). */
+             And two that must be found, to show that a critic can learn from this many boxes: holesN (N small dark holes a cubic mm), smearN (the mean of N voxels, odd, along x). */
 #include <math.h>
 #include <pthread.h>
 #include <stdint.h>
@@ -224,6 +224,16 @@ static void box_load(void *c, int64_t i)
                     if (*u > 45) *u = (uint8_t)(*u - (*u - 45) * .67 * exp(-d / (2 * vx * vx)) + .5);
                 }
             }
+        }
+        const char *sm = strstr(TR.plant, "smear");
+        if (sm) {   /* another change of shape: lines that run further one way, the mean of N voxels along x */
+            const int k = atoi(sm + 5) / 2;
+            uint8_t *row = xm((size_t)b->n[2]);
+            for (size_t j = 0; j < N; j += (size_t)b->n[2]) {
+                memcpy(row, b->u + j, (size_t)b->n[2]);
+                for (int64_t x = k; x < b->n[2] - k; x++) { int t = 0, z = 0; for (int64_t e = x - k; e <= x + k; e++) t += row[e], z |= !row[e]; if (!z) b->u[j + (size_t)x] = (uint8_t)((2 * t + 2 * k + 1) / (2 * (2 * k + 1))); }
+            }
+            free(row);
         }
         float cu[4096];
         for (int j = 0; j < 4096; j++) cu[j] = (float)(1.5 * rg(&r));

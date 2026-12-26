@@ -1,9 +1,9 @@
 """shapes.py: what the shapes at a place of a box are like, measured without a net, real beside ours (docs/critic.md)
 shapes.py measure RUN OUT.tsv [--per 40] [--mm .43] [--at .1,1.01]     RUN: a critic's run with maps: `per` places a box, at each the critic's answer and what is measured in a cube of --mm. --at: only places with that share of papyrus. --places FILE: only those of critic.py worst
-shapes.py boxes OUT.tsv --real DIR .. --made DIR .. [--per 40] [--mm .43] [--at .95,1.01]     the same with no critic at hand (its answer is then 0 everywhere)
+shapes.py boxes OUT.tsv --real DIR .. --made DIR .. [--per 40] [--mm .43] [--at .95,1.01]     the same with no critic at hand (its answer is then 0 everywhere); one side alone will do: the real one needs measuring only once, weigh REAL.tsv OURS.tsv takes both
 shapes.py weigh OUT.tsv [OUT2.tsv ..] [--at .95,1.01]                   each measure alone: how well it tells ours from real (AUC, error with scans drawn anew), which way, and how closely the critic's answer follows it; then all together, scrolls kept apart
 shapes.py why OUT.tsv PLACES.tsv [PLACESOUT.tsv]        PLACES: from critic.py worst: for each place the measures that stand farthest from what is ordinary for the other kind. PLACESOUT: measured with --places
-The first thirteen are read from the picture reduced as the painter's R does it (s 1.5, k 3) and cut at half way: papyrus or air. on_, skew, beat: from the reduced picture less its wide blur; pic_: from the picture itself, for places without air; spread, low, high, fine: its greys, on the box's own scale from air to papyrus."""
+The first thirteen are read from the picture reduced as the painter's R does it (s 1.5, k 3) and cut at half way: papyrus or air. on_, skew, beat: from the reduced picture less its wide blur; pic_: from the picture itself, for places without air; spread, low, high, fine: its greys, on the box's own scale from air to papyrus; one_way .. fib_4: what is seen from the flat side."""
 import os, sys, time
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1"); os.environ.setdefault("OMP_NUM_THREADS", "1")   # one process a box
 import numpy as np
@@ -14,7 +14,8 @@ NAMES = {"thick": "sheets' thickness, um", "thick_var": "how much it varies (sd 
          "strands": "papyrus thinner than .05 mm, share", "ends": "faces that stand across the sheets: ends, breaks, share",
          "on_1": "reduced: how alike .1 mm on along the sheet, 0..1", "on_2": "the same .2 mm on", "on_4": "the same .4 mm on", "skew": "reduced: lines bright (up) or dark (down)", "beat": "reduced: how regularly it repeats from sheet to sheet",
          "pic_on_1": "picture as it is: how alike .1 mm on", "pic_on_2": "the same .2 mm on", "pic_on_4": "the same .4 mm on", "pic_skew": "picture: lines bright (up) or dark (down)", "pic_beat": "picture: how regularly it repeats",
-         "spread": "greys inside the place: from the 10th to the 90th of a hundred, air to papyrus = 1", "low": "the darkest 2nd of a hundred, below the middle grey", "high": "the brightest 2nd, above the middle grey", "fine": "share of the greys' spread that is finer than .04 mm"}
+         "spread": "greys inside the place: from the 10th to the 90th of a hundred, air to papyrus = 1", "low": "the darkest 2nd of a hundred, below the middle grey", "high": "the brightest 2nd, above the middle grey", "fine": "share of the greys' spread that is finer than .04 mm",
+         "one_way": "in the sheet's plane: fibres all one way, 0..1", "cross": "in the sheet's plane: two ways at right angles, 0..1", "fib_2": "how alike .2 mm on along the best direction in the plane, over all directions' mean", "fib_4": "the same .4 mm on"}
 def reduced(v, air, pap, um):
     a = np.clip((v.astype(np.float32) - air) / (pap - air), -.3, 1.5); a = nd.gaussian_filter(a, .8 * 9.6 / um); a = .5 + .5 / np.tanh(1.5) * np.tanh(3 * (a - .5)); return nd.gaussian_filter(a, 1.5 * 9.6 / um)
 def runs_of(b):   # lengths of the whole runs of 1 and 0 along each row, and the distances between middles of neighbouring runs of 1
@@ -36,6 +37,16 @@ def lines(F, U, c, h, um, g, n):   # of a picture F with the sheets' normals U: 
     z = np.arange(-1.5 * h, 1.5 * h + 1); q = p0[:160]; L = F[at((q[:, None] + z[None, :, None] * U(q)[:, None]).reshape(-1, 3))].reshape(len(q), -1); L = L - L.mean(1)[:, None]; A = np.array([(L[:, :L.shape[1] - k] * L[:, k:]).mean() for k in range(int(400 / um))]); A = A / max(A[0], 1e-9); k = int(np.argmax(A < 0)) if (A < 0).any() else len(A) - 1
     f = f0 - f0.mean(); return O + [float((f ** 3).mean() / max(f.std(), 1e-9) ** 3), float(A[k:].max())]
 def greys(a, f): q = np.percentile(a[::2, ::2, ::2], [2, 10, 50, 90, 98]); return [float(q[3] - q[1]), float(q[2] - q[0]), float(q[4] - q[2]), float(f.var() / max(a.var(), 1e-9))]
+def weave(F, T2, c, h, um, g, nm, G2):   # the picture in the sheets' plane. T2: structure tensor, G2: gradient, both at half the resolution
+    lo = np.maximum((c - h) // 2, 0); w = tuple(slice(a, a + h) for a in lo); m = np.stack([x[w].ravel() for x in T2]); u = np.linalg.eigh(np.stack([m[[0, 3, 4]], m[[3, 1, 5]], m[[4, 5, 2]]]).transpose(2, 0, 1))[1][:, :, 2]; u *= np.where(u @ nm < 0, -1, 1)[:, None]
+    e = np.eye(3)[np.argmin(abs(nm))]; frame = lambda u: (lambda a: (a, np.cross(u, a)))((lambda a: a / np.maximum(np.linalg.norm(a, axis=1)[:, None], 1e-6))(e - (u @ e)[:, None] * u))
+    a, b = frame(u); q = np.stack([x[w].ravel() for x in G2], 1); v = (q * a).sum(1) + 1j * (q * b).sum(1); p = np.maximum((abs(v) ** 2).sum(), 1e-9); O = [float(abs((v ** 2).sum()) / p), float(abs((v ** 4 / np.maximum(abs(v) ** 2, 1e-9)).sum()) / p)]
+    N3 = np.array(F.shape); at = lambda X: tuple(np.clip(np.rint(X).astype(int), 0, N3 - 1).T); X = c + g.uniform(-h, h, (1200, 3)); J = np.clip(np.rint((X - lo * 2) / 2).astype(int), 0, h - 1); k = J[:, 0] * h * h + J[:, 1] * h + J[:, 2]; A, B, f = a[k], b[k], F[at(X)]
+    for L in (200, 400):
+        R = []
+        for t in np.arange(12) * np.pi / 12: Y = X + (np.cos(t) * A + np.sin(t) * B) * L / um; ok = ((Y >= 0) & (Y < N3)).all(1); R.append(np.corrcoef(f[ok], F[at(Y)][ok])[0, 1] if ok.sum() > 200 else np.nan)
+        O.append(float(np.max(R) - np.mean(R)))
+    return O
 def half(a): a = a[:a.shape[0] // 2 * 2, :a.shape[1] // 2 * 2, :a.shape[2] // 2 * 2]; a = a[::2] + a[1::2]; a = a[:, ::2] + a[:, 1::2]; return (a[:, :, ::2] + a[:, :, 1::2]) / 8
 def box(q):
     d, per, mm, seed = q; t = {l.split()[0]: l.split()[1:] for l in open(d["box"] + "/box.txt") if l.strip()}; n0 = np.array([int(v) for v in t["n"]]); um = float(t["um"][0]); h = int(round(mm * 500 / um)); g = np.random.default_rng(seed); O = []; np.seterr(all="ignore")
@@ -44,7 +55,7 @@ def box(q):
     side = np.minimum(n0, max(240, int(4.2 * h)) if per else int(3.6 * h)); V0 = np.memmap(d["box"] + "/ct.u8", np.uint8, "r", shape=tuple(n0)); todo = [None] if per else range(len(P))
     for one in todo:   # a piece of the box round one of its places; all the places asked for lie in it
         o0 = np.clip(c0[g.integers(len(c0)) if one is None else one] - side // 2, 0, n0 - side); C1 = c0 - o0; k = np.flatnonzero(((C1 >= h) & (C1 + h < side)).all(1)); k = g.permutation(k)[:per] if one is None else [one]; n = tuple(side); N3 = np.array(n); v = np.array(V0[tuple(slice(a, a + b) for a, b in zip(o0, side))]); a_, p_ = d["grey"]
-        R = reduced(v, a_, p_, um); B = R > .5; G = [nd.sobel(R, a) for a in range(3)]; W = nd.gaussian_filter((v.astype(np.float32) - a_) / (p_ - a_), .8 * 9.6 / um); g1 = [nd.sobel(W, a) for a in range(3)]; T = np.stack([nd.gaussian_filter(half(g1[a] * g1[b]), 2 * 9.6 / um) for a, b in ((0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2))]); N2 = np.array(T.shape[1:])
+        R = reduced(v, a_, p_, um); B = R > .5; G = [nd.sobel(R, a) for a in range(3)]; W = nd.gaussian_filter((v.astype(np.float32) - a_) / (p_ - a_), .8 * 9.6 / um); g1 = [nd.sobel(W, a) for a in range(3)]; T = np.stack([nd.gaussian_filter(half(g1[a] * g1[b]), 2 * 9.6 / um) for a, b in ((0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2))]); N2 = np.array(T.shape[1:]); G2 = [half(x) for x in g1]
         def U(X): J = np.clip(np.rint(X).astype(int) // 2, 0, N2 - 1).T; m = T[:, J[0], J[1], J[2]]; return np.linalg.eigh(np.stack([m[[0, 3, 4]], m[[3, 1, 5]], m[[4, 5, 2]]]).transpose(2, 0, 1))[1][:, :, 2]
         FW = W - nd.gaussian_filter(W, 4 * 9.6 / um); FR = R - nd.gaussian_filter(R, 6 * 9.6 / um); W2 = W - nd.gaussian_filter(W, 2 * 9.6 / um)
         for i, c in zip(P[k], C1[k]):
@@ -56,7 +67,7 @@ def box(q):
                 X = (c + o + g.uniform(-h / 2, h / 2, (8, 3)))[:, None] + z[None, :, None] * a; J = np.rint(X).astype(int); inside = ((J >= 0) & (J < N3)).all(2); J = np.clip(J, 0, N3 - 1); r = B[J[..., 0], J[..., 1], J[..., 2]].astype(int); rows += [x[y] for x, y in zip(r, inside) if y.sum() > h]
             pr, gr, dr = runs_of(rows); med = lambda x: float(np.median(x) * um) if len(x) >= 5 else np.nan; var = lambda x: float(np.std(np.log(np.maximum(x, 1)))) if len(x) >= 5 else np.nan
             e = np.pad(b, 3, mode="edge"); cut = (slice(3, -3),) * 3; cl = nd.binary_closing(e, BALL)[cut]; op = nd.binary_opening(e, BALL)[cut]; vol = b.size * um ** 3 / 1e9; la, na = nd.label(~b); out = np.unique(np.concatenate([np.take(la, x, a).ravel() for a in range(3) for x in (0, -1)])); big = np.bincount(la.ravel(), minlength=na + 1) >= 4; big[0] = False; big[out] = False; pap = max(int(b.sum()), 1)
-            O.append([d["name"], d["kind"], *(int(x) for x in c + o0), float(d["m"][tuple(i)]), float(d["s"][tuple(i)]), med(pr), var(pr), med(gr), var(gr), med(dr), var(dr), float(flat), float(bend), float((cl & ~b).sum() / pap), int(big.sum()) / vol, -euler(b) / vol, float((b & ~op).sum() / pap), float((cosn < .5).mean()), *lines(FR, U, c, h, um, g, n), *lines(FW, U, c, h, um, g, n), *greys(W[w], W2[w])])
+            O.append([d["name"], d["kind"], *(int(x) for x in c + o0), float(d["m"][tuple(i)]), float(d["s"][tuple(i)]), med(pr), var(pr), med(gr), var(gr), med(dr), var(dr), float(flat), float(bend), float((cl & ~b).sum() / pap), int(big.sum()) / vol, -euler(b) / vol, float((b & ~op).sum() / pap), float((cosn < .5).mean()), *lines(FR, U, c, h, um, g, n), *lines(FW, U, c, h, um, g, n), *greys(W[w], W2[w]), *weave(FW, T, c, h, um, g, nm, G2)])
     return O
 def load(p): L = [l.rstrip("\n").split("\t") for l in open(p)][1:]; return [l[0] for l in L], np.array([[float(x) for x in l[1:]] for l in L])
 EDGE = np.r_[np.arange(0, .951, .05), .97, .99, .999]
@@ -67,7 +78,10 @@ def weigh(ps, at):
     from scipy.stats import rankdata
     B, X = [], []
     for p in ps: b, x = load(p); B += b; X.append(x)
-    X = np.concatenate(X); k = (X[:, 5] >= at[0]) & (X[:, 5] < at[1]); X = X[k]; B = [b for b, q in zip(B, k) if q]; y = X[:, 0] > 0; w = even(y, X[:, 5]); q = C.fold_of(4); sc = [C.scan(b) for b in B]; f = np.array([q(C.scroll(s)) for s in sc]); S = sorted(set(sc)); num = np.array([S.index(s) for s in sc])
+    X = np.concatenate(X); k = (X[:, 5] >= at[0]) & (X[:, 5] < at[1]); X = X[k]; B = [b for b, q in zip(B, k) if q]; y = X[:, 0] > 0
+    sc = np.array([C.scan(b) for b in B]); both = set(sc[y]) & set(sc[~y])
+    if both: k = np.isin(sc, list(both)); X, y, B = X[k], y[k], [b for b, q in zip(B, k) if q]
+    w = even(y, X[:, 5]); q = C.fold_of(4); sc = [C.scan(b) for b in B]; f = np.array([q(C.scroll(s)) for s in sc]); S = sorted(set(sc)); num = np.array([S.index(s) for s in sc])
     F = X[:, 6:]; F = np.where(np.isfinite(F), F, np.nanmedian(F, 0)); Z = np.sqrt(2) * erfinv(2 * np.stack([(rankdata(c) - .5) / len(F) for c in F.T], 1) - 1); np.seterr(all="ignore"); g = np.random.default_rng(1); K = [np.bincount(g.integers(0, len(S), len(S)), minlength=len(S))[num] for _ in range(100)]
     print(f"{len(X)} places, {len(set(B))} boxes, {len(S)} scans\n{'':11s}{'AUC':>6s}{'+-':>6s}  {'real':>8s}{'ours':>8s}  follows"); O = []
     for j, nm in enumerate(NAMES):
@@ -82,7 +96,7 @@ def weigh(ps, at):
             for _ in range(12): p = 1 / (1 + np.exp(-np.clip(t @ W, -30, 30))); W += np.linalg.solve((t * (v * p * (1 - p))[:, None]).T @ t + 3 * np.eye(len(W)), t.T @ (v * (y[tr] - p)) - 3 * W)
             o[~tr] = T[~tr] @ W
         return float(np.mean([C.auc(o[f == q], y[f == q], w[f == q]) for q in QS]))
-    N = list(NAMES); al = list(range(len(N))); full = fit(al); cr = np.mean([C.auc(X[f == q, 4], y[f == q], w[f == q]) for q in QS]); print(f"on these places: the critic {cr:.3f}, all of them together {full:.3f}; each left out:", "  ".join(f"{n} {d:+.3f}" for d, n in sorted((fit([k for k in al if k != j]) - full, n) for j, n in enumerate(N))))
+    N = list(NAMES); al = list(range(len(N))); full = fit(al); cr = np.mean([C.auc(X[f == q, 4], y[f == q], w[f == q]) for q in QS]); cr = "" if any(not X[y == t, 4].any() for t in (0, 1)) else f"the critic {cr:.3f}, "; print(f"on these places: {cr}all of them together {full:.3f}; each left out:", "  ".join(f"{n} {d:+.3f}" for d, n in sorted((fit([k for k in al if k != j]) - full, n) for j, n in enumerate(N))))
     got, left, s = [], al[:], []
     while left and len(got) < 6: v, j = max((fit(got + [j]), j) for j in left); got.append(j); left.remove(j); s.append(f"{N[j]} {v:.3f}")   # one after another, each time the one that adds most
     print("best one, then what adds most to it:", ", ".join(s))
@@ -110,7 +124,7 @@ def main():
         out = C.left_out(); D = {}
         if a[0] == "boxes":
             B = {}; [B.setdefault((C.scan(d), y), []).append(d) for y, k in enumerate(("--real", "--made")) for d in C.arg(a, k, [], True) if os.path.basename(d.rstrip("/")) not in out]
-            with Pool(int(C.arg(a, "--procs", 6))) as p: [D.update(x) for x in p.imap(plain, [(k, d, float(C.arg(a, "--mm", .43))) for k, d in sorted(B.items()) if (k[0], 1 - k[1]) in B], 1)]
+            with Pool(int(C.arg(a, "--procs", 6))) as p: [D.update(x) for x in p.imap(plain, [(k, d, float(C.arg(a, "--mm", .43))) for k, d in sorted(B.items()) if (k[0], 1 - k[1]) in B or len({y for _, y in B}) == 1], 1)]
             a.insert(1, "")
         else: D = C.maps(a[1].rstrip("/") + "/maps")
         per = int(C.arg(a, "--per", 40)); mm = float(C.arg(a, "--mm", .43)); at = {}; lo, hi = (float(x) for x in C.arg(a, "--at", ".1,1.01").split(","))
