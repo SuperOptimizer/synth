@@ -22,3 +22,20 @@ nwc multiplies in bf16 by default and keeps the maps between layers, the weights
 
 If the deviation between the seeds of *as it is* is over 10 % of the value, the runs were too noisy for that line: then two seeds more for both arms, once, and no further.
 A pass means: may be switched on where memory is short. It is no claim that it learns better, and the word on real scrolls stays with the ladder.
+
+## The rule for fp8 in the cube net and the painter, written on 26 December 2026, 01:38 UTC, before any run
+
+**What is tried:** `NWC_ACT=fp8`, and the same with `NWC_ACT_SR=1` (gradients rounded up or down at random, so that they are right on average), against *as it is*. By speed on an RTX 5060 Ti: cube net 208 ms a step as it is, 147 in fp8; painter 435 and 296. 4 bits are not tried for training: after 100 steps the cube net's loss was 6.52 against 5.82 as it is (fp8 5.95).
+
+**Runs:** three arms, seeds 1, 2, 3, the same windows and first weights for a seed.
+- **Cube net:** `--side 192 --batch 2 --w 32 --bridge 1 --eps 1e-15`, 5,000 steps, on the 9.6 um boxes of the rolls above: 64 to train on, the 16 of rolls 209 and 210 to score on.
+- **Painter:** `--patch 96 --batch 8 --lr 2e-4`, 3,000 steps, one real box a style from `data/painter.tsv`. For scoring it paints the 16 boxes of rolls 209 and 210, 8 steps, `--whole 1`.
+
+**An fp8 arm passes for a net if all of these hold for it:**
+
+1. **Loss.** Mean of the last 1,000 steps, difference to *as it is* by seed; the mean of the three differences not over the standard deviation of the three values of *as it is*. Cube net: the whole loss and the phase loss. Painter: the loss, and each of its four bands.
+2. **Gradients**, from the weights of *as it is*, seed 1, half way and at the end, on 8 different windows, against f32 with nothing rounded. On each window the cosine over all weights is at least .99. The error of the mean gradient over the 8 windows is at most half of the mean error of one: errors that are chance shrink to .35 of it, errors that always point the same way do not shrink. By layer: the tensors with a cosine under .9 are named; they hold at most 1 % of the squared length.
+3. **Scores.** Cube net: `cube check`, next sheets wrong and turns kept, mean over the seeds, worse than *as it is* by no more than the deviation between its seeds. Painter: `tools/paintcheck.py check`, as many boxes pass, less one at most, over all seeds.
+4. **Nothing dies:** as line 4 above, for the cube net; no loss that is not a number.
+
+If both arms pass, the faster one is taken; if neither, it is said so here and the net stays as it is. The same clause for noisy runs as above: two seeds more, once. A run in fp8 is also scored in fp8 and in bf16, for a net may lean on the rounding it was trained with; the better counts, both are given.
