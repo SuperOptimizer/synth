@@ -88,7 +88,9 @@ Everything but the outermost mask is in 1 .. 255; 0 means outside only.
 | lines on the reduced picture, .1 mm on (`tools/shapes.py`) | at most .25 | .27 | .25 | .26 | at the edge |
 | the same, .4 mm on | at most .045 | .050 | **.065** | **.064** | **missed** |
 | places over 80, 90, 95 % papyrus (`tools/pressed.py`) | as real | .40, .21, .11 | .38, .22, .10 | **.26, .12, .06** | **missed on the held-back rolls** |
-| mean papyrus of the boxes | .65 to .70 | .69 | .63 | .59 | missed; whole sections: docs/design.md |
+| mean papyrus of the boxes | as real | .69 | .63 | .59 | low |
+| papyrus of a whole section, all of it pressed by .85 (`tools/ground.py`; real: 30 scans) | .65 to .70 | .70 | **.81, .78, .81** | **.79, .73** | **missed, too full** |
+| how far a sheet runs straight there, mm, the middle of it | 3 to 4 | 3.0 | **2.1, 2.2, 1.5** | **2.2**, 2.9 | **missed**, 216 near |
 | greys, from the 10th to the 90th of a hundred | as real | 1.0 | .93 | .93 | near |
 | two ways of fibres | as real | .11 | .13 | .15 | somewhat high |
 | one way of fibres | as real | .10 | .14 | .18 | somewhat high |
@@ -101,5 +103,9 @@ Everything but the outermost mask is in 1 .. 255; 0 means outside only.
 | the pattern 240 um on | .03 +- .05 | .02 |
 | the fibres' change from layer to layer | about .55, none over .7 | .45, none over .7 |
 | steps of grey | 8 +- 3 | 9.3 |
+
+How solid a box is differs from box to box far more than between the two groups of rolls: from 0 to 84 % of its places are over 80 % papyrus, so .38 and .26 are .36 +- .04 and .27 +- .03 by boxes. It goes neither with the gaps between the sheets, nor with the place in the roll, nor with any dial, and over whole sections 203 is as full as the three; 216 is a looser roll. Straight runs are read from the picture: an earlier drawing, perhaps pressed less, gave 4.0 mm and .68 papyrus for 201 with the same sheets. So part of the miss is what can be read in solid ground, not the sheets.
+
+The share of faint seams goes neither with `press_faint` nor with `press_line`, and a little with `press_gap` (.28) and `blur` (.27), each some two errors over 48 boxes. A hint, no finding: `--gap 40,60` has not been tried.
 
 The faint seams are the price of the other rows: what cut a seam before were black dots strewn over the pressed ground, and those ate the solid places and made the grey at 2.4 um jump twice as far as it does in real scans.
