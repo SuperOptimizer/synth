@@ -54,6 +54,21 @@ for i in range(6):
     assert k.sum() > .5 * p.sum(), "the way is known in too few places"; assert abs(np.trace(F) - 1).max() < 1e-3 and np.percentile(nn, 99) < .02, "the way leaves the sheet"; W.append(((al > .5) == (d > 0)).mean()); assert np.percentile(np.minimum(al, 1 - al), 90) < .1, "neither round nor along"
 print("windows: the fibres' way right in", " ".join(f"{100 * x:.0f}" for x in W), "% of places"); assert min(W) > .97
 EOF
+# windows stretched unevenly across their sheets: the truth goes with the picture, and the spacing varies more
+out/cube dump $T/l $T/d6 6 --side 64 --warp .5 --way .5 > /dev/null
+"$P" - $T/d4 $T/d6 << 'EOF'
+import sys, numpy as np
+H = 32; X = []
+for D in sys.argv[1:]:
+    w = 0; f = 0; V = []; C = []
+    for i in range(6):
+        g = lambda k, t, s: np.fromfile(f"{D}/w{i:02d}.{k}", t).reshape(s); t = g("t.f32", "f4", (H,) * 3); n = g("n.i8", "i1", (H,) * 3 + (3,)) / 127.; p = g("pap.u8", "u1", (H,) * 3) > 0; c = g("ct.u8", "u1", (2 * H,) * 3).reshape(H, 2, H, 2, H, 2).mean((1, 3, 5)); G = np.stack(np.gradient(t), -1); k = p.copy()
+        for a in range(3): k &= np.roll(p, 1, a) & np.roll(p, -1, a)
+        k[[0, -1]] = 0; k[:, [0, -1]] = 0; k[:, :, [0, -1]] = 0; l = np.linalg.norm(G, axis=-1); w = max(w, 1 - np.percentile((G * n).sum(-1)[k] / l[k], 1)); V.append(np.log(np.percentile(l[k], [10, 90])).ptp() if hasattr(np.ndarray, "ptp") else np.ptp(np.log(np.percentile(l[k], [10, 90])))); C.append(c[p].mean() - c[~p].mean())
+        F = g("f.f32", "f4", (6, H, H, H)); q = g("wf.f32", "f4", (H,) * 3) > 0; f = max(f, np.percentile(sum(n[..., a] * n[..., b] * F[{0: 0, 4: 1, 8: 2, 1: 3, 2: 4, 5: 5}[min(a, b) * 3 + max(a, b)]] for a in range(3) for b in range(3))[q], 99))
+    X.append((w, f, np.mean(V), min(C))); print(f"{D[-2:]}: the turn along the normal to within {np.degrees(np.arccos(1 - w)):.1f} degrees, the fibres in the sheet to {f:.3f}, its steepness 10 to 90 % by {np.mean(V):.2f}, papyrus over air by {min(C):.0f}")
+a, b = X; assert b[0] < .03 and b[1] < .03 and b[2] > a[2] + .15 and b[3] > .8 * a[3], "labels and picture part under --warp"
+EOF
 # only a part of a window shown: there it is the same window, beyond it nothing is asked for
 out/cube dump $T/l $T/d5 6 --side 64 --near 1 > /dev/null
 "$P" - $T/d1 $T/d5 << 'EOF'

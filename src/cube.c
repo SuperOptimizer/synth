@@ -1,6 +1,7 @@
 /* cube: the cube net. It learns to unroll from random weights on synthetic boxes alone (docs/interfaces.md; docs/nets.md) and writes its answers as max's `wsm tiles` does, so that max's tools/uw goes on from there.
 
      cube train LIST OUT [--val LIST] [--steps 20000] [--lr 4e-4] [--batch 1] [--side 192] [--w 32] [--att 6] [--bridge 0|1: what comes up from a coarser level normalised] [--eps 1e-8: Adam's] [--way 0: .5 to have it learn the way the fibres run too] [--near 0: the share of windows of which only a part is shown]
+        [--warp 0: how unevenly windows are stretched across their sheets, .3 say]
         [--minutes M: stop and save after so long; the same command goes on] [--warmup 200]
         [--scale .8,1.25] [--hard .5] [--touch 2] [--gap .2] [--circ .2] [--perm 1] [--grey 1] [--val-n 16] [--val-every 1000] [--save 1000] [--workers 4] [--seed 1] [--fixed N: the same N windows for ever]
         LIST: a box folder a line; or "scr FILE.scr [um [render's options]]": boxes of that scroll at random places, drawn by render (CUBE_RENDER, default out/render) while training:
@@ -19,6 +20,8 @@
    the next sheet counts more, one without contrast (see) less, a gap a little.
    --near P: of that share of windows only what lies within 20 to 80 voxels of a random point is the box (a cube or a ball, half of the times each); beyond there is nothing or, as often, another window's CT, at once or blended in over up to
    16 voxels, and only what is the box is asked for. Without it a net takes one rate of turns from the whole window and lays it down everywhere (docs/nets.md, "The nets lay turns down like a ruler").
+   --warp W: each window is bent by a smooth map of its own, one to one, CT and labels together: along the sheets' mean normal it is stretched by exp(g), g smooth and random with a spread of W, never over 1.7 or under 1 / 1.7, in waves of 30 to 200 voxels
+   along the normal and more slowly along the sheets; the window's mean scale stays --scale's. A turn stays a turn, only its width changes.
    --way W: a head of its own learns the way a layer's fibres run, as a line in space (f f', no sign), on papyrus only, with weight W. Across the pile it goes round, along, round, along: where the line inside a sheet is as dark as
    the line between two, it alone tells them apart. The truth is uv.f32's: on a sheet's inner side (w.f32 < 0) they run along u, on the outer along v. Only training and check use that head.
    The nets of this program never see a real scan while they learn: a box without a synthetic scroll's name, its seed and its exact turns is refused. */
@@ -48,6 +51,7 @@ enum { M_PAP = 1, M_IN = 2, M_OUT = 4, M_FUSED = 8, M_PARTED = 16, M_CRUSHED = 3
 static int64_t S = 192, H = 96, H3 = 96 * 96 * 96, S3 = 192 * 192 * 192;
 static double WAY;   /* over 0: the fibres' way is learnt too, with this weight */
 static double NEAR;   /* the share of windows of which only a part is shown */
+static double WARP;   /* the spread of the windows' stretch across their sheets, as a logarithm */
 static int WID = 32, ATT = 6, BRIDGE;   /* BRIDGE 1: what comes up from a coarser level is normalised before it is added (see bridge()) */
 static void side(int64_t s) { if (s < 32 || s % 16 || s > 512) die("--side: a multiple of 16, 32 to 512", nullptr); S = s, H = s / 2, H3 = H * H * H, S3 = S * S * S; }
 
@@ -371,9 +375,92 @@ static int choose(part *p, uint64_t seed, int q, double conv)   /* 1: a part is 
     return 1;
 }
 /* a random window of list q; aug: turned about, scaled, its greys changed (2: and never shown in part). 0: made */
+/* the map of --warp: what the window shows at p lies in the box at p + N f(p). f on the window's own lattice, every 4 voxels from -2 on, m nodes a side, in voxels of the box; g: its slope along the window's axes, a voxel of the window */
+typedef struct { double N[3], most; int64_t m; float *f, *g; } bend;
+static double bent(const bend *b, double z, double y, double x, float g[3])
+{
+    const double p[3] = {(z + 2) / 4, (y + 2) / 4, (x + 2) / 4};
+    int64_t c[3];
+    double h[3], v = 0;
+    for (int a = 0; a < 3; a++) c[a] = (int64_t)fmin(fmax(p[a], 0), (double)b->m - 1.001), h[a] = p[a] - (double)c[a];
+    if (g) g[0] = g[1] = g[2] = 0;
+    for (int k = 0; k < 8; k++) {
+        const int64_t j = ((c[0] + (k >> 2)) * b->m + c[1] + (k >> 1 & 1)) * b->m + c[2] + (k & 1);
+        const double q = (k >> 2 ? h[0] : 1 - h[0]) * (k >> 1 & 1 ? h[1] : 1 - h[1]) * (k & 1 ? h[2] : 1 - h[2]);
+        v += q * b->f[j];
+        if (g) for (int a = 0; a < 3; a++) g[a] += (float)(q * b->g[3 * j + a]);
+    }
+    return v;
+}
+/* N: the direction the normals share, of papyrus cells; st[a]: how far the box's voxel under the window's next one along its axis a lies along the box's axis pm[a]; room: how far a place may move */
+static void bending(bend *b, uint64_t r, const int8_t *nv, const uint8_t *mk, size_t E, const int *pm, const double st[3], double ext, double room)
+{
+    double A[3][3] = {0}, N[3] = {.5, .6, .62}, U[3], V[3], l;
+    for (size_t i = 0; i < E; i += 5) if (mk[i] & M_PAP) for (int c = 0; c < 9; c++) A[c / 3][c % 3] += nv[3 * i + (size_t)(c / 3)] * nv[3 * i + (size_t)(c % 3)];
+    for (int k = 0; k < 60; k++) {
+        double t[3];
+        for (int a = 0; a < 3; a++) t[a] = A[a][0] * N[0] + A[a][1] * N[1] + A[a][2] * N[2] + 1e-9 * N[a];
+        l = sqrt(t[0] * t[0] + t[1] * t[1] + t[2] * t[2]);
+        for (int a = 0; a < 3; a++) N[a] = t[a] / l;
+    }
+    const int s = fabs(N[0]) < .6 ? 0 : 1;
+    for (int a = 0; a < 3; a++) U[a] = (a == s) - N[s] * N[a];
+    l = sqrt(U[0] * U[0] + U[1] * U[1] + U[2] * U[2]);
+    for (int a = 0; a < 3; a++) U[a] /= l;
+    for (int a = 0; a < 3; a++) V[a] = N[(a + 1) % 3] * U[(a + 2) % 3] - N[(a + 2) % 3] * U[(a + 1) % 3];
+    /* along N every 2 voxels from the middle, across every 10: the stretch, and what it adds up to */
+    enum { W = 20 };
+    const double L = log(1.7), D = 2, C = 10, R = .87 * ext + 8;
+    const int64_t hn = (int64_t)ceil(R / D), nn = 2 * hn + 1, hu = (int64_t)ceil(R / C), nu = 2 * hu + 1;
+    double k[W][4], sum = 0;
+    float *F = xm(4 * (size_t)(nu * nu * nn));
+    for (int w = 0; w < W; w++) { const double q = 2 * M_PI / (30 * pow(200. / 30, ru(&r))), e = 2 * M_PI / (150 * pow(500. / 150, ru(&r))), t = 2 * M_PI * ru(&r); k[w][0] = q, k[w][1] = e * cos(t), k[w][2] = e * sin(t), k[w][3] = 2 * M_PI * ru(&r); }
+    for (int64_t u = 0; u < nu; u++) for (int64_t v = 0; v < nu; v++) {
+        float *f = F + (u * nu + v) * nn;
+        memset(f, 0, 4 * (size_t)nn);
+        for (int w = 0; w < W; w++) {
+            const double t = k[w][1] * (double)(u - hu) * C + k[w][2] * (double)(v - hu) * C + k[w][3] - k[w][0] * D * (double)hn, c = 2 * cos(k[w][0] * D);
+            double x = cos(t), y = cos(t - k[w][0] * D);
+            for (int64_t i = 0; i < nn; i++) { const double z = c * x - y; f[i] += (float)x, y = x, x = z; }
+        }
+        for (int64_t i = 0; i < nn; i++) f[i] = expf(-(float)L * tanhf(f[i] * (float)(WARP * sqrt(2. / W) / L))), sum += f[i];
+    }
+    const float mean = (float)(sum / (double)(nu * nu * nn));
+    for (int64_t j = 0; j < nu * nu; j++) {
+        float *f = F + j * nn, a = 0, o = f[hn] / mean - 1, x = o;
+        f[hn] = 0;
+        for (int64_t i = hn + 1; i < nn; i++) { const float y = f[i] / mean - 1; a += (float)D * .5f * (x + y), x = y, f[i] = a; }
+        a = 0, x = o;
+        for (int64_t i = hn - 1; i >= 0; i--) { const float y = f[i] / mean - 1; a -= (float)D * .5f * (x + y), x = y, f[i] = a; }
+    }
+    const int64_t m = b->m = S / 4 + 2;
+    b->f = xm(4 * (size_t)(m * m * m)), b->g = xm(12 * (size_t)(m * m * m)), memcpy(b->N, N, sizeof N);
+    float lo = 1e9f, hi = -1e9f;
+    for (int64_t i = 0; i < m * m * m; i++) {
+        const int64_t c[3] = {i / (m * m), i / m % m, i % m};
+        double d[3], n = 0, u = 0, v = 0, z = 0;
+        for (int a = 0; a < 3; a++) d[pm[a]] = (double)(4 * c[a] - 2) * st[a] - (double)(S - 1) / 2 * st[a];
+        for (int a = 0; a < 3; a++) n += d[a] * N[a], u += d[a] * U[a], v += d[a] * V[a];
+        const double q[3] = {fmin(fmax(u / C + (double)hu, 0), (double)nu - 1.001), fmin(fmax(v / C + (double)hu, 0), (double)nu - 1.001), fmin(fmax(n / D + (double)hn, 0), (double)nn - 1.001)};
+        const int64_t x[3] = {(int64_t)q[0], (int64_t)q[1], (int64_t)q[2]};
+        for (int e = 0; e < 8; e++) z += (e >> 2 ? q[0] - (double)x[0] : 1 - q[0] + (double)x[0]) * (e >> 1 & 1 ? q[1] - (double)x[1] : 1 - q[1] + (double)x[1]) * (e & 1 ? q[2] - (double)x[2] : 1 - q[2] + (double)x[2]) * F[((x[0] + (e >> 2)) * nu + x[1] + (e >> 1 & 1)) * nn + x[2] + (e & 1)];
+        b->f[i] = (float)z, lo = fminf(lo, b->f[i]), hi = fmaxf(hi, b->f[i]);
+    }
+    free(F);
+    b->most = .5 * (hi - lo);
+    room /= fmax(fabs(N[0]), fmax(fabs(N[1]), fabs(N[2])));   /* (along an axis of the box) */
+    const float mid = .5f * (lo + hi), z = b->most > room ? (float)(room / b->most) : 1;
+    for (int64_t i = 0; i < m * m * m; i++) b->f[i] = (b->f[i] - mid) * z;
+    const int64_t e[3] = {m * m, m, 1};
+    for (int64_t i = 0; i < m * m * m; i++) for (int a = 0; a < 3; a++) {
+        const int64_t c = i / e[a] % m, i0 = c ? i - e[a] : i, i1 = c + 1 < m ? i + e[a] : i;
+        b->g[3 * i + a] = (b->f[i1] - b->f[i0]) / (float)(4 * ((i1 - i0) / e[a]));
+    }
+}
 static int make(win *w, int q, uint64_t seed, int aug, double conv)
 {
     uint64_t r = seed;
+    const int wp = aug && WARP > 0;
     const int line = (int)(rn(&r) % (uint64_t)NB[q]);
     const boxf *b = &BL[q][line];
     boxf tmp;
@@ -382,21 +469,21 @@ static int make(win *w, int q, uint64_t seed, int aug, double conv)
     if (b->scr) { if (q) die("draw the boxes to check on beforehand:", b->path); if ((held = pool_take(&r, line, &tmp)) < 0) return 1; b = &tmp; }
     const int64_t mn = b->n[0] < b->n[1] ? b->n[0] < b->n[2] ? b->n[0] : b->n[2] : b->n[1] < b->n[2] ? b->n[1] : b->n[2];
     if (mn < S + 4) die("a box smaller than the window and 4 voxels:", b->path);
-    s = fmax(s, (double)S / (double)(mn - 4));
-    const double st = 1 / s, ext = (double)S * st;
+    s = fmax(s, (double)S / ((double)(mn - 4) - (wp ? fmin(28, .15 * (double)S) : 0)));
+    const double st = 1 / s, ext = (double)S * st, room = wp ? fmin(40, ((double)(mn - 4) - ext) / 2) : 0;   /* room: how far --warp may move a place */
     double o[3] = {0}, bt = -1;
     for (int k = 0, nt = ru(&r) < HARD ? 4 : 1; k < nt; k++) {
         double c[3];
-        for (int a = 0; a < 3; a++) c[a] = 1 + ru(&r) * ((double)b->n[a] - ext - 3);
+        for (int a = 0; a < 3; a++) c[a] = 1 + room + ru(&r) * ((double)b->n[a] - ext - 3 - 2 * room);
         const double t = nt > 1 ? touching(b, c, ext) : 0;
         if (t > bt) bt = t, memcpy(o, c, sizeof o);
     }
     const int fl = aug ? (int)(rn(&r) & 7) : 0;
     const int *pm = PM[aug && PERM ? rn(&r) % 6 : 0];   /* window axis i runs along the box's axis pm[i] */
-    const int64_t e = (int64_t)ceil(ext) + 3;
+    const int64_t e = (int64_t)ceil(ext + 2 * room) + 3;
     int64_t lo[3], lh[3], eh[3], nh[3];
     for (int a = 0; a < 3; a++) {
-        lo[a] = (int64_t)o[a], lo[a] = lo[a] > b->n[a] - e ? b->n[a] - e : lo[a], lo[a] = lo[a] < 0 ? 0 : lo[a];
+        lo[a] = (int64_t)(o[a] - room), lo[a] = lo[a] > b->n[a] - e ? b->n[a] - e : lo[a], lo[a] = lo[a] < 0 ? 0 : lo[a];
         nh[a] = b->n[a] / 2, eh[a] = e / 2 + 3 < nh[a] ? e / 2 + 3 : nh[a], lh[a] = lo[a] / 2 - 1, lh[a] = lh[a] < 0 ? 0 : lh[a] > nh[a] - eh[a] ? nh[a] - eh[a] : lh[a];
     }
     int64_t ec[3];
@@ -414,7 +501,9 @@ static int make(win *w, int q, uint64_t seed, int aug, double conv)
     if (!rc) {
         /* window cell i of its axis a -> the box's voxel along pm[a] */
 #define POS(a, i) (o[pm[a]] + ((fl >> (a) & 1 ? (double)S - 1 - (i) : (double)(i)) + .5) * st - .5)
-        const int ss = st > 1.4 ? 2 : 1;   /* (under that the scan's own blur keeps plain reading honest) */
+        bend bd = {0};
+        if (wp) { double sg[3]; for (int a = 0; a < 3; a++) sg[a] = fl >> a & 1 ? -st : st; bending(&bd, seed ^ 0x77617270ull, nv, mk, E, pm, sg, ext, room); }
+        const int ss = !wp && st > 1.4 ? 2 : 1;   /* (under that the scan's own blur keeps plain reading honest) */
         int64_t *ix[3], cs[3] = {ec[1] * ec[2], ec[2], 1};
         float *fx[3];
         for (int a = 0; a < 3; a++) {
@@ -433,7 +522,23 @@ static int make(win *w, int q, uint64_t seed, int aug, double conv)
         const int64_t dz = cs[pm[0]], dy = cs[pm[1]], dx = cs[pm[2]];
         for (int64_t z = 0; z < S; z++) for (int64_t y = 0; y < S; y++) {
             memset(row, 0, 4 * (size_t)S);
-            for (int k = 0; k < ss * ss; k++) {
+            if (wp) {
+                double b0[3], fr[2];
+                b0[pm[0]] = POS(0, z) - (double)lo[pm[0]], b0[pm[1]] = POS(1, y) - (double)lo[pm[1]], b0[pm[2]] = 0;
+                int64_t at = -1;
+                for (int64_t x = 0; x < S; x++) {   /* (f is straight between nodes) */
+                    const int64_t c = (x + 2) / 4;
+                    if (c != at) at = c, fr[0] = bent(&bd, (double)z, (double)y, (double)(4 * c - 2), nullptr), fr[1] = bent(&bd, (double)z, (double)y, (double)(4 * c + 2), nullptr);
+                    const double f = fr[0] + (fr[1] - fr[0]) * (double)(x + 2 - 4 * c) / 4;
+                    double q[3] = {b0[0], b0[1], b0[2]};
+                    int64_t j = 0;
+                    float h[3], v = 0;
+                    q[pm[2]] = POS(2, x) - (double)lo[pm[2]];
+                    for (int a = 0; a < 3; a++) { const double t = fmin(fmax(q[a] + bd.N[a] * f, 0), (double)ec[a] - 1.001); j += (int64_t)t * cs[a], h[a] = (float)(t - floor(t)); }
+                    for (int k = 0; k < 4; k++) { const uint8_t *g = ct + j + (k >> 1) * cs[0] + (k & 1) * cs[1]; v += (k >> 1 ? h[0] : 1 - h[0]) * (k & 1 ? h[1] : 1 - h[1]) * ((float)g[0] + h[2] * (float)(g[1] - g[0])); }
+                    row[x] = v;
+                }
+            } else for (int k = 0; k < ss * ss; k++) {
                 const int64_t a = z * ss + k / ss, c = y * ss + k % ss;
                 const float fz = fx[0][a], fy = fx[1][c];
                 const uint8_t *p = ct + ix[0][a] + ix[1][c];
@@ -487,10 +592,11 @@ static int make(win *w, int q, uint64_t seed, int aug, double conv)
         for (int64_t z = 0, i = 0; z < H; z++) for (int64_t y = 0; y < H; y++) for (int64_t x = 0; x < H; x++, i++) {
             const int64_t c[3] = {z, y, x};
             int64_t j = 0, g0[3];
-            float f[3];
+            float f[3], bg[3] = {0};
+            const double df = wp ? bent(&bd, 2 * (double)z + .5, 2 * (double)y + .5, 2 * (double)x + .5, bg) : 0;
             for (int a = 0; a < 3; a++) {
                 const int d = pm[a];
-                const double p = (POS(a, 2 * (double)c[a] + .5) - .5) / 2 - (double)lh[d];
+                const double p = (POS(a, 2 * (double)c[a] + .5) + (wp ? bd.N[d] * df : 0) - .5) / 2 - (double)lh[d];
                 j += (int64_t)fmin(fmax(rint(p), 0), (double)eh[d] - 1) * hs[d], g0[d] = (int64_t)fmin(fmax(floor(p), 0), (double)eh[d] - 2), f[d] = (float)fmin(fmax(p - (double)g0[d], 0), 1);
             }
             const float v0 = ph[j];
@@ -509,8 +615,16 @@ static int make(win *w, int q, uint64_t seed, int aug, double conv)
             w->ts[i] = (float)pap, w->tb[i] = pap && has ? expf(-(fr / .15f) * (fr / .15f)) : 0;
             w->wb[i] = (float)(seen && (has || !(m & M_PAP)));
             /* the normal, along the window's axes */
-            float nn[3], l = 0;
-            for (int a = 0; a < 3; a++) nn[a] = (float)(fl >> a & 1 ? -nv[3 * j + pm[a]] : nv[3 * j + pm[a]]), l += nn[a] * nn[a], w->n[3 * i + a] = (int8_t)nn[a];
+            float nn[3], l = 0, wn[3];   /* wn: --warp's N along the window's axes; bg: f's slope along them, a voxel of the box. A turn's slope n becomes n + (n N) bg, a line's course t becomes t - N (bg t) / (1 + bg N) */
+            for (int a = 0; a < 3; a++) nn[a] = (float)(fl >> a & 1 ? -nv[3 * j + pm[a]] : nv[3 * j + pm[a]]);
+            if (wp) {
+                const float l0 = sqrtf(nn[0] * nn[0] + nn[1] * nn[1] + nn[2] * nn[2]);
+                float nN = 0, l1 = 0;
+                for (int a = 0; a < 3; a++) bg[a] /= (float)st, wn[a] = (float)(fl >> a & 1 ? -bd.N[pm[a]] : bd.N[pm[a]]), nN += nn[a] * wn[a];
+                for (int a = 0; a < 3; a++) nn[a] += nN * bg[a], l1 += nn[a] * nn[a];
+                for (int a = 0; a < 3 && l1 > 0; a++) nn[a] *= l0 / sqrtf(l1);
+            }
+            for (int a = 0; a < 3; a++) l += nn[a] * nn[a], w->n[3 * i + a] = (int8_t)lrintf(nn[a]);
             l = l > 0 ? 1 / l : 0;
             w->q[i] = nn[0] * nn[0] * l, w->q[H3 + i] = nn[1] * nn[1] * l, w->q[2 * H3 + i] = nn[2] * nn[2] * l, w->q[3 * H3 + i] = nn[0] * nn[1] * l, w->q[4 * H3 + i] = nn[0] * nn[2] * l, w->q[5 * H3 + i] = nn[1] * nn[2] * l;
             w->wq[i] = l > 0 && pap && has && seen ? sf : 0;
@@ -519,6 +633,12 @@ static int make(win *w, int q, uint64_t seed, int aug, double conv)
                 const int64_t cj[3] = {j / hs[0], j / hs[1] % eh[1], j % eh[2]};
                 w->wf[i] = w->wq[i] > 0 && way(uv, eh, cj, j, dp[j], nv + 3 * j, b->um, fb) ? sf : 0;
                 if (w->wf[i] > 0) for (int a = 0; a < 3; a++) b3[a] = fl >> a & 1 ? -fb[pm[a]] : fb[pm[a]];
+                if (wp && w->wf[i] > 0) {
+                    const float k = (bg[0] * b3[0] + bg[1] * b3[1] + bg[2] * b3[2]) / (1 + bg[0] * wn[0] + bg[1] * wn[1] + bg[2] * wn[2]);
+                    float l1 = 0;
+                    for (int a = 0; a < 3; a++) b3[a] -= wn[a] * k, l1 += b3[a] * b3[a];
+                    for (int a = 0; a < 3; a++) b3[a] /= sqrtf(l1);
+                }
                 w->f[i] = b3[0] * b3[0], w->f[H3 + i] = b3[1] * b3[1], w->f[2 * H3 + i] = b3[2] * b3[2], w->f[3 * H3 + i] = b3[0] * b3[1], w->f[4 * H3 + i] = b3[0] * b3[2], w->f[5 * H3 + i] = b3[1] * b3[2];
             }
             in += shown;
@@ -530,6 +650,7 @@ static int make(win *w, int q, uint64_t seed, int aug, double conv)
         /* the sign: any will do, but a net that starts from nothing needs one to settle on. At first the one in which the turns grow along a fixed slanting line is cheaper, the more so the clearer that is */
         const double al = (.33 * gr[0] + .56 * gr[1] + .76 * gr[2]) / (double)(np ? np : 1), pr = conv * 4 * fmin(2 * fabs(al), 1);
         w->pen[0] = (float)(al < 0 ? pr : 0), w->pen[1] = (float)(al < 0 ? 0 : pr);
+        free(bd.f), free(bd.g);
         stats(w->u, S3, w->ms);
         if (some) np = np * (H3 / 20 + 1) / (in / 20 + 1);
     }
@@ -891,7 +1012,7 @@ static int cmd_train(int argc, char **argv)
     for (int i = 4; i < argc; i += 2) {
         const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : nullptr;
         if (!v) die("no value for", a);
-        const struct { const char *n; double *d; int64_t *l; int *i; } O[] = {{"--steps", .l = &STEPS}, {"--lr", .d = &lr}, {"--batch", .l = &BATCH}, {"--side", .l = &sd}, {"--w", .i = &WID}, {"--att", .i = &ATT}, {"--bridge", .i = &BRIDGE}, {"--eps", .d = &eps}, {"--way", .d = &WAY}, {"--near", .d = &NEAR}, {"--minutes", .d = &mins},
+        const struct { const char *n; double *d; int64_t *l; int *i; } O[] = {{"--steps", .l = &STEPS}, {"--lr", .d = &lr}, {"--batch", .l = &BATCH}, {"--side", .l = &sd}, {"--w", .i = &WID}, {"--att", .i = &ATT}, {"--bridge", .i = &BRIDGE}, {"--eps", .d = &eps}, {"--way", .d = &WAY}, {"--near", .d = &NEAR}, {"--warp", .d = &WARP}, {"--minutes", .d = &mins},
             {"--warmup", .l = &warm}, {"--hard", .d = &HARD}, {"--touch", .d = &TOUCH}, {"--gap", .d = &GAP}, {"--circ", .d = &CIRC}, {"--perm", .i = &PERM}, {"--grey", .i = &GREY}, {"--val-n", .i = &VN}, {"--val-every", .l = &ve},
             {"--save", .l = &save}, {"--workers", .i = &nw}, {"--fixed", .i = &FIXED}, {"--pool", .i = &NPOOL}, {"--fresh", .i = &FRESH}, {"--round", .i = &ROUND}, {"--wd", .d = &wd}, {"--ema", .d = &ema}};
         size_t k = 0;
@@ -911,7 +1032,7 @@ static int cmd_train(int argc, char **argv)
     snprintf(p, sizeof p, "%s/net.txt", out);
     FILE *f = fopen(p, "w");
     if (!f) die("cannot write", p);
-    fprintf(f, "w %d\natt %d\nbridge %d\nway %g\nnear %g\nside %lld\nsteps %lld\ntrained on %d synthetic boxes or scrolls: %s\n", WID, ATT, BRIDGE, WAY, NEAR, (long long)S, (long long)STEPS, NB[0], argv[2]), fclose(f);
+    fprintf(f, "w %d\natt %d\nbridge %d\nway %g\nnear %g\nwarp %g\nside %lld\nsteps %lld\ntrained on %d synthetic boxes or scrolls: %s\n", WID, ATT, BRIDGE, WAY, NEAR, WARP, (long long)S, (long long)STEPS, NB[0], argv[2]), fclose(f);
     snprintf(p, sizeof p, "%s/last.nwc", out), snprintf(nn, sizeof nn, "%s/net.nwc", out);
     for (int i = 0; i < NQ; i++) WQ[i].w = walloc(BATCH), atomic_store(&WQ[i].left, (int)BATCH);
     if (VN) valwins(1);
@@ -1017,7 +1138,7 @@ static void opts(int argc, char **argv, int i0, int *vn)
     int64_t sd = 192;
     for (int i = i0; i < argc; i += 2) {
         if (i + 1 >= argc) die("no value for", argv[i]);
-        if (!strcmp(argv[i], "--val-n")) *vn = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--side")) sd = atoll(argv[i + 1]); else if (!strcmp(argv[i], "--w")) WID = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--att")) ATT = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--way")) WAY = atof(argv[i + 1]); else if (!strcmp(argv[i], "--near")) NEAR = atof(argv[i + 1]); else die("option", argv[i]);
+        if (!strcmp(argv[i], "--val-n")) *vn = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--side")) sd = atoll(argv[i + 1]); else if (!strcmp(argv[i], "--w")) WID = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--att")) ATT = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--way")) WAY = atof(argv[i + 1]); else if (!strcmp(argv[i], "--near")) NEAR = atof(argv[i + 1]); else if (!strcmp(argv[i], "--warp")) WARP = atof(argv[i + 1]); else if (!strcmp(argv[i], "--grey")) GREY = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--seed")) SEED = strtoull(argv[i + 1], nullptr, 10); else die("option", argv[i]);
     }
     side(sd);
 }
@@ -1122,7 +1243,7 @@ static int cmd_dump(int argc, char **argv)
         printf("window %d: papyrus %.3f, touching %.3f of it, turns %.1f, price of the signs %.2f %.2f, %d draws thrown away, %.2f s\n", i, pa / (double)H3, to / fmax(pa, 1), hi - lo, w.pen[0], w.pen[1], k, now() - t0);
         char p[64];
 #define DU(nm, f, sz) snprintf(p, sizeof p, "w%02d.%s", i, nm), wr(argv[3], p, w.f, (size_t)(sz))
-        DU("ct.u8", u, S3), DU("t.f32", t, 4 * H3), DU("w.f32", w, 4 * H3), DU("tb.f32", tb, 4 * H3), DU("q.f32", q, 24 * H3), DU("n.i8", n, 3 * H3), DU("pap.u8", pap, H3);
+        DU("ct.u8", u, S3), DU("t.f32", t, 4 * H3), DU("w.f32", w, 4 * H3), DU("tb.f32", tb, 4 * H3), DU("q.f32", q, 24 * H3), DU("n.i8", n, 3 * H3), DU("pap.u8", pap, H3), DU("tch.u8", tch, H3);
         if (WAY > 0) { DU("f.f32", f, 24 * H3); DU("wf.f32", wf, 4 * H3); }
     }
     atomic_store(&STOP, 1), pool_stop();

@@ -119,6 +119,18 @@ v3 has three quarters of what it can do from 32 voxels around a place, our nets 
 
 Ours are more even than real ones, by the only measure both have: a sheet much closer than the one before is rarer, and the two halves of a window differ less. The difference is moderate, and v3's mistakes on real CT would look the same as uneven spacing: the real figures are an upper bound.
 
+The old generator's by its exact turns (48): .52 / .97 / 1.82, halves 1.23 / 1.54.
+
+**`--warp W`** bends each training window by a smooth map of its own when it is loaded: one to one, CT and labels together. Along the sheets' mean normal it is stretched by exp(g), g random with a spread of W, within 1/1.7 and 1.7, in waves of 30 to 200 voxels along the normal and of 150 to 500 along the sheets. No place moves further than the box has room for, which holds up to a half of the windows back; the smallest `--scale` is then .86. Before, the loader only turned and mirrored windows and scaled them as a whole, by .8 to 1.25. 24 windows of `pressed` as training sees them:
+
+| | L2 / L1 by the exact turns | halves | a turn's width where sheets touch, voxels | L2 / L1 by WSM v3 | halves |
+|---|---|---|---|---|---|
+| without | .72 / 1.04 / 1.61 | 1.15 / 1.24 | 9.0 / 15.3 / 26.6 | .69 / 1.01 / 1.48 | 1.22 / 1.39 |
+| `--warp .5` | .64 / 1.04 / 1.76 | 1.17 / 1.28 | 8.5 / 15.3 / 29.4 | .67 / 1.01 / 1.59 | 1.18 / 1.32 |
+| real scrolls | | | | .55 / .94 / 1.54 | 1.21 / 1.74 |
+
+That reaches the real spread on the wide side, not on the narrow one, and does little for the halves: a stretch within 1.7 cannot make the single wide gaps and tight packs side by side that real rolls have. More would make papyrus thicker and thinner than real. The rest is the crush's to do.
+
 **`--near P`** shows the net only a part of that share of its training windows: within 20 to 80 voxels of a random point (a cube or a ball); beyond there is nothing or another window's CT, with a hard rim or one of 2 to 16 voxels, and nothing is asked for there. Without it the windows and the losses are the same to the last digit written.
 
 ## Boxes drawn while training

@@ -1,4 +1,5 @@
 """evenness.py truth LABEL BOX..           how even is the spacing from sheet to sheet inside a window? Drawn boxes, by their exact turns (ph.f32), the middle 192^3 voxels
+evenness.py dump LABEL DIR..            the same for windows as training sees them (folders of `cube dump`), and how thick papyrus is where sheets touch: a turn's width there, voxels
 evenness.py tiles LABEL TILES..         the same by a net's phase (folders of `cube tiles` or `wsm tiles`), for real boxes, where nothing else is known: a net that counts wrongly or smoothly gives wrong or smooth
     spacings, so run it on drawn boxes too and compare that with their truth
 From random places a straight line along the phase's slope: L1 to where it has grown by one turn, L2 for the turn after that.
@@ -31,13 +32,17 @@ def drawn(b):
     n = np.array([int(x) for x in [l.split()[1:4] for l in open(b + "/box.txt") if l.startswith("n ")][0]]) // 2; o = (n - H) // 2; s = tuple(slice(a, a + H) for a in o); ph = np.memmap(b + "/ph.f32", "<f4", "r", shape=tuple(n))[s]; T = np.memmap(b + "/T.f32", "<f4", "r", shape=tuple(n))[s]; m = np.memmap(b + "/m.u8", "u1", "r", shape=tuple(n))[s]
     # T runs on but turns with the angle, by at most 1 / (2 pi r) a voxel: far less than a sheet's slope away from the core
     return window(np.array(T), (np.array(m) & 1 > 0) & np.isfinite(np.array(ph)), 1)
+def dumped(f):
+    p = f[:-7]; t = np.fromfile(p + ".t.f32", "<f4"); h = round(len(t) ** (1 / 3)); s = (h,) * 3; t = t.reshape(s); g = lambda k, d: np.fromfile(f"{p}.{k}", d).reshape(s); pap = g("pap.u8", "u1") > 0; ph = np.where(pap | (g("w.f32", "<f4") > 0), t, np.nan); r = window(ph, pap, 1)
+    if not r: return None
+    gn = np.sqrt((np.stack(np.gradient(ph)) ** 2).sum(0)); k = pap & (g("tch.u8", "u1") > 0) & (gn > 1 / 40); w = 2 / gn[k]; return r + (w[::7],)
 def tile(f):
     b = np.fromfile(f, np.uint8); h = round((len(b) / 4) ** (1 / 3)); ph = b[:2 * h ** 3].view("<i2").reshape(h, h, h).astype("f4") / 2048; fg = b[2 * h ** 3:].reshape(2, h, h, h); on = fg[1] if set(np.unique(fg[1][::7])) <= {0, 1, 255} else fg[0]; return window(gaussian_filter(ph, .7), on > 0, 1)
 if __name__ == "__main__":
     a = sys.argv[1:]
-    if len(a) < 3 or a[0] not in ("truth", "tiles"): sys.exit(__doc__)
-    L = a[2:] if a[0] == "truth" else [f for d in a[2:] for f in sorted(glob.glob(d + "/t*.bin"))]
-    with Pool(int(os.environ.get("NP", 8))) as p: X = [x for x in p.imap(drawn if a[0] == "truth" else tile, L) if x]
+    if len(a) < 3 or a[0] not in ("truth", "tiles", "dump"): sys.exit(__doc__)
+    L = a[2:] if a[0] == "truth" else [f for d in a[2:] for f in sorted(glob.glob(d + ("/t*.bin" if a[0] == "tiles" else "/w*.tb.f32")))]
+    with Pool(int(os.environ.get("NP", 8))) as p: X = [x for x in p.imap({"truth": drawn, "tiles": tile, "dump": dumped}[a[0]], L) if x]
     if not X: sys.exit("no window with sheets enough")
     nb = np.percentile(np.concatenate([x[0] for x in X]), [10, 50, 90]); S = np.array([x[1] for x in X]); hv = np.array([x[2] for x in X]); r = np.nanmean([x[3] for x in X], 0)
-    print(f"{a[1]:22s} {len(X):3d} windows, middle spacing {np.median(S[:, 1]):4.1f}: neighbours {nb[0]:.2f}/{nb[1]:.2f}/{nb[2]:.2f}  spread {np.median(S[:, 0] / S[:, 1]):.2f}/{np.median(S[:, 2] / S[:, 1]):.2f}  halves {np.median(hv):.2f}/{np.percentile(hv, 90):.2f}  ruler " + "/".join(f"{x:.2f}" for x in r), flush=True)
+    print(f"{a[1]:22s} {len(X):3d} windows, middle spacing {np.median(S[:, 1]):4.1f}: neighbours {nb[0]:.2f}/{nb[1]:.2f}/{nb[2]:.2f}  spread {np.median(S[:, 0] / S[:, 1]):.2f}/{np.median(S[:, 2] / S[:, 1]):.2f}  halves {np.median(hv):.2f}/{np.percentile(hv, 90):.2f}  ruler " + "/".join(f"{x:.2f}" for x in r) + ("  touching " + "/".join(f"{x:.1f}" for x in np.percentile(np.concatenate([x[4] for x in X]), [10, 50, 90])) if a[0] == "dump" else ""), flush=True)
