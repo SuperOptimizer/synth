@@ -1122,6 +1122,7 @@ static int cmd_train(int argc, char **argv)
             fflush(stdout);
             memset(av, 0, sizeof av), na = 0, tw = 0, tl = now();
         }
+        if (s + 1 == 200 && save > 200 && !end) dead(&opt, level, s + 1);   /* early: four arms ran to their end with a bridge that had stopped learning */
         const int check = VN && ((s + 1) % ve == 0 || s + 1 == STEPS);
         if ((s + 1) % save == 0 || end || check) {
             const double a = now();
