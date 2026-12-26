@@ -24,6 +24,8 @@ a=$(run bare "$T/same" --guard 0 --plant grey); say "$a" .8 1 "another gain and 
 a=$(run kept "$T/same" --plant grey); say "$a" .3 .7 "the same, guards on:"; ok "it learns, and a mark in the grey is found without the guards and not with them"
 run whole "$T/same" --steps 40 > /dev/null; rm -f "$T/parts/0/state.nwc"; run parts "$T/same" --steps 40 --stop 13 > /dev/null; grep -q "stopped at step 13" "$T/parts.log"; run parts "$T/same" --steps 40 --stop 30 > /dev/null; run parts "$T/same" --steps 40 > /dev/null
 grep -q "goes on from step 30" "$T/parts.log"; cmp "$T/whole/0/critic.net" "$T/parts/0/critic.net"; [ ! -e "$T/parts/0/state.nwc" ]; ok "a training in three pieces ends in the same net, bit for bit"
+rm -rf "$T/slots"; q=0; mkdir -p "$T/slots"; cp "$T/same" "$T/slots/list"; while :; do e=0; $C train "$T/same" --out "$T/slots/0" --steps 40 $tr --seconds .3 > "$T/slots.log" || e=$?; q=$((q + 1)); [ $e = 3 ] || break; done
+[ $e = 0 ] && [ $q -gt 1 ] && cmp "$T/whole/0/critic.net" "$T/slots/0/critic.net"; ok "and in $q slots by the clock"
 $C maps "$T/same" "$T/bare/maps" --net "$T/bare/0/critic.net" --fold 0 --patch 48 --draws 1 --plant grey > "$T/maps.log"
 $PY tools/critic.py score "$T/bare" | tee "$T/score.log"
 $PY - "$T" <<'X'
