@@ -441,9 +441,11 @@ Order: `simple`, `frayed`, `old`, `painted`, each as soon as its boxes are there
         |---|---|---|---|---|---|
         | solid, real, along the layer's own fibres | .23 | .23 | .22 | .21 | .14 +- .02 |
         | solid, real, across them | .23 | .20 | .18 | .14 | .10 +- .02 |
-        | solid, drawn, along / across | .27 / .30 | .13 / .16 | .09 / .12 | .06 / .11 | .04 / .08 +- .02 |
+        | solid, drawn, along / across | .31 / .21 | .14 / .12 | .08 / .08 | .07 / .04 | .06 / .06 +- .02 |
         | loose, real, along / across | .34 / .26 | .23 / .15 | .21 / .11 | .20 / .10 | .17 / .08 +- .01 |
-        | loose, drawn, along / across | .36 / .39 | .23 / .25 | .16 / .18 | .10 / .12 | .09 / .11 +- .02 |
+        | loose, drawn, along / across | .36 / .28 | .19 / .14 | .12 / .06 | .08 / .03 | .05 / .02 +- .02 |
+
+        (The drawn rows were put right at 23:29 UTC: the drawn ways had lain at any depth of the sheet, now they lie in the middle of the layer whose fibres they follow, as traced ones do. The real rows and what follows from them are as they were.)
 
         - *Not rings:* where a sheet leaves its circle about the scan's middle by 5 to 14 voxels, the pattern goes with the sheet (solid .24, .27, .28, .20 after 42 to 120 voxels) and not with the circle (-.07, -.03, .01, .06; every error about .05).
         - *Not the codec:* 12 of the boxes read as raw scans, the same 2,900 solid ways: along .245 .219 .195 .235 .177 raw, .238 .220 .193 .237 .176 as volcomp.
@@ -509,6 +511,31 @@ Order: `simple`, `frayed`, `old`, `painted`, each as soon as its boxes are there
         - **What it learned of our fibres carries over to real ones by a third only.** On our boxes without greys it closed .59 of the way from `blurm-1` to v3, on real ones .21 +- .08. Were ours learned wholly, real pictures without greys would by that measure still be wrong in about 40 %. Its loss was still falling, so more steps would bring the first mark nearer; the second they would hardly reach. The fibres of our drawing are not real ones' fibres to a net.
         - **Where both are there it still goes by the greys,** and in real solid papyrus the fibres rather disturb it: with them smoothed away it is better by 4.5 +- .9 points (`blurm-1` 4.5 +- 1.7).
         - *And the greys alone are not enough of the same kind either:* with the fibres smoothed away v3 is wrong in 2.9 % of the real solid ways, ours in 21, on our own boxes both in 3 to 4. So both things by which a sheet can be told are drawn otherwise than they are. The next step is the drawing, not the training.
+- **Where our nets go wrong on the greys alone** (26 December 2026, 23:25 UTC, looked at afterwards, no line written before). `blurm-1` on the pictures with the fibres smoothed away, solid ways: real 21.2 % wrong (v3 2.9), own boxes 1.3 to 2.6. *It is not thin or missing gaps:*
+    - *By the height of a turn* (real, under 11, 11, 13, 15, 18, over 22 voxels): 19, 21, 21, 21, 25, 34 %; the error of each is 4 to 13. *By the fainter seam's grey* (.47, .55, over .65): 20, 25, 10. *By how deep the dark gaps across are:* 21, 21, 19, 13 % from shallow to deep, and the depths are the same in both (middle .30). Real places show somewhat fewer dark gaps a turn (.77, ours .89), but it is not wrong more often where they are few (20, 19, 21 %).
+    - *It slips along the grain:* wrong in 10 % where the layers lead off by under a quarter turn over the way, 15, 22 and 58 % at .25, .5 and over 1. Half a turn or more: 37 % of the real ways, 6 % of ours.
+    - *Its sheets end where v3's go on:* its count across (32 voxels), beside v3's, changes by over .6 turn along a way in 23 +- 4 % of the real ways, in 4 +- 1 % of ours. It neither misses sheets as a rule nor counts too many: too few in 19 % of the wrong ways, too many in 15 %, and as often in the right ones.
+    - *What real papyrus has there and ours lacks:* the number of turns across changes along a sheet. Over 60 to 120 voxels it changes by sd .30 +- .02 turns in 2.4 (13 %; two readings of v3, as it is and without fibres, agree on it by .87), on our boxes .15 +- .01 in 1.8 (8 %, the labels .17). A real sheet swells and thins within half a millimetre.
+    - *Of the 21 points:* 13 come from ways where the layers lead off by over half a turn, 6 of them where the count changes too; 3.5 from a lead of .25 to .5; 4 from flat ways, 3 of these with nothing else wrong, where it still errs in 9 +- 3 % (ours 1.2). So slant and swelling do not explain all.
+    - *One warning:* boxes with the slant drawn in (`proof-1`) did not cure it.
+- **The fibres, real and drawn** (26 December 2026, 23:45 UTC; no net). *At traced places* real fibres look much stronger and longer than ours: lines .06 to .1 mm wide .41 high (sd) against .23, and they still agree by .49, .36, .27 after 8, 16, 32 voxels, ours by .25, .10, .03. **But a tracer puts its fibres where fibres are clear.** At places picked at random in the papyrus by one rule for both (15,400 solid and 17,800 loose real ones of 20 scrolls, 8,900 of ours; the way the lines run chosen on one half of a place, all measured on the other):
+
+    | | solid, real | solid, ours | loose, real | loose, ours |
+    |---|---|---|---|---|
+    | height of the lines, .04 to .08 mm wide (sd; single scrolls 10 to 90 %: .15 to .23) | .181 +- .007 | .194 +- .010 | .188 +- .006 | .204 +- .008 |
+    | they still agree after 8 / 16 / 32 voxels | .152 / .058 / .017 | .174 / .054 / .009 | .161 / .056 / .014 | .146 / .060 / .019 |
+    | height, weakest tenth / middle / strongest tenth of the places | .00 / .14 / .29 | .04 / .15 / .30 | .02 / .14 / .30 | .03 / .15 / .32 |
+    | share of all their power in the strongest tenth | .45 | .45 | .44 | .49 |
+    | places where they still agree by over .3 after 28 voxels, less what chance gives | 2.3 % | 1.5 % | 2.3 % | 1.8 % |
+
+    - So the fibres' height, width, length and unevenness are right as drawn, and no dial is turned. What `fibre-1` could not carry over to real papyrus is not one of these.
+    - *A warning for every figure taken at traced fibres,* ours against real: the ways of our boxes lie anywhere, a tracer's do not. The lasting pattern of the greys is taken 14 voxels beside the fibre and is less open to this, but not free of it.
+- **The next training** (marks written 26 December 2026, 23:55 UTC, before its boxes are drawn): one run, on from `blurm-1`, on the new drawing, half of its windows reading altered copies as `fibre-1`'s did (`tools/grain.py`).
+    - *It does not start before* the new drawing's figures lie between the 10th and the 90th percentile of the single real scrolls, solid and loose apart: the greys' spread at a layer's depth; the pattern that goes on, along and across the fibres after 60 and 120 voxels; the brightest 2 % and the mean of solid ground (docs/critic.md); the fibres at random places, height and agreement after 16 voxels. What misses is named, and asked about, not passed over. And the check for a new giveaway in the copies is repeated on the new boxes and read before step 1.
+    - *As `fibre-1`:* 192 boxes of rolls 21 to 28, 10,000 steps, batch 2, learning rate 2e-4, seed 1, the last step counts. Rolls 203, 216, 222, 226 and 239 are never learned from.
+    - **It decides:** real solid places of the 40 boxes as they are (2,111 ways, both traces, equal turns): better than `blurm-1`'s 25.7 % by more than two paired errors, scrolls drawn anew (v3 1.5). Else it has failed, whatever else gets better.
+    - *Not paid for elsewhere:* real loose places (23.1) not worse by more than two paired errors; the ladder, equal turns, `r3` to `r5` (34.6), by not more than one point.
+    - *Beside it, deciding nothing:* the real pictures without greys (58.2) and without fibres (21.2); whether it follows the grain, on the same rolls as `blurm-1`; how often its sheets end where v3's go on (23 % of the real solid ways).
 - **does a net at 2.4 um see the sheets in solid papyrus?** (a look, no arm; line written 26 December 2026, 21:30 UTC, before a cube is read)
     - *Nets:* the two of the growing check (docs/bignet.md), 512^3 and 1024^3 at 2.4 um, 12,000 steps on 142 boxes. They learned from an older drawing and from looks of fine scans only, never from an enlarged coarse one, so a bad result judges neither the window nor the voxel.
     - *Places:* 204 cubes of 1.2 mm about 827 solid ways with two agreeing traces, in 33 of the 40 boxes, 19 scrolls; scans of 8.64 and 9.36 um, enlarged to 2.4. (PHerc0846A's traces, too, lie in its coarse scan; its fine one is another scan and not registered here.) Solid ways with two traces in a fine scan: none known; of the ladder's one fine box, `r2-1667`, 0 of 11,651 ways are solid. Beside them Paris 4, a 2.4 um scan: 557 solid ways on surfaces followed by people in 2023 (one trace), nearly all in six places, the same papyrus read twice, as it is and brought to 9.6 um and enlarged.
