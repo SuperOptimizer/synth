@@ -212,13 +212,26 @@ The critic learns from this many boxes and finds a changed length of lines at on
 
 What the painter is given (`--view coarse`), critics started from the first ones: **.931 +- .018**, over 95 % papyrus .990 +- .008; real against real, reduced, .479 +- .042. These critics had twice the training of the first ones (.888), so the two do not compare yet. What gives ours away is in what the painter is given: the drawing must mend it.
 
-### Painted boxes (06:26 UTC)
+### Painted boxes (11:06 UTC)
 
-23 of our boxes, painted (docs/painter.md, step 10,000) and not, critics trained afresh on each: **.893 to .849, -.044 +- .022**. The critics of the first set, which had never seen painted boxes, gave .838 to .717: an old critic flatters a new version. The painter had learned from the same real boxes.
+23 of our boxes (drawing of 25 December), unpainted and painted by three painters (docs/painter.md), critics trained afresh on each. The gain is paired, box by box; its error comes from drawing boxes and scans anew and leaves out what another start of the critic would change.
+
+| set | all places | gain | part by part (unpainted .842 .903 .904 .934) | solid places | gain |
+|---|---|---|---|---|---|
+| unpainted | .895 | | | .917 | |
+| 10,000 steps, first setting | .849 | **-.046 +- .023** | .766 .782 .909 .893 | .802 | -.115 +- .066 |
+| 10,000 steps, milder setting | .881 | -.014 +- .011 | .753 .904 .940 .937 | .872 | -.045 +- .053 |
+| 20,000 steps, milder setting | .903 | +.008 +- .007 | .855 .873 .937 .956 | .904 | -.013 +- .058 |
+
+Only the first setting makes our boxes harder to tell, by two errors. Longer training did not help.
+
+**Critics trained again: 2 of 16.** A critic that scores under .6 on boxes it has *seen* never began to learn; it is trained again with the next seed. That hit part 4 of the second set (.500 on seen boxes) and part 2 of the third (.510). As they first stood, the sets would have scored .773 and .818, a success that is none. The rule was set after the first stuck critic was seen, before the second, and after the painter's own likeness figure for the second set (no better than unpainted) had been read. The result does not rest on it: over the parts that learned at the first try the second set changes by -.017, the third by +.023.
+
+An old critic flatters a new version: those of the first set, which had never seen painted boxes, gave .838 to .717 on the first painter's. The painters had learned from the same real boxes.
 
 ## Part B: the critic as the painter's teacher (a plan; nothing run)
 
-**When.** Only after the painter's first real training has passed its check, and after the critic has scored its painted boxes beside the same boxes unpainted. If painting alone brings the score down to the ceiling, this is not needed.
+**When.** Once the reduced score of our drawings has come near its floor (.48) while the plain picture still lies well above its own: then what is left is texture, the painter's part. Until then the drawing itself gives ours away, and the painter's locks forbid it to mend that.
 
 **What a step is.** The painter as it is, tuned from its trained weights on our drawings, unpaired; the critic trained beside it from scratch.
 
