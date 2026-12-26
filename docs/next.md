@@ -319,8 +319,34 @@ Order: `simple`, `frayed`, `old`, `painted`, each as soon as its boxes are there
 
         - Ours lose 1.04 +- .09 for a point of `A` (mark .22) and .84 a point more than v3 (mark .11). v3's rise stays between its marks of 3 and 9 points.
         - The noise alone makes the boxes a little easier for ours (-2.4 +- .9 points in solid places) and no different for v3 (+.7 +- 1.2).
-        - *Why open:* lines on the reduced picture differ between the control and 100 by more than two errors: .1 mm on -.010 +- .003 of .286, .4 mm on -.021 +- .003 of .078. The greys do not. Two points against lines as the cause, both thought of afterwards: they fall more the farther along, as a slant must make them; and at 100 they are no weaker than in the boxes as they are, where ours have 11 % wrong.
+        - *Why open:* lines on the reduced picture differ between the control and 100 by more than two errors: .1 mm on -.010 +- .003 of .286, .4 mm on -.021 +- .003 of .078. The greys do not. Two points against lines as the cause, both thought of afterwards: they fall more the farther along, as a slant must make them; and at 100 they are no weaker than in the boxes as they are, where ours have 11 % wrong. Broad shades moved too: 4 to 8 % weaker at 100 than in the control, in places full of papyrus.
         - `proof-1` may start.
+    - **The judge errs far more than v3 does (18:20 UTC).** 40 real boxes of 20 scrolls outside the ladder, AFV v2's traces. A second traced fibre of the same family, 60 to 300 um beside the first in the same layer, is followed along the same 1.15 mm. If a net leaves the sheet, it leaves both; if only one says so, that trace may have left. Wrong %, equal turns:
+
+        | | ways | by the first trace | by both, the same way | by one only |
+        |---|---|---|---|---|
+        | v3, solid | 2,244 | 9.6 | **1.5 +- .6** | 15.1 |
+        | ours, solid | 2,244 | 39.0 | **27.0 +- 3.8** | 23.8 |
+        | v3, loose | 13,566 | 8.0 | **.9 +- .2** | 12.6 |
+        | ours, loose | 13,566 | 29.1 | **18.6 +- 3.2** | 20.2 |
+
+        - The two traces part by over half a spacing in 23 % of the solid ways and 18 % of the loose ones; that needs no net. In a first count of 599 solid ways, three quarters of those wrong "by one only" were ways on which the traces part.
+        - *So on real ground v3 has about 2 % wrong of its own, not 12 to 15.* On our boxes, where the labels are exact, it has 1.8 +- .7 (as is) and 2.4 +- .9 (control). The gap of 13 points that the reading of 203 and 216 rested on was the judge's, not the drawing's. Ours keep their gap: about 27 % real, 9 to 11 on the drawing without a slant, 41 at 100.
+        - On the ladder's `r3` to `r5` the same with v3 alone: by both traces 0 of 149 solid ways and 1.5 % of 2,713 loose ones. Few, but they say the same.
+        - *What it does not say:* two traces come from one net and can leave together; that would count as the net's error here. A net's tear that runs between the two counts as "by one only", so v3's own share may be some points higher: where the two stay together within a quarter of a spacing it is wrong by the first in 4.8 % of the solid ways.
+        - The ladder and its rule stay. But about ten of a net's points there are the traces', v3's nearly all; beside the ladder every net is now also read by two traces, which decides nothing.
+    - **The size (18:20 UTC).** Slope of the layers against a trace over 1.15 mm, um per mm, middle and 90th percentile, and the ways that lead off:
+
+        | | solid | loose |
+        |---|---|---|
+        | 40 boxes, all ways | 45, 150, 35 % | 35, 105, 23 % |
+        | **only where two traces stay together** | **36, 129, 27 %** | **30, 85, 17 %** |
+        | Paris 4, people's surfaces of 2023, 20 boxes | 41, 111, 30 % (few) | 40, 180, 32 % |
+        | drawn without a slant | 21, 61, 8 % | 18, 49, 4 % |
+
+        - The second row is the measure: one trace's wander looks like a slant. Paris 4 is steeper in loose ground; the smaller is taken.
+        - Along a sheet the slope wavers within half a millimetre, and part of it holds on for over 2 mm; Paris 4 does not show that part, so it is not drawn.
+        - **Drawn for `proof-1`:** both signs, by place and not by box, a wave of 1.5 mm and a short one of .5 mm, steep and quiet places (`askew` 60, `askew_mm` 1.5, `askew_fine` 100, `askew_spread` 1). On the first two rolls it gives 40 and 138 in solid places, 24 and 74 in loose ones.
     - *The size of the slant* is not taken from the ladder. It is measured on scrolls outside it, with traces that neither UFSM nor v3 made; how, is said here before the drawing that counts.
     - If shown, the slant goes into the drawing with a mark from those scrolls, and then `allm-1`. If refuted, `allm-1` as it is, once the seams' rule lets it.
 - **askew, learned** (`proof-1`, a short training; mark written 26 December 2026, 17:31 UTC, before a box of it is drawn): can a net learn that the layers do not tell the sheet, and does that help on real ground? `blurm-1` goes on (`cube train --from`) for 10,000 steps, batch 2, lr 2e-4, seed 1, on 96 boxes of eight rolls that are not held back, in the drawing now on main, every place with a slant of its own from a spread measured outside the ladder. `blurm-1` and not `redrawnm-1`: it is better in solid places of 203 and 216 (7.5 and 17.7 % wrong) and on the ladder (34.6 and 36.1).
@@ -328,7 +354,7 @@ Order: `simple`, `frayed`, `old`, `painted`, each as soon as its boxes are there
     - **Passed:** in solid places where the layers (100 um) lead off the sheet, wrong falls by more than two errors, and in solid places where they keep to it, wrong does not rise (by neither 2 points nor two errors). Then `allm-1` starts at once with the slant in it.
     - **Not passed:** anything else. If it helps on 203 and 216 only, nothing more is trained before it is talked over.
     - The net of step 10,000 is the one that counts; the steps before it are not read on the ladder.
-    - Beside it, deciding nothing: 203 and 216 without slant, at 50 and at 100; loose places; v3; and afterwards the same training on the same boxes with `askew` .01 (17:46 UTC: not the straight drawing, whose noise is another), to part what the slant does from what the new drawing does.
+    - Beside it, deciding nothing: every net by two traces side by side, on `r3` to `r5` and on the 40 boxes; 203 and 216 without slant, at 50 and at 100; loose places; v3; and afterwards the same training on the same boxes with `askew` .01 (17:46 UTC: not the straight drawing, whose noise is another), to part what the slant does from what the new drawing does.
 - **painted:** the painter over the frayed boxes, or over the simple ones if there are none; it is to be compared with the arm it was painted from.
 - **Judged** by docs/ladder.md's rule on the volcomp copies it was frozen for. The same scores on the raw scan are given beside them and decide nothing.
 - **Compared:** every arm with `old`; `frayed` with `simple`; `painted` with its source. All checked on the simple boxes of 31 and 32.
