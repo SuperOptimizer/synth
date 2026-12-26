@@ -9,6 +9,7 @@
         LIST, OUT as cube train; --pool, --fresh, --round too
         --cell 4: for scans at 2.4 um, labels and answers in cells of 9.6; windows made on the card (src/grid24.h), boxes as folders drawn with `render --cell 4` or packed (src/boxpack.c). Its defaults: --um 2.4 --w 8,16,64,128,192,320
         --enc 0,0,1,2,2,2 --dec 0,0,1,1,1 --scale 1,1; and [--slots 6] batches of crops at hand, each serving --serve steps, never twice alike; [--hotr 154,768] half axes of the unreadable places, um; [--look 256 --lookum 19.2] a wide look
+        [--inb 0] the size (rms) of a new net's random biases in its first layer (with --near and no value: .1): with none, empty cells make the largest gradients of all
         [--near 0] a share of the windows whose scan is seen, and learnt from, only within a random distance, [--nearr 250,0] um (0: up to half the window), of a random place; beyond it another box or nothing: against a net that lays one rate of turns down everywhere
         To grow a net: copy its last.nwc into a new OUT and train on with a larger --side and --steps
      bignet check CKPT LIST [--side 512] [--val-n 4]        the figures of a net
@@ -609,6 +610,7 @@ static void bvalidate(int64_t step, FILE *f)
 
 /* ---- options, the net's file ---- */
 static int WATCH, FLATN = 500;
+static double INB;   /* --inb V: the size (rms) of a new net's biases in its first layer; 0: none, but .1 with --near */
 static double FLAT;   /* --flat F, 0: never: a run whose turns' loss over FLATN steps is still over F of a constant answer's, 3 FLATN steps after it began, stops with exit 4 */
 static int64_t UNTIL;   /* a run stops after so many steps, its learning rate still that of --steps: for growing in stages */
 static struct { const char *vl; int64_t warm, save, ve, side; int nw, infer; double lr, mins, wd, ema, eps; } O = {nullptr, 200, 500, 1000, 512, 6, 0, 4e-4, 0, .01, .999, 1e-15};   /* eps: Adam's; at the usual 1e-8 the trial's nets at 512^3 had up to half of a layer's gradients under it: those weights stood still */
@@ -632,7 +634,7 @@ static void bopts(int argc, char **argv, int i0)
             {"--minutes", .d = &O.mins}, {"--warmup", .l = &O.warm}, {"--hard", .d = &HARD}, {"--touch", .d = &TOUCH}, {"--gap", .d = &GAP}, {"--circ", .d = &CIRC}, {"--perm", .i = &PERM}, {"--grey", .i = &GREY}, {"--val-n", .i = &VN},
             {"--val-every", .l = &O.ve}, {"--save", .l = &O.save}, {"--workers", .i = &O.nw}, {"--fixed", .i = &FIXED}, {"--serve", .i = &SERVE}, {"--pool", .i = &NPOOL}, {"--fresh", .i = &FRESH}, {"--round", .i = &ROUND}, {"--wd", .d = &O.wd}, {"--eps", .d = &O.eps}, {"--ema", .d = &O.ema},
             {"--keep", .i = &KEEP}, {"--watch", .i = &WATCH}, {"--flat", .d = &FLAT}, {"--flat-steps", .i = &FLATN}, {"--hot", .d = &HOT}, {"--hotw", .d = &HOTW}, {"--cut", .d = &CUT}, {"--far", .d = &FAR}, {"--infer", .i = &O.infer},
-            {"--um", .d = &GUM}, {"--look", .i = &LOOK}, {"--lookum", .d = &WUM}, {"--card", .i = &CARD}, {"--slots", .i = &NSLOT}, {"--near", .d = &GNEAR}};
+            {"--um", .d = &GUM}, {"--look", .i = &LOOK}, {"--lookum", .d = &WUM}, {"--card", .i = &CARD}, {"--slots", .i = &NSLOT}, {"--near", .d = &GNEAR}, {"--inb", .d = &INB}};
         size_t k = 0;
         for (; k < sizeof Q / sizeof *Q && strcmp(a, Q[k].n); k++) ;
         if (k < sizeof Q / sizeof *Q) { if (Q[k].d) *Q[k].d = atof(v); if (Q[k].l) *Q[k].l = atoll(v); if (Q[k].i) *Q[k].i = atoi(v); }
@@ -687,9 +689,10 @@ static void bready(const char *ckpt)
     float ms[2] = {0}, *sink = xm(4 * (size_t)H3);
     nt fg;
     memset(u, 0, (size_t)S3), nt_step_begin(), nt_out(LOOK ? bnetf(folded(u, ms, 1, S), folded(u, ms, 1, LOOK), 1).ph : anet(u, ms, 1, &fg).ph, sink), netload(ckpt), nt_step_end(), free(sink), nt_host_free(u);
-    for (int i = 0; i < NR && GNEAR > 0 && !strcmp(ckpt, "-"); i++) if (!strcmp(REG[i].nm, "in.b")) {   /* a new net's biases are 0, an empty cell is 0 at every level, and each cellnorm on its way multiplies its gradient by 300: with half a window emptied by --near the first step's was no number */
+    const double sb = INB > 0 ? INB : GNEAR > 0 ? .1 : 0;
+    for (int i = 0; i < NR && sb > 0 && !strcmp(ckpt, "-"); i++) if (!strcmp(REG[i].nm, "in.b")) {   /* a new net's biases are 0, an empty cell is 0 at every level, and each cellnorm on its way multiplies its gradient by 300: with half a window emptied by --near the first step's was no number */
         float v[2048];
-        for (int k = 0; k < EW[0] && k < 2048; k++) { uint64_t r = SEED * 1000 + 11 + (uint64_t)k * 7919; v[k] = (float)((ru(&r) + ru(&r) + ru(&r) - 1.5) * .2); }
+        for (int k = 0; k < EW[0] && k < 2048; k++) { uint64_t r = SEED * 1000 + 11 + (uint64_t)k * 7919; v[k] = (float)((ru(&r) + ru(&r) + ru(&r) - 1.5) * 2 * sb); }
         nt_param_set(REG[i].p, v);
     }
 }

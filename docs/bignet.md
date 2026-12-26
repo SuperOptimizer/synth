@@ -166,6 +166,7 @@ A window of 1024^3 voxels at 2.4 um is the trial's best, 2.46 mm. Every scan is 
 - **`window --uneven .3`** adds rows for the pairs where the local way from turn to turn is under 70 %, within, and over 130 % of the window's own mean; `tools/bigscore.py` puts the first and last together as *uneven*. **`--mid N`** scores the middle N cells alone, `--rad 0` leaves the unreadable places out.
 - **`--near P`** (training; off): in a share P of the windows the scan is seen only within a random distance, `--nearr 250,0` um (0: up to half the window), of a random place. Beyond it lies nothing, or another box, by equal chance, and no label counts there. The net cannot take its rate from far away, it has to count. The other box comes from a slot no loader is at; with `--serve 1` there is none, and all is blank. Checked against the same windows without it: the scan and labels within are the same, nothing beyond is learnt. A new net then begins with small random biases in its first layer: with none, an empty cell is 0 at every level, each norm on the way multiplies its gradient by up to 316, and the first step's was no number. Tried once, small (RTX 5080 laptop, 256^3, batch 8, 3,000 steps, 3 boxes of one roll, one seed; 15 windows of each roll): on the other roll .58 of the next sheets wrong with `--near .5 --nearr 120,0`, .53 without (difference .05 +- .11), on its own roll none either way. That says no more than that it does no plain harm.
 - **Seen on the way, not mended:** empty cells (cut sides, air) make the same spikes in ordinary runs, only rarer. After step 300, .3 to 3 % of the steps had a gradient over five times the median one in nine runs, 4 and 7 % in the trial's net begun at 512^3 and its mended repeat, the largest there some 900 times the median. Every step's gradient is scaled to length 1, so in those steps few cells steer the net. What that costs is not known. At the start the same: steps 2 to 8 of a run at 256^3 had 170 to 860, with the random biases (and `--near .5`) 7 to 10.
+- **`--inb V`** (off): the same random biases, of size V, for any new net. Being tried against the spikes (26 December 2026); no result yet.
 - **`tiles --um U`** takes a scan of any voxel: up to 2.4 um by the cubic of `src/up24.h` (the same file as in max), the answer back to the scan's cells of 2 voxels, all on the card. For a 2.4 um scan the tables count in half cells, as `wsm tiles`' readers do.
 
 Memory and the step's computed floor on a laptop's RTX 5080 (a dry plan for a 32 GB card; a 5090 took .47 of that floor in the trial):
@@ -174,6 +175,17 @@ Memory and the step's computed floor on a laptop's RTX 5080 (a dry plan for a 32
 |---|---|---|---|---|
 | the step, GB | 12.4 | 25.2 | 27.2 | 28.4 |
 | floor, s | .27 | .54 | .56 | .62 |
+
+Room for a larger net at 1024^3, batch 1: dry plans for a 32 GB card, nothing run (26 December 2026, nwc 7e84689; the floor again a laptop's RTX 5080). *bf16 maps*: `NWC_STORE_BF16=40`, which has yet to pass [its rule](formats.md).
+
+| | weights, million | GB, floor | with bf16 maps |
+|---|---|---|---|
+| as it is: channels 8 16 64 128 192 320 | 30.1 | 25.6, .58 s | 17.3, .43 s |
+| `--w 8,16,96,192,288,480` | 56.5 | 30.1, .83 s | 19.7, .65 s |
+| `--w 8,16,64,256,384,640` | 91.8 | 28.7, .84 s | 18.7, .67 s |
+| `--w 8,16,128,256,384,640` | 93.3 | recomputes, 1.17 s | 21.6, .94 s |
+| twice the blocks: `--enc 0,0,2,4,4,4 --dec 0,0,2,2,2` | 50.3 | recomputes, .85 s | 23.3, .63 s |
+| a block at 1/4 each way: `--enc 0,1,1,2,2,2 --dec 0,0,1,1,1` | 30.2 | | 21.3, .48 s |
 
 Measured on the same laptop (6 boxes, one run of 150 steps each, times from its last 50):
 

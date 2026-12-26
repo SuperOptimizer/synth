@@ -44,6 +44,9 @@ awk '/^check 0 no / { n++ } /^check 0 no [a-z0-9]* / { for (i = 1; i <= NF; i++)
 # (--near: another box is taken only from a slot that no loader is at; the same losses twice)
 for k in 1 2; do out/bignet train $T/lp $T/r$k $W $N --side 96 --steps 40 --near .7 --nearr 200,0 > $T/r$k.log 2>&1 || { tail -5 $T/r$k.log; fail "train --near"; }; cut -f1-8 $T/r$k/train.tsv > $T/r$k.t; done; cmp $T/r1.t $T/r2.t || fail "train --near: not the same run again"
 awk -F'\t' '$9 > 1e4 { bad = 1 } END { exit bad || NR != 40 }' $T/r1/train.tsv || fail "train --near: the emptied cells' gradients run away"
+# (--inb: other weights at the start, in the first layer's biases; the same ones when asked for again)
+for k in 0 .1 .1b; do out/bignet train $T/lp $T/i$k $W $N --side 96 --steps 2 --inb "${k%b}" > $T/i$k.log 2>&1 || { tail -5 $T/i$k.log; fail "train --inb"; }; cut -f1-8 $T/i$k/train.tsv > $T/i$k.t; done
+cmp $T/i.1.t $T/i.1b.t || fail "train --inb: not the same run again"; if cmp -s $T/i0.t $T/i.1.t; then fail "train --inb: changes nothing"; fi
 # 5. the wide look: trains, is checked; the test of the window runs here too
 out/bignet train $T/lp $T/w $W $N --side 96 --look 32 --lookum 76.8 --steps 400 --val $T/vl --val-n 2 --val-every 400 > $T/w.log 2>&1 || { tail -5 $T/w.log; fail "the wide look"; }
 awk '/^val 400 net / { print; for (i = 1; i <= NF; i++) if ($i == "right") { ok = $(i + 1) > .95; exit } } END { exit !ok }' $T/w.log || fail "the next sheet is not found with a wide look"
