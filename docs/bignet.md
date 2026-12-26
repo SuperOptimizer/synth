@@ -226,7 +226,19 @@ So the sign is there, by a factor of about 1.7 (the drawn ones: 1.6 to 5). But *
 
 The lines go on about as far as real ones now, but the leaves have come apart: gaps of 20 to 60 um, wide and black, where real solid papyrus has few and thin ones and is otherwise grey in grey. None of the 12 places is solid any more. `tools/faint.py` says the same at 9.6 um: no faint seams left (docs/next.md).
 
-**The gate before the full run's boxes are drawn.** On at least 16 strongly pressed boxes of at least 3 rolls: under .08 air in at least half of them; the pattern after 120 um at .16 and after 240 um at .03, both within .05; the grey's change at 8, within 3; the fibres' at about .55 with no box over .7; faint seams by `tools/faint.py` as in real boxes (7 +- 2 %); and a critic's look beside it.
+**The gate before the full run's boxes are drawn.** Air is read on fully pressed places only: 12 of at least 3 rolls, picked by the crushed sheets alone and not by any picture: `press` 1, and under 1 % of the place in gaps over 40 um, the least that `tools/presslist.py` lets pressing close (38 of 750 places in five rolls are such). Under .08 air in at least half of them. The rest on at least 16 strongly pressed boxes of at least 3 rolls, those 12 among them: the pattern after 120 um at .16 and after 240 um at .03, both within .05; the grey's change at 8, within 3; the fibres' at about .55 with no box over .7; faint seams by `tools/faint.py` as in real boxes (7 +- 2 %); and a critic's look beside it.
+
+**The table above was unfair to the drawing's air.** All 12 of its places had gaps over 40 um in the crushed sheets themselves (.03 to .41 of the place, middle .16; .10 in gaps wider than that box's `press_gap`). On 12 fully pressed places of four rolls, the same for every drawing, middles:
+
+| | wanted | f5df962 | 6e77c66 | d6ffff9, not on main yet |
+|---|---|---|---|---|
+| air at 9.6 um | under .08 in half | .16, none of 12 | .14, 2 of 12 | .09 (.04 - .16), 5 of 12 |
+| the pattern goes on, 120 um | .16 +- .05 | .11 | .11 | .21 |
+| 240 um | .03 +- .05 | .01 | .02 | .06 |
+| **the fibres' change, log2** | .55, none over .7 | .42 | **.15** | **.28** (.16 - .53) |
+| the grey's change, greys | 8 +- 3 | 15 | 11 | 13 |
+
+What is furthest off is the fibres' change, a sign of the sheets that every one of the ten real places shows.
 
 ## The full run: plan and price (26 December 2026, written before anything of it)
 
@@ -249,7 +261,7 @@ Without `--keep` every arm waited .34 to .45 s more for data, since each window 
 |---|---|---|
 | 0 | 560 boxes of 1088^3: 35 rolls, 16 each, half with pressed places, 63 of 100 as a coarser scanner sees them; 80 GB. Rolls 203, 216, 222, 226 and 239 only to be judged by, 40 strongly pressed boxes of 576^3 each, in both kinds of look, so that 256^3 and 512^3 are asked about the same places | 1.6 |
 | a | 256^3, batch 32, 6,000 steps from random weights; three arms: the net as it is, with `--way .5`, 1.5 times as wide | 1.3 |
-| **gate P** | the 200 pressed places in both kinds of look, each roll a group, by equal turns (`tools/pressgate.py`): next sheets and pairs 32 voxels apart no worse than plain distance, error of the difference under .05 | .1 |
+| **gate P** | the 200 pressed places in both kinds of look, each roll a group, by equal turns (`tools/pressgate.py`): next sheets and pairs 32 voxels apart no worse than plain distance, error of the difference under .05; and **by itself the net counts .9 to 1.1 turns for one, in each kind of look apart** | .1 |
 | b | the arm that passed, 512^3, batch 8, to 18,000 steps | 1.5 (wide 2.0) |
 | **gate P again, gate R** | R: see below | .3 |
 | c | 1024^3, batch 1, 24,000 steps more | 2.0 (wide 2.6) |
@@ -258,6 +270,8 @@ Without `--keep` every arm waited .34 to .45 s more for data, since each window 
 | **sum** | | **8.8, or 9.9 wide: $7 or $7.50** at $.75 an hour; stop at $12 |
 
 - **Which arm goes on:** the net as it is, unless another beats it at gate P by more than twice the paired error. `--way` stays an arm: it brought nothing certain on boxes whose lines give the turn away, and mended boxes will not have those.
+- **If only the count misses, and by a hair** (1.10 to 1.15 in one kind of look alone, all else passed), the run stops and asks instead of ending; nobody answers in 45 minutes: it ends. A net that counts too few turns (under .9) does not pass and is not asked about.
+- **The cheapest cure for a count that is off in one kind of look:** give both kinds as many windows. 63 of 100 boxes are coarse ones; seven of ten fine boxes written into the list twice make it 63 : 63. That costs nothing, needs no box drawn anew and no line of code, and the net is still told nothing of the kind. It is taken only if gate P asks, from the next stage on, and gate P is then asked again after 512^3. Not before, because the 1.11 below may go by itself: it stands after 3,000 steps of batch 8 on 15 boxes, two thirds of them coarse, begun from a net that knew only fine ones; stage a gives a net 8 times as many windows (6,000 steps of batch 32) of 560 boxes, from random weights. Longer training is therefore in the plan already. Whether equal windows do mend it has not been measured.
 - **Gate R (agreed on 26 December 2026; docs/ladder.md has it, the ladder's own rule is not touched):** the 512^3 net sees 1.23 mm, which is all WSM v3 needs. So after b, and before the dear stage, the same question on real scrolls as in docs/next.md, "The view": one sheet over 1.15 mm on `r3` to `r5`, equal turns, by fifths of the seam's grey too, for scoring only. v3 has 15 % wrong there, our 9.6 um nets 35 to 38. Up to 25 %: go on to c. Over 30 %: stop, a larger window will not mend it. Between: it is decided by hand. It costs a look at real boxes, and the marks stand here before any net exists.
 - **The machine:** 32 GB on the card, 48 cores, 128 GB of memory, 200 GB of disk. The one of last night ends on 26 December at 19:52 UTC and has 41 GB of disk free; it will not do.
 
@@ -268,7 +282,7 @@ Without `--keep` every arm waited .34 to .45 s more for data, since each window 
 3. Boxes in the looks of 8 to 9.4 um scans, enlarged to 2.4 um: **built on 26 December,** see below. 63 of 100 boxes are to be of this kind.
 4. A yes to the cost.
 
-The run itself is written and was rehearsed small on a laptop on 26 December (3 + 2 rolls, windows of 128, 192 and 256): drawing, three arms, both looks at gate P, growing twice and the scores ran through. The rehearsal found a fault: `--cell 4` beside a net of other widths reset them; now a net's own `net.txt` counts.
+The run itself is written and was rehearsed small on a laptop on 26 December (3 + 2 rolls, windows of 128, 192 and 256): drawing, three arms, both looks at gate P, growing twice and the scores ran through. So were its setting up in an empty folder (all but the Linux compiler and packages) and the answering of gate R from home, on made-up answers (22.4 and 25.0 % go on, 30.1 stops, 27.1, 30.0 and a failed reading ask) and once with the real `tools/hold.py` over three drawn boxes of the ladder's sizes: 231 s from the net's being ready to the answer. The rehearsal found a fault: `--cell 4` beside a net of other widths reset them; now a net's own `net.txt` counts.
 
 **What would make me not start it, though all that is there:** the small 9.6 um net trained on the mended drawing (`drawnm-1`, docs/next.md) is no better in real solid places than those before it, by the 5 points set there. It asks the same question for a few dollars less, and v3 shows that 1.2 mm at 9.6 um is enough for the answer.
 
@@ -303,7 +317,7 @@ Every scan is brought to 2.4 um before a net of `--cell 4` sees it. Of the 46 sc
 
 - **Without enlarged boxes in training a net miscounts on enlarged scans, and more so the longer it trains on fine ones.** With them it does not, after 3,000 steps. It pays a little on fine looks: 1.11 turns for one there, and pairs 32 voxels apart .073 +- .017 wrong instead of .017.
 - **What fails is the count, not the sheets:** made even, all three hold the sheets better than distance in both kinds of look (32 voxels apart .001 to .015 wrong, distance .07).
-- **So gate P is a low bar on this drawing:** it is asked with even turns, and a net of 15 minutes passes it. It should be harder once solid papyrus is drawn as real papyrus is; `tools/pressgate.py`, which asks it, therefore says beside it how many turns the net counts by itself.
+- **So gate P by even turns alone is a low bar on this drawing:** a net of 15 minutes passes it. Since 26 December it therefore asks for the count too, .9 to 1.1 turns for one in each kind of look (`tools/pressgate.py`, set before the run). By that mark the first net above passes, the second does not (.76), and the third would be asked about (1.11).
 
 The boxes of the growing check had looks of coarser scans drawn at 2.4 um without this step, much sharper than any such scan, so its figures say nothing about enlarged ones.
 

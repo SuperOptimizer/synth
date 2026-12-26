@@ -75,7 +75,7 @@ awk -F'\t' '$4 != "net" { next } $2 == "plain" { a = $5 ":" $17 ":" $20 } $2 == 
 #    (--turns: the answer multiplied to the true count. --cell 4 beside a net changes none of the sizes in its net.txt)
 out/bignet window $T/n/net.nwc $T/vl $T/we.tsv --sides 96 --outer 128 --n 2 --rad 0 --mid 24 --cell 4 --turns 1 > $T/we.log 2>&1 || { tail -3 $T/we.log; fail "window --turns"; }
 awk -F'\t' '$2 == "plain" && $4 == "net, even" { t += $19; k += $20; n++ } END { exit !(n == 2 && k / t > .97 && k / t < 1.03) }' $T/we.tsv || fail "window --turns: not the true count: $(cat $T/we.tsv)"
-"$P" tools/pressgate.py n=$T/we.tsv --group 1 > $T/pg.txt; [ $? != 1 ] && grep -q "^n: .*pass" $T/pg.txt || fail "pressgate.py: $(tail -1 $T/pg.txt)"
+"$P" tools/pressgate.py n=$T/we.tsv --group 1 > $T/pg.txt; [ $? != 1 ] && grep -q "^n: .*\(pass\|asks\)" $T/pg.txt || fail "pressgate.py: $(tail -1 $T/pg.txt)"
 # 6. tiles: a scan at the net's voxel, turned about, and one twice as coarse
 out/bignet tiles $T/n/net.nwc $T/v/ct.u8 136 136 136 $T/vt --tile 64 --overlap 16 --margin 8 --tta 0,13 > $T/t.log 2>&1 || { tail -3 $T/t.log; fail tiles; }
 "$P" tests/bigtiles.py $T/v $T/vt .95; "$P" tests/bigtiles.py $T/v $T/vt/t13 .95
