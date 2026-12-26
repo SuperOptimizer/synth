@@ -1,6 +1,6 @@
 # Number formats
 
-What may be stored or multiplied in fewer bits, for the winding net at 2.4 um (`bignet --cell 4`), the cube net and the painter. Everything here is off until it has passed the rule below.
+What may be stored or multiplied in fewer bits, for the winding net at 2.4 um (`bignet --cell 4`), the cube net and the painter. Everything here is off until it has passed the rule below. Passed so far: bf16 maps in `bignet`.
 
 nwc multiplies in bf16 by default and keeps the maps between layers, the weights and Adam's averages in f32 (*as it is*). What can be asked for on top:
 
@@ -22,6 +22,28 @@ nwc multiplies in bf16 by default and keeps the maps between layers, the weights
 
 If the deviation between the seeds of *as it is* is over 10 % of the value, the runs were too noisy for that line: then two seeds more for both arms, once, and no further.
 A pass means: may be switched on where memory is short. It is no claim that it learns better, and the word on real scrolls stays with the ladder.
+
+### Result, 26 December 2026: passed, every line
+
+Each line gives *as it is*, then bf16 maps.
+
+| line | 512^3, seeds 1, 2, 3 | allowed |
+|---|---|---|
+| 1. turns' loss | .853, .931, .809; with bf16 maps -.028, -.044, +.068 more, mean -.002 | .062 |
+| 1. whole loss | 1.164, 1.253, 1.111; -.029, -.038, +.071 more, mean +.001 | .072 |
+| 3. next sheets right | .686, .621, .604; .694, .668, .667 | .043 worse |
+| 3. turns kept | .705, .596, .655; .717, .698, .713 | .055 worse |
+
+- **1024^3** (one pair, last 1,000 steps): turns' loss 3.371 and 3.369, whole loss 3.668 and 3.666, -.06 % both; about 7.1 and 6.1 % were allowed.
+- **Gradients** (line 2): cosine over all weights .9998 to .999997, no tensor of 191 under .99.
+- **Nothing dies** (line 4): no tensor in any stage, and no loss that is not a number.
+- **Time and memory** on the RTX 5060 Ti (16 GB): a step at 1024^3 1.07 s instead of 1.20, since 49 maps are computed again instead of 128 to fit the card; at 512^3 and 256^3 5 and 8 % less, read off one run each.
+
+The better scores with bf16 maps are no finding: three seeds, and the losses do not differ.
+
+The 1024^3 run with bf16 maps was killed at step 7,300, most likely because the machine's memory ran out under test programs of ours beside it. It went on from its file of step 7,000 and gave the same losses for the 300 steps it repeated, to the last digit; they are counted once here.
+
+So `NWC_STORE_BF16=40` may be switched on for `bignet` where memory is short. It stays off by default.
 
 ## The rule for fp8 in the cube net and the painter, written on 26 December 2026, 01:38 UTC, before any run
 
