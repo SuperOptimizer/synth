@@ -841,7 +841,7 @@ static int cmd_btrain(int argc, char **argv, int plan)
         if (!lf || !vf) die("cannot write", tmp);
     }
     double av[8] = {0}, tl = now(), tw = 0, tm = 0, f5[2] = {0};
-    int na = 0, flat = 0;
+    int na = 0, flat = 0, ahead = 0;   /* ahead: this step's window was made while the last one's losses came in */
     float *wv = calloc((size_t)(2 * NW + 4 * n), 4);
     FILE *wf = nullptr;
     if (!plan && WATCH > 0) { snprintf(tmp, sizeof tmp, "%s/watch.tsv", out); if (!(wf = fopen(tmp, "a"))) die("cannot write", tmp); }
@@ -851,13 +851,13 @@ static int cmd_btrain(int argc, char **argv, int plan)
         const int64_t m = s / KEEP;
         const int make = s == s0 || s % KEEP == 0;
         while (!plan && (CARD ? make && atomic_load(&GS[m % NSLOT].id) != gid(m) + 1 : !atomic_load(&Q[s % BQ].full))) usleep(200);
-        if (CARD && make) gdraws(&GS[m % NSLOT].w, &use, m, settle(s));
+        if (CARD && make && !ahead) gdraws(&GS[m % NSLOT].w, &use, m, settle(s));
         tw += now() - t0;
         opt.lr = O.lr * (s < O.warm ? (double)(s + 1) / (double)O.warm : .02 + .98 * .5 * (1 + cos(M_PI * (double)(s - O.warm) / (double)(STEPS > O.warm ? STEPS - O.warm : 1))));
         const float cw = (float)(CIRC * fmin(fmax((double)s / (double)STEPS / .15 - 1, 0), 1)), ek = (float)(1 - fmin(O.ema, ((double)s + 1) / ((double)s + 10)));
         float gn2 = 0;
         nt fg;
-        if (CARD) {
+        if (CARD && !ahead) {
             const double a = now();
             if (make) gstep(&GS[m % NSLOT].w, BATCH, use.p, use.str, use.gain, use.rnd); else gturn(BATCH, gop(s), settle(s), use.pen);
             tm += now() - a;
@@ -884,7 +884,12 @@ static int cmd_btrain(int argc, char **argv, int plan)
         nt ke = nt_input(NT_F32, 0, nullptr, &ek);
         for (int i = 0; i < n; i++) nt_assign(A[i], nt_add(A[i], nt_mul(nt_sub(P[i], A[i]), ke)));
         nt_out(L.all, l), nt_out(L.turn, l + 1), nt_out(L.far, l + 2), nt_out(L.band, l + 3), nt_out(L.sheet, l + 4), nt_out(L.q, l + 5), nt_out(L.sure, l + 6), nt_out(L.flat, l + 7), nt_out(s2, &gn2);
-        nt_step_end();
+        nt_step_end_async();
+        /* the next window, if its crop is at hand and nothing comes between: its bytes go to the card while the net's step runs there, and it is made when that is done (at 1024^3 they are 1.1 GB, for which the card would stand still) */
+        const int64_t m1 = (s + 1) / KEEP;
+        if ((ahead = CARD && !plan && s != s0 && (s + 1) % KEEP == 0 && s + 1 < STEPS && s + 1 != UNTIL && (s + 1) % O.save && !(VN && (s + 1) % O.ve == 0) && atomic_load(&GS[m1 % NSLOT].id) == gid(m1) + 1)) {
+            gdraws(&GS[m1 % NSLOT].w, &use, m1, settle(s + 1)), gstep(&GS[m1 % NSLOT].w, BATCH, use.p, use.str, use.gain, use.rnd);
+        } else nt_sync();
         if (s == s0) memline(now() - t0), tl = now(), tw = 0;
         if (plan) return 0;
         if (!isfinite(l[0] + gn2)) die("the loss is not a number", nullptr);
