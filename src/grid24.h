@@ -8,7 +8,7 @@ enum { KB = 12, G_P = 0, G_D = 3, G_PW = 6, G_DW = 9, G_CP = 12, G_CD = 15, G_LO
 #define NOPH (-1e6f)
 static int64_t GE, GC, GW;
 static double HLO = 154, HHI = 768;   /* half axes of the unreadable places, um */
-static double NEAR, NLO = 250, NHI;   /* --near P: so many of the windows show their scan only within a random distance of a random place, --nearr um (NHI 0: up to half the window); beyond lies nothing or another box, and nothing there is learnt.
+static double GNEAR, NLO = 250, NHI;   /* --near P: so many of the windows show their scan only within a random distance of a random place, --nearr um (NHI 0: up to half the window); beyond lies nothing or another box, and nothing there is learnt.
    Against a net that takes one rate of turns from the whole window and lays it down everywhere. 0: off, and every draw as it was */
 /* the boxes: cube.c's rules for what is ours, labels in cells of CE voxels; wide.u8: the wide look, a cube of wn voxels about the box's middle */
 typedef struct { boxf b; int64_t wn; char look[32]; pk_box *pk; } gbox;   /* pk: the box is one packed file (src/boxpack.h) */
@@ -185,7 +185,7 @@ static void gdraw(const crop_ *w, int64_t b, uint64_t seed, int aug, double conv
         v[6 + rn(&r) % 3] = 1, v[9] = (float)(3 + 9 * ru(&r));
     }
     p[G_NR] = 1e6f;
-    if (aug && NEAR > 0 && ru(&r) < NEAR) {   /* (the last of the draws: without it all others are the same) */
+    if (aug && GNEAR > 0 && ru(&r) < GNEAR) {   /* (the last of the draws: without it all others are the same) */
         const double h = (double)S / 2, hi = NHI > 0 && NHI / GUM < h ? NHI / GUM : h, lo = NLO / GUM < hi ? NLO / GUM : hi, R = lo * pow(hi / lo, ru(&r));
         for (int a = 0; a < 3; a++) p[G_NC + a] = (float)(R + ru(&r) * (2 * (h - R)));
         p[G_NR] = (float)R, p[G_NO] = (float)(rn(&r) & 1);
@@ -271,7 +271,7 @@ static gwin gmake(const crop_ *w, const crop_ *w2, int64_t B, const float *par_,
     gwin o = {0};
     nt T = aug ? nt_input_ref(NT_F32, 4, (int64_t[]){3, B, h, h}, rnd) : nt_const(0), Tw = aug && LOOK ? nt_input_ref(NT_F32, 4, (int64_t[]){3, B, LOOK / 2, LOOK / 2}, rnd + 3 * B * h * h) : nt_const(0);
     nt fg, x = view(nt_input_ref(NT_U8, 1, (int64_t[]){B * E3}, w->ct), P, I, B, GE, S, G_P, G_D, 0, T, 0, aug, &fg);
-    const int nr = aug && NEAR > 0;
+    const int nr = aug && GNEAR > 0;
     if (nr) {   /* before greys, noise and damage: these go over both alike. The other box comes in over the ball's rim, nothing at once */
         nt e = nearby(P, B, h, 2, .5), no = COL(G_NO), f2;
         if (w2) { nt y = view(nt_input_ref(NT_U8, 1, (int64_t[]){B * E3}, w2->ct), P, I, B, GE, S, G_P, G_D, 0, T, 0, aug, &f2); e = nt_where(nt_gt(no, nt_const(.5)), e, nt_cast(nt_gt(e, nt_const(.5)), NT_F32)), x = nt_add(nt_mul(x, e), nt_mul(nt_mul(y, no), nt_sub(nt_const(1), e))); }

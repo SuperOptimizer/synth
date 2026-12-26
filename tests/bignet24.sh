@@ -61,6 +61,7 @@ awk '/turn to turn/ { ok = $7 > 255 && $11 < 290 } END { exit !ok }' $T/ws.log |
 #    (against the window's own mean way: this spiral is even everywhere; and a smaller middle)
 out/bignet window $T/n/net.nwc $T/vl $T/wv.tsv --sides 96 --outer 128 --n 1 --rad 24 --uneven .3 --split 1000,2000 --mid 16 > $T/wv.log 2>&1 || { tail -3 $T/wv.log; fail "window --uneven"; }
 awk -F'\t' '$4 != "net" { next } $2 == "plain" { a = $5 ":" $17 ":" $20 } $2 == "plain even" { b = $5 ":" $17 ":" $20 } $2 == "plain pressed" { c = $5 ":" $17 ":" $20 } $2 ~ /^plain (narrower|wider)/ { bad = 1 } END { exit !(a != "" && a == b && a == c && !bad) }' $T/wv.tsv || fail "--uneven"
+"$P" tools/bigscore.py n=$T/wv.tsv > $T/wv.txt && grep -q "^plain even: 1 places" $T/wv.txt || fail "bigscore.py on a file with no uneven places"
 [ "$(awk -F'\t' '$2 == "plain" && $4 == "net" { print $5 }' $T/wv.tsv)" -lt "$(awk -F'\t' '$2 == "plain" && $4 == "net" { print $5 }' $T/w0.tsv)" ] || fail "--mid"
 # 6. tiles: a scan at the net's voxel, turned about, and one twice as coarse
 out/bignet tiles $T/n/net.nwc $T/v/ct.u8 136 136 136 $T/vt --tile 64 --overlap 16 --margin 8 --tta 0,13 > $T/t.log 2>&1 || { tail -3 $T/t.log; fail tiles; }

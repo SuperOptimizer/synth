@@ -632,7 +632,7 @@ static void bopts(int argc, char **argv, int i0)
             {"--minutes", .d = &O.mins}, {"--warmup", .l = &O.warm}, {"--hard", .d = &HARD}, {"--touch", .d = &TOUCH}, {"--gap", .d = &GAP}, {"--circ", .d = &CIRC}, {"--perm", .i = &PERM}, {"--grey", .i = &GREY}, {"--val-n", .i = &VN},
             {"--val-every", .l = &O.ve}, {"--save", .l = &O.save}, {"--workers", .i = &O.nw}, {"--fixed", .i = &FIXED}, {"--serve", .i = &SERVE}, {"--pool", .i = &NPOOL}, {"--fresh", .i = &FRESH}, {"--round", .i = &ROUND}, {"--wd", .d = &O.wd}, {"--eps", .d = &O.eps}, {"--ema", .d = &O.ema},
             {"--keep", .i = &KEEP}, {"--watch", .i = &WATCH}, {"--flat", .d = &FLAT}, {"--flat-steps", .i = &FLATN}, {"--hot", .d = &HOT}, {"--hotw", .d = &HOTW}, {"--cut", .d = &CUT}, {"--far", .d = &FAR}, {"--infer", .i = &O.infer},
-            {"--um", .d = &GUM}, {"--look", .i = &LOOK}, {"--lookum", .d = &WUM}, {"--card", .i = &CARD}, {"--slots", .i = &NSLOT}, {"--near", .d = &NEAR}};
+            {"--um", .d = &GUM}, {"--look", .i = &LOOK}, {"--lookum", .d = &WUM}, {"--card", .i = &CARD}, {"--slots", .i = &NSLOT}, {"--near", .d = &GNEAR}};
         size_t k = 0;
         for (; k < sizeof Q / sizeof *Q && strcmp(a, Q[k].n); k++) ;
         if (k < sizeof Q / sizeof *Q) { if (Q[k].d) *Q[k].d = atof(v); if (Q[k].l) *Q[k].l = atoll(v); if (Q[k].i) *Q[k].i = atoi(v); }
@@ -646,7 +646,7 @@ static void bopts(int argc, char **argv, int i0)
         else if (!strcmp(a, "--seed")) SEED = strtoull(v, nullptr, 10);
         else if (strcmp(a, "--scale") || sscanf(v, "%lf,%lf", &SLO, &SHI) != 2 || SLO <= 0 || SHI < SLO) die("option", a);
     }
-    if (LV < 2 || BATCH < 1 || BATCH > 64 || O.nw < 1 || O.nw > 64 || STEPS < 1 || O.save < 1 || O.ve < 1 || (ATT && ATW % 48) || SERVE < 1 || (!CARD && SERVE > (PERM ? 48 : 8)) || NSLOT < 2 || NSLOT > 64 || KEEP < 1 || KEEP > 64 || (KEEP > 1 && (!CARD || !PERM)) || LOOK % 16 || (LOOK && (!ATT || !CARD)) || (CE > 2 && !CARD) || NEAR < 0 || NEAR > 1 || (NEAR > 0 && (!CARD || LOOK))) die("bad settings", nullptr);
+    if (LV < 2 || BATCH < 1 || BATCH > 64 || O.nw < 1 || O.nw > 64 || STEPS < 1 || O.save < 1 || O.ve < 1 || (ATT && ATW % 48) || SERVE < 1 || (!CARD && SERVE > (PERM ? 48 : 8)) || NSLOT < 2 || NSLOT > 64 || KEEP < 1 || KEEP > 64 || (KEEP > 1 && (!CARD || !PERM)) || LOOK % 16 || (LOOK && (!ATT || !CARD)) || (CE > 2 && !CARD) || GNEAR < 0 || GNEAR > 1 || (GNEAR > 0 && (!CARD || LOOK))) die("bad settings", nullptr);
     cells(), bside(O.side);
 }
 static void bconf(const char *ckpt, int write)
@@ -687,7 +687,7 @@ static void bready(const char *ckpt)
     float ms[2] = {0}, *sink = xm(4 * (size_t)H3);
     nt fg;
     memset(u, 0, (size_t)S3), nt_step_begin(), nt_out(LOOK ? bnetf(folded(u, ms, 1, S), folded(u, ms, 1, LOOK), 1).ph : anet(u, ms, 1, &fg).ph, sink), netload(ckpt), nt_step_end(), free(sink), nt_host_free(u);
-    for (int i = 0; i < NR && NEAR > 0 && !strcmp(ckpt, "-"); i++) if (!strcmp(REG[i].nm, "in.b")) {   /* a new net's biases are 0, an empty cell is 0 at every level, and each cellnorm on its way multiplies its gradient by 300: with half a window emptied by --near the first step's was no number */
+    for (int i = 0; i < NR && GNEAR > 0 && !strcmp(ckpt, "-"); i++) if (!strcmp(REG[i].nm, "in.b")) {   /* a new net's biases are 0, an empty cell is 0 at every level, and each cellnorm on its way multiplies its gradient by 300: with half a window emptied by --near the first step's was no number */
         float v[2048];
         for (int k = 0; k < EW[0] && k < 2048; k++) { uint64_t r = SEED * 1000 + 11 + (uint64_t)k * 7919; v[k] = (float)((ru(&r) + ru(&r) + ru(&r) - 1.5) * .2); }
         nt_param_set(REG[i].p, v);
@@ -776,7 +776,7 @@ static void gdraws(const crop_ *w, guse *u, int64_t s, double conv_)
 /* another box's crops for --near's windows of step s: a slot that no loader touches before this step is over (its next batch is the one it holds). None (the first steps, --serve 1): nothing lies beyond */
 static const crop_ *gother(guse *u, int64_t s)
 {
-    if (NEAR <= 0) return nullptr;
+    if (GNEAR <= 0) return nullptr;
     for (int64_t t = s + 1; t < s + NSLOT; t++) if (t - NSLOT >= SFROM && gid(t) == gid(t - NSLOT)) return &GS[t % NSLOT].w;
     for (int64_t b = 0; b < BATCH; b++) u->p[b * NG + G_NO] = 0;
     return &GS[s % NSLOT].w;
@@ -1396,8 +1396,8 @@ static int cmd_btiles(int argc, char **argv)
 static int gdump(char **argv)
 {
     blist(argv[2], 0), gsize(), mkdir(argv[3], 0755), BATCH = 1;
-    crop_ w = cropalloc(1), w2 = NEAR > 0 ? cropalloc(1) : (crop_){0};
-    const crop_ *o2 = NEAR > 0 ? &w2 : nullptr;
+    crop_ w = cropalloc(1), w2 = GNEAR > 0 ? cropalloc(1) : (crop_){0};
+    const crop_ *o2 = GNEAR > 0 ? &w2 : nullptr;
     guse use = gusealloc();
     float *t = xm(4 * (size_t)H3), *lab = xm(4 * NLAB * (size_t)H3), *pap = xm(4 * (size_t)H3), *hot = xm(4 * (size_t)H3), ms[2];
     uint8_t *u = xm((size_t)S3), *wd = LOOK ? xm((size_t)LOOK * (size_t)LOOK * (size_t)LOOK) : nullptr;

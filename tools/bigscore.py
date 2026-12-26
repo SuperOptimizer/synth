@@ -29,7 +29,9 @@ order.sort(key=lambda w: w.startswith("distance")); rng = np.random.default_rng(
 Q = (("off, 12 voxels", "off12", "n12"), ("off, 32", "off32", "n32"), ("off, 64", "off64", "n64"), ("next sheet wrong", None, "next_n"),
      ("not sure of the next", ("next_n", "sure_n"), "next_n"), ("wrong where sure", ("sure_n", "sure_right"), "sure_n"), ("wrong, else distance", ("next_n", "mixed_right"), "next_n"), ("turns counted / true", "kept", "turns"))
 for p in places:
-    W = [w for w in order if (p, w) in D]; V = sorted(set.intersection(*[set(D[p, w]) for w in W])); G = np.array([v % per if per else v for v in V]); U = np.unique(G)
+    W = [w for w in order if (p, w) in D]
+    if not W: continue   # (a kind that no window has)
+    V = sorted(set.intersection(*[set(D[p, w]) for w in W])); G = np.array([v % per if per else v for v in V]); U = np.unique(G)
     if not V: continue
     B = rng.integers(0, len(U), (1000, len(U))); M = np.stack([(B == i).sum(1) for i in range(len(U))], 1)[:, np.searchsorted(U, G)]; print(f"\n{p}: {len(V)} places in {len(U)} groups; share wrong, +- its error; behind it the difference to {W[0]}")
     Q_ = [q for q in Q if not isinstance(q[1], tuple) or all(q[1][1] in D[p, w][v] for w in W for v in V)]; print(" " * 24 + "".join(f"{q[0]:>32s}" for q in Q_))
