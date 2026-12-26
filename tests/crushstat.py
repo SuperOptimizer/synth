@@ -5,6 +5,13 @@ def load(p):
     f = lambda o, c: np.frombuffer(b, '<f4', c, o)
     return dict(nu=nu, nv=nv, h=h, th=th, x=f(256, 3*n).reshape(nu, nv, 3).astype('f8'), t=f(256+12*n, n).reshape(nu, nv), T=f(256+16*n, n).reshape(nu, nv), press=f(256+24*n, n).reshape(nu, nv), q=np.frombuffer(b, 'u1', n, 256+28*n).reshape(nu, nv))
 a, b = load(sys.argv[1]), load(sys.argv[2]); h = a['h']
+if '--pockets' in sys.argv:   # crushstat.py ROLLED CRUSHED --pockets CRUSHED_WITH PAD: the gaps, and the thickness that is written
+    from scipy.spatial import cKDTree
+    c, pad = load(sys.argv[4]), float(sys.argv[5])
+    def apart(s):   # from every point to the nearest one of another turn
+        Q = s['x'].reshape(-1, 3); i = np.arange(len(Q)) // s['nv']; d, k = cKDTree(Q).query(Q, 60); far = abs(i[k] - i[:, None]) > 8; return np.nanpercentile(np.where(far.any(1), d[np.arange(len(Q)), far.argmax(1)], np.nan), 95)
+    p, q = apart(b), apart(c); assert abs(a['th'] / c['th'] - pad) < 1e-6 and b['th'] == c['th'] and c['t'].max() <= a['t'].max() / pad * 1.0001, (a['th'], c['th'], c['t'].max()); assert q > p + .1, (p, q)
+    print(f"ok: a twentieth of the gaps is over {p:.2f} mm wide, with pockets {q:.2f}; written {np.median(c['t'] / a['t']):.2f} times as thick as it came"); sys.exit()
 def area(s):
     x = s['x']; k = (s['q'][:-1, :-1] & 1) == 0; d = x[1:, 1:] - x[:-1, :-1]; w = lambda e: np.linalg.norm(np.cross(e, d), axis=-1) / 2
     return (w(x[1:, :-1] - x[:-1, :-1]) + w(x[:-1, 1:] - x[:-1, :-1])) * k

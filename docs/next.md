@@ -29,7 +29,7 @@ Steps 1 and 2 fit on the card side by side; that saves hours only if neither slo
 
 ### 1. A full-size scroll
 
-    ROLL="--radius 24 --mm-high 200 --thick .115 --pitch .165" STYLE=none sh make.sh /data/full 11
+    ROLL="--radius 24 --mm-high 200" STYLE=none sh make.sh /data/full 11
 
 22 million points, 119 turns. On the laptop, shared with other work: rolled in 30 s, the exact test for crossings 3.6 minutes on the CPU (it runs twice, slower on a crushed scroll), the crush's first 12 of 239 steps at .54 s a round. The smaller crush below took 46 rounds a step: 11,000 rounds,
 so 1.7 hours at that pace, more as contacts multiply. It saves itself every 20 steps.
@@ -105,7 +105,7 @@ The same command goes on to fetch the five real boxes and score all arms and WSM
 | new loses to old | our shapes or damage are wrong | parted layers and strands first (docs/questions.md, "What still looks wrong") |
 | any arm beats WSM v3 | not expected from 3 hours of a small net | a second seed before a word is said about it |
 
-**For the next crushed scrolls:** the crush presses sheets on each other at their bare thickness (.107 mm in the middle, less where it gives), so pressed places come out 93 to 102 um from sheet to sheet, against 132 to 165 in real ones, whose loosened papyrus takes up that room. Tonight's scrolls are widened afterwards (`tools/spread.py`). New ones should be crushed with sheets whose contact thickness is .13 to .16 mm, changing from place to place, while `t` stays the papyrus' own; not tried yet.
+**For the next crushed scrolls:** the crush pressed sheets on each other at their bare thickness, so pressed places came out 93 to 102 um from sheet to sheet, against 132 to 165 in real ones, whose loosened papyrus takes up that room. Tonight's scrolls were widened afterwards (`tools/spread.py`). New ones are rolled and crushed as sheets 1.6 times as thick as their papyrus (`roll --pad 1.6`, `crush --pad 1.6`; `make.sh` does both), and written with the papyrus' own thickness; `docs/design.md`, "Pressed as loosened papyrus". They need no `spread.py`.
 
 **What is likely to hold it back:** real sheets part into strands and ours do not; real scans are coded with loss in cubes of 16^3, whose faces show, and our boxes, painted ones too, have none; the .3 mm between points cannot carry the finest crinkles of real papyrus.
 

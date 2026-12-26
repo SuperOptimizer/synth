@@ -14,6 +14,8 @@ for k in plain tight loose hollow oval bent; do
 done
 echo "== an oval core: the thick places of the joins find their room"; out/roll $O/k.scr --seed 105 --like oval --turns 12 --mm-high 24 --thick .15 --pitch .2 >/dev/null; out/cross $O/k.scr | tee $O/k.txt | grep nearest
 awk '/two half thicknesses/ { for (i = 1; i <= NF; i++) if ($i == "thicknesses") ok = $(i + 1) > .93 } END { exit !ok }' $O/k.txt
+echo "== rolled as sheets 1.6 times as thick"; out/roll $O/k.scr --seed 7 --turns 12 --mm-high 24 --pad 1.6 >$O/k.txt; out/cross $O/k.scr | grep -x "crossings 0"; "$PY" tests/roll_check.py $O/k.scr
+awk '$1 == "thick" { t = $2 } $1 == "pitch" { p = $2 } END { exit !(t > 1.6 * .085 && t < 1.6 * .125 && p > t && p < 1.5 * t) }' $O/k.txt
 echo "== 40 turns"; out/roll $O/m.scr --seed 3 --turns 40 --mm-high 60 >/dev/null; "$PY" tests/roll_check.py $O/m.scr
 echo "== coarse"; out/roll $O/m.scr --seed 4 --turns 10 --mm-high 60 --step 1.2 --core 4 >/dev/null; "$PY" tests/roll_check.py $O/m.scr --exact
 broken() {   # IN SEED DIALS..: broken twice alike, nothing crossing

@@ -2,31 +2,32 @@
 # make.sh OUT SEED: one whole scroll and its boxes: roll, crush, cross, breakup, cross, render, and paint if there is a net. The same command again goes on where it stopped; what is there is kept.
 #   OUT/S.scr rolled, C.scr crushed, B.scr broken: the scroll; OUT/simple-UM/NNN: rendered boxes; OUT/painted-UM/NNN: painted ones that moved no sheet; OUT/boxes.txt: every good box, a line each, as `cube train` takes them
 # Environment (defaults: full size)
-#   ROLL "--radius 24 --mm-high 200", CRUSH "", BREAK "": more words for these programs
+#   ROLL "--radius 24 --mm-high 200", CRUSH "", BREAK "", RENDER "--fray 1": more words for these programs
+#   PAD 1.6: rolled and crushed as sheets so many times as thick as their papyrus (1: at its bare thickness)
 #   UMS "9.6 2.4", BOXES 24 of each, SIDE 256: the boxes; STYLE: a file of styles/ for both sizes, or none (the renderer's defaults), or nothing: one drawn by the seed, never of a scroll of the ladder
 #   NET: a trained painter.net (docs/painter.md), PSTYLE: its style (else drawn by the seed); painted boxes only at the net's own voxel size, PUMS "9.6"
 #   GPU: words before every program on the GPU (a lock); STINT: crush saves and lets go of the GPU every so many seconds (0: never); MCCDIR, and NWC for NET, as for build.sh; NOBUILD=1; PYTHON: with numpy and scipy (NET only)
 set -eu
-[ $# = 2 ] || { sed -n '2,9s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+[ $# = 2 ] || { sed -n '2,10s/^# \{0,1\}//p' "$0" >&2; exit 2; }
 mkdir -p "$1"; O=$(cd "$1" && pwd) SEED=$2; [ -z "${NET:-}" ] || NET=$(cd "$(dirname "$NET")" && pwd)/$(basename "$NET"); [ -z "${STYLE:-}" ] || [ "$STYLE" = none ] || STYLE=$(cd "$(dirname "$STYLE")" && pwd)/$(basename "$STYLE")
 cd "$(dirname "$0")"
 case $(uname -s) in Linux) ;; *) O=$(cygpath -m "$O"); [ -z "${NET:-}" ] || NET=$(cygpath -m "$NET"); [ -z "${STYLE:-}" ] || [ "$STYLE" = none ] || STYLE=$(cygpath -m "$STYLE") ;; esac
-: "${ROLL=--radius 24 --mm-high 200}" "${CRUSH:=}" "${BREAK:=}" "${UMS:=9.6 2.4}" "${PUMS:=9.6}" "${BOXES:=24}" "${SIDE:=256}" "${STYLE:=}" "${NET:=}" "${PSTYLE:=}" "${GPU:=}" "${STINT:=0}" "${PYTHON:=python3}"
+: "${ROLL=--radius 24 --mm-high 200}" "${CRUSH:=}" "${PAD:=1.6}" "${BREAK:=}" "${RENDER=--fray 1}" "${UMS:=9.6 2.4}" "${PUMS:=9.6}" "${BOXES:=24}" "${SIDE:=256}" "${STYLE:=}" "${NET:=}" "${PSTYLE:=}" "${GPU:=}" "${STINT:=0}" "${PYTHON:=python3}"
 say() { echo "make: $(date +%H:%M:%S) $*"; }
 end() { say "$1 failed:"; tail -5 "$2"; exit 1; }
-said="seed $SEED roll $ROLL crush $CRUSH break $BREAK"   # a folder belongs to one scroll
+said="seed $SEED roll $ROLL crush $CRUSH break $BREAK pad $PAD"   # a folder belongs to one scroll
 [ ! -e "$O/what.txt" ] || [ "$(cat "$O/what.txt")" = "$said" ] || { say "$O holds another scroll: $(cat "$O/what.txt")"; exit 2; }
 echo "$said" > "$O/what.txt"
 [ -n "${NOBUILD:-}" ] || sh build.sh roll crush cross breakup boxes render ${NET:+paint}
 sound() { [ -e "$O/$1.ok" ] || { out/cross "$O/$1.scr" > "$O/$1.cross" 2>&1 || end "cross: $1.scr crosses itself, or" "$O/$1.cross"; grep -E '^(crossings|nearest)' "$O/$1.cross"; : > "$O/$1.ok"; }; }
 # shellcheck disable=SC2086
-if [ ! -e "$O/S.scr" ]; then say roll; out/roll "$O/part.scr" --seed "$SEED" $ROLL > "$O/roll.txt" 2>&1 || end roll "$O/roll.txt"; mv "$O/part.scr" "$O/S.scr"; grep -E '^(points|length|turns|pitch)' "$O/roll.txt" | tr '\n' ' '; echo; fi
+if [ ! -e "$O/S.scr" ]; then say roll; out/roll "$O/part.scr" --seed "$SEED" --pad "$PAD" $ROLL > "$O/roll.txt" 2>&1 || end roll "$O/roll.txt"; mv "$O/part.scr" "$O/S.scr"; grep -E '^(points|length|turns|pitch)' "$O/roll.txt" | tr '\n' ' '; echo; fi
 if [ ! -e "$O/C.scr" ]; then
   say crush; [ "$STINT" = 0 ] && t="" || t="--seconds $STINT"
   while :; do
     [ -e "$O/ck" ] && r="--resume $O/ck" || r=""
     # shellcheck disable=SC2086
-    $GPU out/crush "$O/S.scr" "$O/part.scr" --seed "$SEED" --ckpt "$O/ck" --every 20 $t $r $CRUSH >> "$O/crush.txt" 2>&1 && break
+    $GPU out/crush "$O/S.scr" "$O/part.scr" --seed "$SEED" --ckpt "$O/ck" --every 20 $t $r --pad "$PAD" $CRUSH >> "$O/crush.txt" 2>&1 && break
     e=$?; [ $e = 3 ] || end "crush (exit $e)" "$O/crush.txt"; say "$(grep '^step' "$O/crush.txt" | tail -1 | cut -c1-90)"
   done
   mv "$O/part.scr" "$O/C.scr"; rm -f "$O/ck"; tail -1 "$O/crush.txt"
@@ -44,7 +45,7 @@ for um in $UMS; do
     while read -r p r; do [ -e "$p/box.txt" ] || echo "$p $r" >> "$d/todo.txt"; done < "$d/list.txt"
     say "render: $(wc -l < "$d/todo.txt") boxes at $um um${y:+, $y}"
     # shellcheck disable=SC2086
-    $GPU out/render "$O/B.scr" --list "$d/todo.txt" --um "$um" --labels 1 ${y:+--style "$y"} > "$d/log.txt" 2>&1 || end render "$d/log.txt"
+    $GPU out/render "$O/B.scr" --list "$d/todo.txt" --um "$um" --labels 1 $RENDER ${y:+--style "$y"} > "$d/log.txt" 2>&1 || end render "$d/log.txt"
     : > "$d/done"
   fi
   case " $PUMS " in *" $um "*) ;; *) continue ;; esac
