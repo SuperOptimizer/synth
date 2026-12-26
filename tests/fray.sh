@@ -60,6 +60,16 @@ printf 'touch 1.2\npress_gap 120\n' > "$O/touch.txt"
 r "$O/s.scr" "$O/x" --um 9.6 --org 2,.4,1.6 --n 48,64,64 --fray 1 --style "$O/touch.txt" --leaves "$O/stl.scr"; "$PY" tests/leaves_check.py "$O/stl.scr" "out/cross$X"
 r "$O/f.scr" "$O/x" --um 9.6 --org 2,-1,-1 --n 32,96,96 --fray 1 --style "$O/touch.txt" --leaves "$O/ftl.scr"; "$PY" tests/leaves_check.py "$O/ftl.scr" "out/cross$X"
 r "$O/s.scr" "$O/t" --um 9.6 --org 2.0352,.4224,1.6128 --n 16,64,64 --labels 1 --fray 1 --style "$O/touch.txt"
+# lines that waver and stop: nothing crosses, the turns are those of a whole line within a twentieth
+printf 'press 1\npress_line 30\npress_break 1\n' > "$O/break.txt"; printf 'press 1\npress_line 30\n' > "$O/whole.txt"
+r "$O/s.scr" "$O/x" --um 9.6 --org 2,.4,1.6 --n 48,64,64 --fray 1 --style "$O/break.txt" --leaves "$O/sbl.scr"; "$PY" tests/leaves_check.py "$O/sbl.scr" "out/cross$X"
+r "$O/f.scr" "$O/x" --um 9.6 --org 2,-1,-1 --n 32,96,96 --fray 1 --style "$O/break.txt" --leaves "$O/fbl.scr"; "$PY" tests/leaves_check.py "$O/fbl.scr" "out/cross$X"
+for i in break whole; do r "$O/s.scr" "$O/$i" --um 9.6 --org 2.0352,.4224,1.6128 --n 16,64,64 --labels 1 --fray 1 --style "$O/$i.txt"; done
+"$PY" - "$O/break" "$O/whole" <<'P'
+import sys, numpy as np
+(b, tb), (w, tw) = (((np.fromfile(d + "/m.u8", "u1") & 1) > 0, np.fromfile(d + "/T.f32", "<f4")) for d in sys.argv[1:]); f = b & w & np.isfinite(tb) & np.isfinite(tw); e = np.percentile(abs(tb - tw)[f], [50, 99]); print(f"broken lines: papyrus {w.mean():.3f} -> {b.mean():.3f}, turns {e[0]:.3f} apart in the middle, {e[1]:.3f} at 99 %: ok")
+assert f.sum() > 1000 and e[0] < .05 and b.mean() > w.mean() - .06, "press_break"
+P
 # lines along the fibres and holes in the papyrus: the picture alone changes, and a hole says so in m.u8 (128) and keeps its turn
 printf 'fibres 2\nholes 2.5\n' > "$O/holes.txt"; r "$O/s.scr" "$O/h" --um 9.6 --org 2.0352,.4224,1.6128 --n 16,64,64 --labels 1 --fray 1 --style "$O/holes.txt"
 for f in T.f32 ph.f32 uv.f32 w.f32 n.i8 see.u8; do cmp "$O/a/$f" "$O/h/$f"; done
