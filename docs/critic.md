@@ -241,6 +241,22 @@ How much is pressed solid, these 62 boxes: mean .54, over 80/90/95 % .18/.07/.03
 
 One real box is not what it is taken for: in PHercMANB_20260323_L2_r4 the solid places are a bright even body, not papyrus. It is one of 161 and lies on the real side of both drawings alike.
 
+### Does a critic that sees further see more? (.86 mm against .43 mm, 16:48 UTC)
+
+The same drawing (c1c1561), boxes, parts and steps (1500 and 3000); the cube an answer hangs on is .86 mm wide in place of .43, read from voxels of 19.2 um. Paired, scans drawn anew:
+
+| share of papyrus in the cube | .43 mm | .86 mm | difference |
+|---|---|---|---|
+| all places | .895 | .912 | +.017 +- .011 |
+| under half | .878 | .915 | **+.037 +- .014** |
+| half to 80 % | .901 | .921 | +.020 +- .014 |
+| over 80 % | .908 | .901 | -.007 +- .016 |
+| over 95 % | .896 | .855 | -.042 +- .072 |
+
+**In solid ground the wider view adds nothing that can be measured,** so what gives ours away there lies within .43 mm. In loose ground it adds a little: how sheets and gaps lie over more than half a millimetre. The last line says next to nothing: only five of our boxes have a cube of .86 mm that is over 95 % papyrus. That takes the rolls pressed twice. (The real boxes were read from their middle 320^3, for room on the laptop's disk; the shares are those of each critic's own cube.) The .43 mm view stays the one that is followed.
+
+A critic's part takes 3.5 minutes for 1500 steps on the laptop's RTX 5080, with reading and scoring; 12 such slots took 50 minutes of the card.
+
 ### Painted boxes (11:06 UTC)
 
 23 of our boxes (drawing of 25 December), unpainted and painted by three painters (docs/painter.md), critics trained afresh on each. The gain is paired, box by box; its error comes from drawing boxes and scans anew and leaves out what another start of the critic would change.
