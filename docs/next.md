@@ -308,6 +308,19 @@ Order: `simple`, `frayed`, `old`, `painted`, each as soon as its boxes are there
         - *Moved* now means between the control and 100. If the lines still differ there by more than two errors, the test stays open in name, and it is said which way they moved and by how much.
         - What the noise alone does is the control less the boxes as they are, for every net, and is reported as its own share.
         - `proof-1` waits for it. If ours lose less than .22 a point against the control, `proof-1` is talked over before it starts.
+    - **The control, read (18:17 UTC): the slope does it, not the noise; in name the test stays open.** The same 6,550 solid and 12,250 loose ways, wrong %:
+
+        | | solid: as is | control | 50 | 100 | 100 less control | loose: control | 100 |
+        |---|---|---|---|---|---|---|---|
+        | layers lead off | 8.7 | 6.4 | 19.1 | 37.6 | **+31.2** +- 4.2 (`A`) | 2.7 | 23.4 |
+        | ours | 11.2 | 8.8 | 22.8 | 41.2 | **+32.4** +- 4.2 | 4.5 | 25.6 |
+        | v3 | 1.8 | 2.4 | 3.5 | 8.5 | **+6.0** +- 2.7 | 4.6 | 10.8 |
+        | `blurm-1` | 7.5 | 5.7 | 20.9 | 39.3 | +33.5 +- 4.5 | 3.9 | 25.9 |
+
+        - Ours lose 1.04 +- .09 for a point of `A` (mark .22) and .84 a point more than v3 (mark .11). v3's rise stays between its marks of 3 and 9 points.
+        - The noise alone makes the boxes a little easier for ours (-2.4 +- .9 points in solid places) and no different for v3 (+.7 +- 1.2).
+        - *Why open:* lines on the reduced picture differ between the control and 100 by more than two errors: .1 mm on -.010 +- .003 of .286, .4 mm on -.021 +- .003 of .078. The greys do not. Two points against lines as the cause, both thought of afterwards: they fall more the farther along, as a slant must make them; and at 100 they are no weaker than in the boxes as they are, where ours have 11 % wrong.
+        - `proof-1` may start.
     - *The size of the slant* is not taken from the ladder. It is measured on scrolls outside it, with traces that neither UFSM nor v3 made; how, is said here before the drawing that counts.
     - If shown, the slant goes into the drawing with a mark from those scrolls, and then `allm-1`. If refuted, `allm-1` as it is, once the seams' rule lets it.
 - **askew, learned** (`proof-1`, a short training; mark written 26 December 2026, 17:31 UTC, before a box of it is drawn): can a net learn that the layers do not tell the sheet, and does that help on real ground? `blurm-1` goes on (`cube train --from`) for 10,000 steps, batch 2, lr 2e-4, seed 1, on 96 boxes of eight rolls that are not held back, in the drawing now on main, every place with a slant of its own from a spread measured outside the ladder. `blurm-1` and not `redrawnm-1`: it is better in solid places of 203 and 216 (7.5 and 17.7 % wrong) and on the ladder (34.6 and 36.1).
