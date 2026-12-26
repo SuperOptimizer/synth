@@ -9,6 +9,7 @@ One file type for scrolls, `NAME.scr` (`include/scroll.h`), and one for boxes. C
     render IN.scr OUTDIR --um 9.6|2.4 --org Z,Y,X --n NZ,NY,NX [--style FILE --seed N] [--labels 1]
     boxes  IN.scr DIR --n COUNT --um U --side VOXELS --seed N                where to render: lines for render --list, each box round a random place of the sheet
     paint  SIMPLEDIR OUTDIR --net FILE --style NAME [--seed N]               the look of real CT on a simple render; the seed is the scroll's own unless given
+    critic train|score|maps LIST ..                                          real or ours, for every place of a box (docs/critic.md); it sees real CT, so no unrolling net learns from it
     cube   train|tiles ..                                                    the unrolling net; `tiles` writes max's `wsm tiles` files
 
 `make.sh OUT SEED` runs them all, from a seed to a list of boxes.

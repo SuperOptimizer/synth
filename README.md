@@ -12,7 +12,7 @@ throughout, so the labels are exact. There is no ink in here.
 
     MCCDIR=.. NWC=.. sh build.sh                       # mcc and mcuda: github.com/SuperOptimizer/microc; the nets also need a built nwc (github.com/SuperOptimizer/nwc)
     sh make.sh OUT SEED                                # roll, crush, test for crossings, break, test again, draw boxes at 9.6 and 2.4 um; paint them too with NET=painter.net
-    MCCDIR=.. NWC=.. PYTHON=.. sh tests/run.sh         # every quick test, CPU only: 13 minutes on 6 threads
+    MCCDIR=.. NWC=.. PYTHON=.. sh tests/run.sh         # every quick test, CPU only: 17 minutes on 6 threads
 
 `make.sh` goes on where it stopped; its first lines list the settings (size, boxes, style). The default size is a whole roll, 48 mm across and 200 mm high, and takes a card hours; a small one takes a minute:
 
@@ -27,6 +27,7 @@ throughout, so the labels are exact. There is no ink in here.
 | breakup | cracks, holes, parted layers, fused sheets, flakes | real sheets part into many thin strands, ours hardly: the plainest difference to real CT |
 | render | exact labels, tested against formulas; 256^3 at 9.6 um in 1 - 1.6 s on the laptop | |
 | paint | trains, draws, moves no sheet in 12 of 12 crushed boxes | trained for minutes only; its pictures are still told from real ones at once |
+| critic | tells ours from real CT place by place, shows the worst places and scores versions: .89 now, .5 would be not at all | its guards not tested to the end; 2.4 um |
 | cube net | trains on these boxes, .17 s a step; writes the tiles max's unroller reads | no real training on crushed scrolls yet, so **nothing here has unwrapped anything real** |
 | slice net | | not begun |
 | ladder | five real boxes, a frozen rule, WSM v3's figures | our nets' figures |
