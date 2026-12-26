@@ -251,6 +251,20 @@ One real box is not what it is taken for: in PHercMANB_20260323_L2_r4 the solid 
 - The rule for stuck critics stands: under .6 on seen boxes, again with the next seed.
 - What it goes by: every shape measure of the same places, ours less real by scan, with how often a fault occurs and not from the worst places alone.
 
+*Not trained to the end (20:45 UTC).* Two of the eight critics had their first 1500 steps; the drawing is about to change (docs/next.md: our nets do not see the sheets in solid real papyrus), so the rest would have judged what is replaced. No score of this set is given. The boxes stay, for the reading below.
+
+### Where in the sheet does a drawn solid place give itself away? (what counts, written 20:55 UTC, before a net has answered)
+
+Our unrolling nets find the sheets in our solid ground by something real ground does not have. A critic cannot say what they go by, but it can say at which depth of the sheet ours looks drawn.
+
+- **How:** an answer hangs on .43 mm, about three sheets, so a map of answers cannot part a seam from the inside of a sheet. So the picture is changed at one depth at a time, the same way at every depth, and the critic is asked again. Depth from the exact labels (`ph`): eight bands of an eighth of a turn, 0 the sheet's middle where its two layers of fibres join, 4 the seam. `critic depth`.
+- **Changed:** `grain`: the picture's fine part goes, the grey smoothed within the sheet's plane (sd 56 um) stays. `shade`: that smoothed grey is brought to the grey all round (sd 112 um), the fine part stays. `both`. `up`, `down`: brighter or darker by a tenth of papyrus less air. Each in one band, and in all at once.
+- **Critics:** the four of c1c1561 after 4500 steps, plain, each on scans and rolls it never saw. They come from the drawing before; beside them, for parts 0 and 1, the two begun on this one.
+- **Pieces:** of the 62 boxes of 9b66387 the 37 in which a cube of 192 voxels has over a fifth of its places solid; one piece a box, chosen by the picture alone. Only places over 95 % papyrus in the unaltered picture count, the same ones for every change. c1c1561's own boxes have next to no solid ground (6 of 62 pieces over a twentieth), so they are not read.
+- **Nothing to read** if these critics do not tell the places from real solid ones: AUC under .75.
+- **They go by the seams** if the answer falls more when `both` is done round the seam (bands 3 to 5) than round the joint (7, 0, 1), by over two errors (rolls and scans drawn anew) and 1.5 times or more, and still does when each fall is divided by how much grey was changed. **By the inside** the other way round. **Depth does not matter** if the difference with two errors to either side stays within a third of the mean fall. Else open.
+- *What it cannot say:* a changed band is itself something no papyrus has, at every depth alike; so only the differences between depths count. And what gives ours away to a critic need not be what our unrolling nets hold on to: that is asked of the nets themselves (docs/next.md, "both ends of it").
+
 ### Does a critic that sees further see more? (.86 mm against .43 mm, 16:48 UTC)
 
 The same drawing (c1c1561), boxes, parts and steps (1500 and 3000); the cube an answer hangs on is .86 mm wide in place of .43, read from voxels of 19.2 um. Paired, scans drawn anew:
