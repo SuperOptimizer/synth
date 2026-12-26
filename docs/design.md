@@ -336,6 +336,31 @@ Against `askew .01`, paired by box: at 50 greys, lines and shades stay but for l
 - The traces wander too, so the real rows are too steep by an unknown share; where WSM v3 holds the trace's sheet they are 42 and 134 in solid and 30 and 81 in loose places (middle and 90th, 1.15 mm).
 - Lines, shades and seams of this setting against real papyrus are not measured yet.
 
+### Less even stacking, on paper (26 December 2026; not built)
+
+One whole turn away the direction of the fibres tells the layer in our drawing (.75 of the ways that end on fibres end on the same family; by chance .5), in real papyrus hardly (.52). Why, and what to draw?
+
+*What was measured.* For pairs of points on fibres, one above the other: how many turns v3 counts between them, whether they are of one family, and how far apart they lie. 27 real boxes in solid ground (18 scrolls), 39 in loose (20 scrolls); of ours 40 and 48, all from two rolls, read by v3 too and with the points put off by 15 um as traces are.
+
+| | .5 turn | 1 | 1.5 | 2 | a turn's height within a box, sd of the logarithm |
+|---|---|---|---|---|---|
+| real, solid | .09 | .62 | .36 | .71 | .24 |
+| ours, solid | .13 | .87 | .15 | .87 | .16 |
+| real, loose | .12 | .63 | .33 | .69 | .30 |
+| ours, loose | .12 | .85 | .17 | .80 | .21 |
+
+*What it says*, held against a pile of sheets on paper:
+- **Nothing wanders off.** By the count the share does not sink from one turn to two, it rises a little (+.10 +- .03, +.05 +- .01; why is not known). Had the order of the layers slipped from turn to turn, it would sink. A single layer lost or swapped here and there would not show in this.
+- **Turns are more unevenly high than ours**, by .18 (solid) and .21 (loose) on top of what we have. That is the part to draw. In loose ground a turn's height says nothing of the next one's (likeness +.06, -.08, -.10 one, two and three turns on), and along the sheet the likeness falls to a third over some .7 mm. For solid ground only 3 real cubes had enough points, so there both are taken from loose ground.
+- **That explains about half of the gap, not all.** On paper a sd of .27 brings .75 down to about .65. The rest (.62 and not .87 by the count itself, where heights play no part) is what points .20 of a turn off their layer would give. If each trace strayed for itself, the share at half a turn would be .19 and not .09. So it is rather whole sheets that lie off the count, the two layers together: v3 counting wrongly over a sheet or more, or evening out heights that are more uneven than it says. In the second case .18 is too little. This cannot be told from these figures.
+- **Not the cause: two layers of unequal thickness.** Even strongly unequal ones (sd .6) leave .95 at one turn. A dial for it was written, and dropped before anything was drawn.
+
+*How it would be drawn.* In the `.scr`, not in render: `tools/spread.py` already stretches a scroll along its radius by a factor that is never negative, so no sheet can cross another, and labels come from the moved sheets, so they stay exact. It would get a second, fine factor: exp(sd x noise), free from turn to turn, over .7 mm along the sheet. Air goes first; where there is none, the sheet itself gets thinner or thicker, as it does today.
+
+*Weak points.* Along the radius is not across the sheet where a fold stands on end, and there it does little. Points lie .3 mm apart, so .7 mm is about the shortest length they carry. A free height each turn adds up over many turns; it has to be drawn back to the mean over some six.
+
+*Cost:* two to three hours of work, one turn of the card for 48 boxes of the two rolls already there, no new roll. *Passed if* `cross` finds nothing, the sd within a box reads .24 and .30 (+- .03) by v3 as real ones do, and the middle height stays.
+
 ### Where real unrolls fail, measured
 
 Faults a centimetre of sheet followed, against the average place; unrolls made with WSM v3 (24 December 2026). The judges lean on networks themselves, and this says where faults are, not why.

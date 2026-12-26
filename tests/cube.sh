@@ -91,6 +91,33 @@ for i in range(6):
     assert (w[k] == v[k]).all() and np.ptp((t - u)[k]) < 1e-3, "another window with --near"; K = k.repeat(2, 0).repeat(2, 1).repeat(2, 2); d = (c != e) & K; assert not d.any(), "the part shown is not the window's"; F.append(k.sum() / (w > 0).sum()); n = (e == 0).mean() - (c == 0).mean(); void += n > .2; other += n < .05
 print("windows shown in part: shares", " ".join(f"{x:.2f}" for x in F), f"; nothing beyond in {void}, another window in {other}"); assert max(F) < .75 and min(F) > .002 and void and other
 EOF
+# the grain: a picture whose layers run 8 degrees off the sheets (every turn climbs with z); an answer that follows the picture scores 1, the true one 0; and where a picture is drawn so in one half alone, --part takes windows there
+"$P" - $T/a $T/off $T/half $T/st 48 << 'EOF'
+import sys, os, shutil, numpy as np
+from scipy.ndimage import map_coordinates
+a, off, half, st, H = *sys.argv[1:5], int(sys.argv[5]); n = 64; ph = np.fromfile(a + "/ph.f32", "f4").reshape((n,) * 3); g = (np.indices((2 * n,) * 3) - .5) / 2; p = map_coordinates(ph, g, order=1, mode="nearest"); z = np.indices((2 * n,) * 3)[0]; k = np.tan(np.radians(8)) / 14
+rng = np.random.default_rng(1); ct = lambda q: np.clip(150 * np.clip((.3 - abs(q - np.rint(q))) * 14 + .5, 0, 1) + 40 + 14 * rng.normal(size=q.shape), 1, 255).astype("u1")
+for o, q in ((off, p + k * z), (half, p + k * np.maximum(z - 64, 0))): shutil.copytree(a, o, dirs_exist_ok=True); ct(q).tofile(o + "/ct.u8")
+c = slice((n - H) // 2, (n + H) // 2); zz = (2 * np.indices((n,) * 3)[0] + .5); os.makedirs(st, exist_ok=True)
+for i, q in enumerate((ph, ph + k * zz)): os.makedirs(f"{st}{i}", exist_ok=True); q = q[c, c, c]; np.rint(2048 * (q - q.mean())).astype("<i2").tofile(f"{st}{i}/t0000000.bin")
+EOF
+echo $T/off > $T/lo; echo $T/half > $T/lh; for i in 0 1; do out/cube judge $T/lo $T/st$i --side 96 > $T/j$i.log || fail judge; done; out/cube judge $T/l truth --side 96 > $T/j2.log
+g() { awk '$3 == "stored" { for (i = 1; i <= NF; i++) { if ($i == "grain") f = $(i + 1); if ($i == "wrong") w = $(i + 1) + 0 } print f, w; exit }' $1; }
+echo "follows the grain, one sheet wrong: the true answer $(g $T/j0.log), the picture's $(g $T/j1.log)"; echo "$(g $T/j0.log) $(g $T/j1.log)" | awk '{ exit !($1 < .03 && $1 > -.03 && $2 == 0 && $3 > .9 && $3 < 1.1 && $4 > .4) }' || fail "the grain's figure"
+grep -q "truth .*wrong 0.0000; grain and sheet hardly part" $T/j2.log || { cat $T/j2.log; fail "grain and sheet part where they are one"; }; grep -q "next sheet right 1.0000 (plain distance [.0-9]*)" $T/j2.log || fail "no floor beside the next sheets"
+if out/cube dump $T/lh $T/no 1 --side 64 --part 1 > $T/no.log 2>&1; then fail "--part without part.u8"; fi; grep -q "lacks part.u8" $T/no.log || fail "refused for another reason"
+out/cube part $T/l > $T/part0.log; out/cube part $T/lo > $T/part1.log; out/cube part $T/lh > $T/part2.log; cat $T/part?.log | sed 's/.*the grain/the grain/'; cat $T/part0.log $T/part1.log $T/part2.log | awk '{ for (i = 1; i <= NF; i++) if ($i == "lies") v[NR] = $(i + 1) } END { exit !(v[1] < .03 && v[2] < .03 && v[3] > .12 && v[3] < .16 && v[4] > .05 && v[4] < .1) }' || fail part
+for i in 0 1; do out/cube dump $T/lh $T/p$i 24 --side 48 --part $i --hard 0 > /dev/null || fail "dump --part"; done
+"$P" - $T/p0 $T/p1 << 'EOF'
+import sys, numpy as np
+H = 24; m = []
+for D in sys.argv[1:]:   # the grain's angle to the sheet in each window, by its grey steps
+    v = []
+    for i in range(24):
+        g = lambda k, t, s: np.fromfile(f"{D}/w{i:02d}.{k}", t).reshape(s); c = g("ct.u8", "u1", (2 * H,) * 3).astype(float).reshape(H, 2, H, 2, H, 2).mean((1, 3, 5)); n = g("n.i8", "i1", (H,) * 3 + (3,)) / 127.; p = g("pap.u8", "u1", (H,) * 3) > 0; G = np.stack(np.gradient(c), -1); s = np.sign((G * n).sum(-1, keepdims=True)); G = (G * s)[p]; n = n[p]; v.append(np.degrees(np.linalg.norm((G - (G * n).sum(-1, keepdims=True) * n).mean(0)) / (G * n).sum(-1).mean()))
+    m.append(np.mean(v))
+print(f"--part: the grain lies {m[0]:.1f} degrees off in windows anywhere, {m[1]:.1f} in those it picks"); assert m[1] > m[0] + 1.5
+EOF
 # 3. from random weights: learns wound sheets and unrolls one it has not seen
 out/cube train $T/l $T/n --side 64 --w 8 --att 2 --steps 300 --lr 2e-3 --warmup 20 --workers 2 --val $T/vl --val-n 3 --val-every 300 > $T/train.log 2>&1 || { tail -5 $T/train.log; fail train; }
 grep "^val 300 net" $T/train.log; awk '/^val 300 net/ { for (i = 1; i <= NF; i++) if ($i == "right") { ok = $(i + 1) > .95; exit } } END { exit !ok }' $T/train.log || fail "the next sheet is not found"
@@ -104,6 +131,25 @@ awk '/^way/ { w = $2 } END { exit !(w > 0 && w < .64) }' $T/bridge.log && grep -
 grep -q "^bridge 1" $T/nb/net.txt || fail "net.txt does not say that the bridges are normalised"; out/cube check $T/nb/net.nwc $T/vl --side 64 --val-n 3 > $T/chk.log 2>&1 || fail "check of a --bridge 1 net"
 v() { awk -v k="$1" '$1 == k && $3 == "net" { for (i = 1; i <= NF; i++) if ($i == "loss") { print $(i + 1); exit } }' $2; }
 [ "$(v val $T/bridge.log)" = "$(v check $T/chk.log)" ] || fail "check says $(v check $T/chk.log) where training said $(v val $T/bridge.log)"
+# the loss as written down, worked out again from the net's answers: pairs in one sheet counted eight times, the normals' error by its root
+for k in "1 0" "8 1"; do set -- $k; out/cube check $T/n/net.nwc $T/vl --side 96 --val-n 2 --same $1 --qroot $2 --out $T/c$1 > $T/c$1.log 2>&1 || { tail -3 $T/c$1.log; fail "check --same $1"; }; done
+"$P" - $T/c1 $T/c1.log 1 0 $T/c8 $T/c8.log 8 1 << 'EOF'
+import sys, re, numpy as np
+H = 48; A = sys.argv[1:]; ch = lambda x: np.sqrt(x * x + .0025) - .05; seen = []
+for D, log, same, root in (A[:4], A[4:]):
+    same, root = float(same), int(root); T = []; Q = []
+    for i in range(2):
+        g = lambda k, s: np.fromfile(f"{D}/v{i:02d}.{k}", "f4").reshape(s).astype(float); h = (H,) * 3; t, w, ph, wq = (g(k, h) for k in ("t.f32", "w.f32", "ph.f32", "wq.f32")); q, qn = (g(k, (6,) + h) for k in ("q.f32", "qnet.f32")); best = []
+        for sg in (1, -1):
+            r = ph - sg * t; l = .5 * (ch(r - (r * w).sum() / (w.sum() + 1)) * w).sum() / (w.sum() + 1)
+            for d, W in zip((2, 6, 16, 40), (1, 1, 1, .5)):
+                if d >= H * 3 // 4: continue
+                for a in range(3): b = lambda x: (np.take(x, range(d, H), a), np.take(x, range(H - d), a)); (w1, w0), (r1, r0), (t1, t0) = b(w), b(r), b(t); ww = w1 * w0 * np.where((abs(t1 - t0) < .25) & (d > 6), same, 1); l += W / 3 * (ch(r1 - r0) * ww).sum() / (ww.sum() + 1)
+            c, s = (((f(2 * np.pi * r)) * w).sum() / (w.sum() + 1) for f in (np.cos, np.sin)); best.append(l + .2 * (1 - np.sqrt(c * c + s * s + 1e-6)))
+        T.append(min(best)); e = ((q - qn) ** 2).sum(0); Q.append(((np.sqrt(e + .0004) - .02 if root else e) * wq).sum() / (wq.sum() + 1))
+    s = open(log).read(); a, b = float(re.search(r"check 0 net .*? loss ([\d.]+)", s)[1]), float(re.search(r"loss of the normals ([\d.]+)", s)[1]); print(f"--same {same:g} --qroot {root}: turns {a:.4f}, by hand {np.mean(T):.4f}; normals {b:.4f}, by hand {np.mean(Q):.4f}"); assert abs(a - np.mean(T)) < .002 and abs(b - np.mean(Q)) < .001; seen += [a, b]
+assert abs(seen[0] - seen[2]) > .002 and abs(seen[1] - seen[3]) > .01, "the options change nothing"
+EOF
 # 4. tiles as wsm tiles writes them; the net's, and the truth's through max's sync, field, sheets, join: the true turns come back
 out/cube tiles $T/n/net.nwc $T/v/ct.u8 128 128 128 $T/vt --side 64 --overlap 16 > $T/tiles.log 2>&1 || { tail -3 $T/tiles.log; fail tiles; }
 [ "$(cat $T/vt/t0000000.bin | wc -c)" = 131072 ] || fail "a tile's size"; "$P" tools/score.py tiles $T/v net=$T/vt | tee $T/score.txt

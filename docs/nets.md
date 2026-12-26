@@ -27,6 +27,8 @@ A cube of CT in (192^3 voxels at first), out at half resolution:
 
     cube train LIST OUT --val LIST ...        # LIST: box folders, or "scr FILE.scr um options" (render draws boxes while the net trains)
     cube check OUT/net.nwc LIST               # figures on boxes, beside plain distance
+    cube judge LIST TILES                     # the same figures of answers already written (wsm tiles, cube tiles), no card
+    cube part LIST                            # part.u8 into each box, for `train --part`
     cube field OUT/net.nwc LIST               # how far it sees
     cube tiles OUT/net.nwc CT NZ NY NX TILES  # max's `wsm tiles` files; then max's uw sync, field, sheets, join, turns
     python tools/score.py tiles BOX a=TILES b=TILES    # tiles against exact turns; also field, nodes, real
@@ -132,6 +134,39 @@ The old generator's by its exact turns (48): .52 / .97 / 1.82, halves 1.23 / 1.5
 That reaches the real spread on the wide side, not on the narrow one, and does little for the halves: a stretch within 1.7 cannot make the single wide gaps and tight packs side by side that real rolls have. More would make papyrus thicker and thinner than real. The rest is the crush's to do.
 
 **`--near P`** shows the net only a part of that share of its training windows: within 20 to 80 voxels of a random point (a cube or a ball); beyond there is nothing or another window's CT, with a hard rim or one of 2 to 16 voxels, and nothing is asked for there. Without it the windows and the losses are the same to the last digit written.
+
+## Grain or sheet (26 December 2026)
+
+*The grain* is the picture's own direction across its layers (the main direction of the grey steps, smoothed with 8 voxels). Where strands and shades run along their sheet, it is the sheet's normal. In real solid papyrus they lead off, and a net that follows them goes from one sheet
+into the next. **Our nets follow the grain, and nothing in their training told them otherwise.**
+
+**What the loss on the turns pays for,** worked out on 24 boxes of rolls 203 and 216 for made-up answers and for the nets' own. An even ladder is one rate of turns over the window, along given directions; it takes its rate, its sign and the sheets' directions from the labels, so it is a yardstick and nothing a net can do:
+
+| | loss as drawn | of pairs in one sheet 80 voxels apart, over half a turn wrong | loss, layers askew by 100 um a mm | the same |
+|---|---|---|---|---|
+| a constant (48 boxes) | 3.46 | | | |
+| even ladder along the sheets | .27 | .2 % | .27 | .2 % |
+| **even ladder along the grain** | **.30** | .4 % | **.49** | **20 %** |
+| `redrawnm-1`, `blurm-1`, `pressedm-1` | .88, .81, 1.10 | 6 % | 1.10, .99, 1.25 | 35 to 37 % |
+| `proof-1` (taught with askew layers) | .43 | 1 % | .56 | 21 % |
+| WSM v3 | .88 | 4 % | .70 | 10 % |
+
+- Without askew layers grain and sheet are one, and following the grain costs .03. With them it costs .22, two thirds of that in the level and the pairs 80 voxels apart; only 12 % of the weight at 80 voxels lies on pairs in one sheet. The loss of the normals takes the square of the angle: 7 degrees come to about .03 a cell.
+- One rate a window earns nine tenths of what there is to earn. Solid ground is not neglected: 29 % of the weight for 28 % of the papyrus.
+- The score watched in training could not see it: on the simple rolls plain distance along the true normals gets 96.3 % of the next sheets right. **No net is judged by that score alone any more;** `val` lines carry plain distance beside it, and two figures more:
+
+**"One sheet, 80 voxels on, wrong"** is the share of such pairs the net has over half a turn apart. **"Follows the grain"** sets the net's error on them against what the grain gains on the true normals along the straight way between the two, all pairs of all windows together: 0 the sheet, 1 the
+grain, +- over windows. `cube judge` gives both for any net's stored tiles. Checked in `tests/cube.sh` on stripes 8 degrees off their sheets: the true answer 0.00, the picture's own .98; plain distance along the true normals has -.02 +- .02 below.
+
+| 46 boxes of 203 and 216, layers askew by 100 um a mm | `redrawnm-1` | `blurm-1` | `pressedm-1` | `proof-1` | WSM v3 |
+|---|---|---|---|---|---|
+| follows the grain | 1.01 +- .05 | .98 +- .05 | 1.12 +- .07 | .64 +- .04 | .30 +- .08 |
+| one sheet, 80 voxels on, wrong | 34 % | 35 % | 40 % | 19 % | 9 % |
+
+It needs windows where the two part: on the boxes as drawn they hardly do, and the line says so. Two rolls only so far.
+
+**Options against it, all off by default and not yet tried on a training:** `--same K`: pairs in one sheet by the labels (turns under .25 apart) count K times at 32 and 80 voxels. `--qroot 1`: the error of the normals by its root, not its square. `--part P`: that share of the windows is the best of four places
+by how far the grain leaves the sheet there (`cube part LIST` first). They can only make a net use what the picture holds.
 
 ## Boxes drawn while training
 

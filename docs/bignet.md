@@ -342,7 +342,7 @@ Every scan is brought to 2.4 um before a net of `--cell 4` sees it. Of the 46 sc
 - **What fails is the count, not the sheets:** made even, all three hold the sheets better than distance in both kinds of look (32 voxels apart .001 to .015 wrong, distance .07).
 - **So gate P by even turns alone is a low bar on this drawing:** a net of 15 minutes passes it. Since 26 December it therefore asks for the count too, .9 to 1.1 turns for one in each kind of look (`tools/pressgate.py`, set before the run). By that mark the first net above passes, the second does not (.76), and the third would be asked about (1.11).
 
-The boxes of the growing check had looks of coarser scans drawn at 2.4 um without this step, much sharper than any such scan, so its figures say nothing about enlarged ones.
+The boxes of the growing check had looks of coarser scans drawn at 2.4 um without this step, much sharper than any such scan, so its figures say nothing about enlarged ones. On 204 cubes of real coarse scans, enlarged, its two nets of 512^3 and 1024^3 found only .13 and .19 of the turns WSM v3 finds there (docs/next.md, "does a net at 2.4 um see the sheets"): **the next long run has enlarged coarse looks in well over half of its boxes, 63 of 100 as planned or more, beside true fine ones.** Most of the contest's scrolls exist only as coarse scans.
 
 ## Memory and time of a training step
 
