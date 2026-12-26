@@ -1,6 +1,6 @@
 # Number formats
 
-What may be stored or multiplied in fewer bits, for the winding net at 2.4 um (`bignet --cell 4`), the cube net and the painter. Everything here is off until it has passed the rule below. Passed so far: bf16 maps in `bignet`.
+What may be stored or multiplied in fewer bits, for the winding net at 2.4 um (`bignet --cell 4`), the cube net and the painter. Everything here is off until it has passed the rule below. Passed: bf16 maps in `bignet`. Failed: fp8 in the cube net's training. Not tried: fp8 in the painter's.
 
 nwc multiplies in bf16 by default and keeps the maps between layers, the weights and Adam's averages in f32 (*as it is*). What can be asked for on top:
 
@@ -61,3 +61,21 @@ So `NWC_STORE_BF16=40` may be switched on for `bignet` where memory is short. It
 4. **Nothing dies:** as line 4 above, for the cube net; no loss that is not a number.
 
 If both arms pass, the faster one is taken; if neither, it is said so here and the net stays as it is. The same clause for noisy runs as above: two seeds more, once. A run in fp8 is also scored in fp8 and in bf16, for a net may lean on the rounding it was trained with; the better counts, both are given.
+
+### Result, 26 December 2026: the cube net fails on its gradients, so it trains as it is
+
+The gradient line failed in both fp8 arms, after which no pass was possible, so the runs were stopped there: seed 1 alone, and with random rounding not even that one trained. Lines 1 and 4 were not judged.
+
+| line 2, by the 8 windows | half way | at the end | allowed |
+|---|---|---|---|
+| lowest cosine of a window, fp8 | **.9888** | .9957 | .99 |
+| the same with random rounding | **.9890** | .9960 | .99 |
+| error of the mean gradient, fp8 | .074 of its length | **.168** | .10 |
+| the same with random rounding | .074 | **.166** | .10 |
+| *as it is*: lowest cosine, error of the mean | over .9999, .003 | over .9999, .006 | |
+
+- **Why it matters:** at the end a single window's error is .055 of its gradient's length and that of the mean .168. The windows' own differences average out, the rounding's error does not. Random rounding does not help, so the error does not come from how the gradients are rounded.
+- **Scores of the one pair** (seed 1, 5,000 steps): next sheets right .875 as it is, .867 in fp8; turns kept .852 and .848; loss on the scored boxes 1.232 and 1.248. A little worse in all three, and one pair says no more than that.
+- **What is given up:** .148 s a step instead of .238 on the RTX 5060 Ti, 38 % less.
+
+The painter was not run in fp8: the three-seed test was called off as not worth its hours. It trains as it is.
