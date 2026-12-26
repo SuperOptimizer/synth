@@ -230,15 +230,32 @@ The lines go on about as far as real ones now, but the leaves have come apart: g
 
 **The table above was unfair to the drawing's air.** All 12 of its places had gaps over 40 um in the crushed sheets themselves (.03 to .41 of the place, middle .16; .10 in gaps wider than that box's `press_gap`). On 12 fully pressed places of four rolls, the same for every drawing, middles:
 
-| | wanted | f5df962 | 6e77c66 | d6ffff9, not on main yet |
-|---|---|---|---|---|
-| air at 9.6 um | under .08 in half | .16, none of 12 | .14, 2 of 12 | .09 (.04 - .16), 5 of 12 |
-| the pattern goes on, 120 um | .16 +- .05 | .11 | .11 | .21 |
-| 240 um | .03 +- .05 | .01 | .02 | .06 |
-| **the fibres' change, log2** | .55, none over .7 | .42 | **.15** | **.28** (.16 - .53) |
-| the grey's change, greys | 8 +- 3 | 15 | 11 | 13 |
+| | wanted | f5df962 | 6e77c66 | d6ffff9 | c1c1561 |
+|---|---|---|---|---|---|
+| air at 9.6 um | under .08 in half | .16, none of 12 | .14, 2 of 12 | .09 (.04 - .16), 5 of 12 | .08 (.02 - .22), 5 of 12 |
+| the pattern goes on, 120 um | .16 +- .05 | .11 | .11 | .21 | .21 |
+| 240 um | .03 +- .05 | .01 | .02 | .06 | .03 |
+| **the fibres' change, log2** | .55, none over .7 | .42 | **.15** | **.28** (.16 - .53) | .39 (.21 - 1.17), 2 over .7 |
+| the grey's change, greys | 8 +- 3 | 15 | 11 | 13 | 15 |
 
-What is furthest off is the fibres' change, a sign of the sheets that every one of the ten real places shows.
+What was furthest off before c1c1561 is the fibres' change, a sign of the sheets that every one of the ten real places shows.
+
+**c1c1561 does not pass (26 December 2026, 12:05 UTC).** The rest of the gate, over those 12 places and 12 strongly pressed boxes more (rolls 203, 216, 222, by seed, `press` .5 to 1); the last column is the same places drawn once with `fibres 1.5` and `mottle .2` under every style. Lines and lumps are shares of the papyrus' grey less the air's.
+
+| middle of 24 places | wanted | c1c1561 | with the two dials |
+|---|---|---|---|
+| the pattern goes on, 120 um | .16 +- .05 | .25 (.09 - .60) | .23 (.08 - .57) |
+| 240 um | .03 +- .05 | .07 | .06 |
+| the fibres' change | about .55, none over .7 | .45, 6 over | .59, 7 over |
+| the grey's change | 8 +- 3 | 16.6 | 16.5 |
+| lines, lumps | real .099, .057 | .105, .051 | .130, .037 |
+| seams over .47, 36 boxes at 9.6 um | 7 +- 2 % | 7 +- 2 | 9 +- 3 |
+
+- The 12 further boxes still hold open gaps (air .33 in the middle), so the 12 fully pressed places are the fairer reading of solid ground.
+- The seams are met on these three rolls only: `drawnm-1`'s boxes, over more rolls, had 15 +- 3 % (docs/next.md).
+- **The two dials are not taken.** They bring the middle change to the real one with lines too strong and lumps too weak, and leave the spread.
+- Four of the six places over .7 are all four with papyrus of PHerc1451, whose style had none of the newer dials and was filled up with `fibres 1.7` and no lumps. Without them the change is .41 and 2 of 20 lie over .7; this split was made after the numbers were seen. The styles have been completed since (9455b5a), and the gate has not been asked again: not of that, nor of the straighter sheets (150f174).
+- The critic's look was not done.
 
 ## The full run: plan and price (26 December 2026, written before anything of it)
 
@@ -289,6 +306,8 @@ Without `--keep` every arm waited .34 to .45 s more for data, since each window 
 The run was rehearsed small on a laptop on 26 December (3 + 2 rolls, windows of 128, 192 and 256), and again after the lists had become a script of their own: drawing, three arms, both looks at gate P, growing twice and the scores ran through. So were its setting up in an empty folder (all but the Linux compiler and packages) and the answering of gate R from home, on made-up answers (22.4 and 25.0 % go on, 30.1 stops, 27.1, 30.0 and a failed reading ask) and once with the real `tools/hold.py` over three drawn boxes of the ladder's sizes: 231 s from the net's being ready to the answer. The rehearsals found faults: `--cell 4` beside a net of other widths reset them (now a net's own `net.txt` counts), and `pressgate.py` broke off when an arm failed against distance, which would have ended the run though another arm passed. `tests/fullrun.sh` now goes through every verdict of gate P and every answer to both gates, without a card.
 
 **What would make me not start it, though all that is there:** the small 9.6 um net trained on the mended drawing (`drawnm-1`, docs/next.md) is no better in real solid places than those before it, by the 5 points set there. It asks the same question for a few dollars less, and v3 shows that 1.2 mm at 9.6 um is enough for the answer.
+
+**So it is, and the run does not start on this drawing (26 December 2026).** `drawnm-1` has 42 % wrong with equal turns in the most solid fifth of the real places; `redrawnm-1` 42, `old-1` 42, v3 16 (docs/next.md). Only `rollsm-1`, which the new rolls had spoiled, was worse there (53). c1c1561 misses its own gate too. Another drawing needs both again: the gate above, and a small net that is 5 points better in solid places.
 
 **What may be trained now without waste:** only what does not hang on the drawing. One question of that kind is left: does a net get stuck from nothing at 512^3 because its windows are too large or because it sees too few different ones (512^3, batch 1, from random weights, many windows against few; a 5060 Ti will do)? If it is the number, stage a can go. The width and `--way` do hang on it and wait. So does every box and every stage above.
 
