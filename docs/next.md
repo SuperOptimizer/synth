@@ -128,6 +128,19 @@ Order: `simple`, `frayed`, `old`, `painted`, each as soon as its boxes are there
     - **Against all pairs** (8,000 a box by seed; a count of kinds alone says nothing without what is usual there): wrong %, equal turns, by how grey the fainter of the two seams beside the sheet is, in fifths from open to solid: v3 19, 15, 15, 14, 16; `pressed-1` 25, 33, 37, 38, 39; `pressedm-1` 33, 33, 34, 36, 43; `nearm-1` 31, 37, 41, 40, 43; `old-1` 31, 35, 36, 37, 42. v3 does not mind a seam it cannot see, ours do; the gap to v3 is 6 to 13 points in the most open fifth and 23 to 28 in the most solid. This comes from `r3` and `r4`; on `r5` ours are as bad everywhere.
     - **Slide, not step:** where a net is wrong, the steepest 24 of the 120 voxels hold half of the change for ours (.51 to .54), .70 for v3.
     - The bend of the sheet could not be judged this way: the CT's own normal is too noisy place by place.
+- **The same on drawn boxes (26 December 2026, 06:15 UTC): there our nets hold a sheet through solid places.** 23 boxes of the new rolls 131 and 132, which no net has seen; 400 ways of 120 voxels a box, along a sheet by the exact turns; the seam's grey measured as on the ladder and sorted into the ladder's fifths; equal turns. Wrong %, open to solid (drawn / `r3` to `r5`):
+
+    | net | 1 (open) | 2 | 3 | 4 | 5 (solid) |
+    |---|---|---|---|---|---|
+    | WSM v3 | 4 / 19 | 17 / 15 | 13 / 15 | 13 / 14 | 14 / 16 |
+    | `pressed-1` | 6 / 25 | 17 / 33 | 21 / 37 | 18 / 38 | 16 / 39 |
+    | `pressedm-1` | 7 / 33 | 22 / 33 | 17 / 34 | 17 / 36 | 16 / 43 |
+    | `nearm-1` | 12 / 31 | 23 / 37 | 25 / 41 | 22 / 40 | 23 / 43 |
+
+    v3's tiles on the ladder are 192 voxels a side (its usual ones), as ours are. So on drawn solid places our nets are nearly as good as v3 with the same window, and only on real ones 23 to 27 points worse: **neither the window nor the kind of net is shown to be the limit there; what is drawn as solid is not what is solid in a scan.**
+    - **How much of our boxes is that solid** (share of such ways in the ladder's fifths, 20 each there): 131 and 132 67, 5, 4, 5, 19 %; the pressed boxes the nets learned from 56, 6, 4, 9, 24 (`s21`), 52, 9, 10, 13, 16 (`s24`), 75, 10, 7, 5, 3 (`s27`); the first new roll 64, 6, 5, 9, 17 (`s201`); the old generator's 95, 4, 1, 0, 0. Solid places are there; the half open ones between are what is rare: 15 to 30 % where the ladder has 60.
+    - **More of it is not shown to help:** `old-1` never saw a solid place and is as good on the most solid fifth of the real boxes (42 %) as those that did (39 to 43).
+    - Not the same ruler on both sides: the ladder's ways are traced fibres, which are not found everywhere; the drawn ones start at any place of papyrus. Greys: air and papyrus known on the drawn boxes, the 3rd and 90th of a hundred on the ladder's.
 - **painted:** the painter over the frayed boxes, or over the simple ones if there are none; it is to be compared with the arm it was painted from.
 - **Judged** by docs/ladder.md's rule on the volcomp copies it was frozen for. The same scores on the raw scan are given beside them and decide nothing.
 - **Compared:** every arm with `old`; `frayed` with `simple`; `painted` with its source. All checked on the simple boxes of 31 and 32.
