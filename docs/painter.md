@@ -74,9 +74,32 @@ The last line of the table says that R does not make the two alike yet. Part of 
 The check counts seams between sheets only (dips .3 to .75 of the way to the next sheet, by the labels). At first it also counted splits inside a sheet; the painter closes 1 - 3 % of those. For real boxes without labels it
 finds sheets by itself, which is less sure.
 
+## The real training (26 December 2026)
+
+Settings of docs/next.md, 9.6 um, 8 x 96^3 a step on a 5060 Ti (.47 s). Ended by hand at step 24,000 of 40,000: the loss had been flat since step 18,000 (.226, .207, .197, .191, .187 over each 4,000 steps from 4,000 on, .188 at the end), and the boxes' likeness had not come nearer from 10,000 to 20,000.
+
+23 boxes of two crushed rolls (131, 132), solid places among them, each painted in the look of the scan it was fitted to:
+
+| | unpainted | step 10,000, R 1.5 / 3 / .05 | step 10,000, R 1.2 / 0 / .02 | step 20,000, R 1.2 / 0 / .02 |
+|---|---|---|---|---|
+| pass `paintcheck.py` | | 20 of 23 | 23 of 23 | 23 of 23 |
+| WSM v3 loses by the paint: next sheet, points | | 6.1 | .7 | -.1 +- 1.8 |
+| one sheet over 1.15 mm, points | | 8.3 | 3.2 | 3.6 +- 1.2 |
+| `likeness.py`, .5 = not told from real: picture | .87 | | .90 | .94 |
+| shapes | .70 | | .69 | .69 |
+| grain | .69 | | .80 | .83 |
+| greys | .66 | | .72 | .71 |
+| air | .87 | | .86 | .81 |
+| `shapes.py`, solid places: a layer .1 mm on along the sheet (real .21) | .45 | | | .47 |
+| .4 mm on (real .05) | .14 | | | .15 |
+| closed holes a mm^3 (real 48) | 8 | | | 10 |
+
+R: smoothing in voxels / steepness of the S curve / noise; `--rs 1.2 --rk 0 --rn .02` is the setting to use. The critic's figures, trained afresh, are in docs/critic.md.
+
+**The painter keeps the shapes it is given, so it cannot mend them.** R carries what is wider than a voxel or two through unchanged, and that is what gives our boxes away: lines that run four times too far, too few holes, piles too parallel. After painting all of it stands as before. That is R's purpose, since the labels must stay true. So the painter's turn comes when the critic can no longer tell the drawings from real boxes by their shape (`shapes.py`, and `critic.py` on the reduced picture), not before.
+
 ## Not known yet
 
-- How far the look gets with the real training. The figures above are from minutes of it.
 - Whether what the net draws inside sheets (fibres, layers) is right where the simple render is plain: R of a plain sheet is plainer than R of any real one. More noise in R is the dial for it.
 - 2.4 um: nothing run; the plan is below.
 
