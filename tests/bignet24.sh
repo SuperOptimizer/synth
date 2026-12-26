@@ -72,11 +72,20 @@ out/bignet window $T/n/net.nwc $T/vl $T/wv.tsv --sides 96 --outer 128 --n 1 --ra
 awk -F'\t' '$4 != "net" { next } $2 == "plain" { a = $5 ":" $17 ":" $20 } $2 == "plain even" { b = $5 ":" $17 ":" $20 } $2 == "plain pressed" { c = $5 ":" $17 ":" $20 } $2 ~ /^plain (narrower|wider)/ { bad = 1 } END { exit !(a != "" && a == b && a == c && !bad) }' $T/wv.tsv || fail "--uneven"
 "$P" tools/bigscore.py n=$T/wv.tsv > $T/wv.txt && grep -q "^plain even: 1 places" $T/wv.txt || fail "bigscore.py on a file with no uneven places"
 [ "$(awk -F'\t' '$2 == "plain" && $4 == "net" { print $5 }' $T/wv.tsv)" -lt "$(awk -F'\t' '$2 == "plain" && $4 == "net" { print $5 }' $T/w0.tsv)" ] || fail "--mid"
+#    (--turns: the answer multiplied to the true count. --cell 4 beside a net changes none of the sizes in its net.txt)
+out/bignet window $T/n/net.nwc $T/vl $T/we.tsv --sides 96 --outer 128 --n 2 --rad 0 --mid 24 --cell 4 --turns 1 > $T/we.log 2>&1 || { tail -3 $T/we.log; fail "window --turns"; }
+awk -F'\t' '$2 == "plain" && $4 == "net, even" { t += $19; k += $20; n++ } END { exit !(n == 2 && k / t > .97 && k / t < 1.03) }' $T/we.tsv || fail "window --turns: not the true count: $(cat $T/we.tsv)"
+"$P" tools/pressgate.py n=$T/we.tsv --group 1 > $T/pg.txt; [ $? != 1 ] && grep -q "^n: .*\(pass\|asks\)" $T/pg.txt || fail "pressgate.py: $(tail -1 $T/pg.txt)"
 # 6. tiles: a scan at the net's voxel, turned about, and one twice as coarse
 out/bignet tiles $T/n/net.nwc $T/v/ct.u8 136 136 136 $T/vt --tile 64 --overlap 16 --margin 8 --tta 0,13 > $T/t.log 2>&1 || { tail -3 $T/t.log; fail tiles; }
 "$P" tests/bigtiles.py $T/v $T/vt .95; "$P" tests/bigtiles.py $T/v $T/vt/t13 .95
 "$P" -c "import numpy as np; np.fromfile('$T/v/ct.u8', 'u1').reshape(68, 2, 68, 2, 68, 2).mean((1, 3, 5)).round().astype('u1').tofile('$T/v2.u8')"
 out/bignet tiles $T/n/net.nwc $T/v2.u8 68 68 68 $T/vu --tile 32 --overlap 8 --margin 4 --um 19.2 > $T/u.log 2>&1 || { tail -3 $T/u.log; fail "tiles of a coarser scan"; }; "$P" tests/bigtiles.py $T/v $T/vu .9; }
+#    and about given places, in windows of their own; a tile that would leave the box is refused
+printf '40 44 60\n68 68 68\n100 36 90\n33 100 101\n' > $T/pl; out/bignet tiles $T/n/net.nwc $T/v/ct.u8 136 136 136 $T/vp --tile 64 --at $T/pl > $T/p.log 2>&1 || { tail -3 $T/p.log; fail "tiles --at"; }; "$P" tests/bigtiles.py $T/v $T/vp .95
+[ "$(grep -v '^#' $T/vp/*.tsv | cut -f5-7 | tr '\t\n' '  ')" = "4 6 14 18 18 18 34 2 28 0 34 34 " ] || fail "tiles --at: not where they were asked for"
+awk '{ print int($1 / 2), int($2 / 2), int($3 / 2) }' $T/pl > $T/pm; out/bignet tiles $T/n/net.nwc $T/v2.u8 68 68 68 $T/vq --tile 32 --um 19.2 --at $T/pm > $T/q.log 2>&1 || { tail -3 $T/q.log; fail "tiles --at of a coarser scan"; }; "$P" tests/bigtiles.py $T/v $T/vq .9
+echo "31 68 68" > $T/pl; out/bignet tiles $T/n/net.nwc $T/v/ct.u8 136 136 136 $T/vo --tile 64 --at $T/pl > /dev/null 2>&1 && fail "tiles --at took a place at the box's edge"
 # 7. a box of ours as a coarser scanner sees it: the way `tiles --um` brings a scan to the net's voxel, at the right place
 out/bignet enlarge --check || fail "enlarge: not the net's own way"
 "$P" tests/big24.py coarse $T/en; out/bignet enlarge $T/en/coarse $T/en/fine > /dev/null || fail enlarge; "$P" tests/big24.py enlarged $T/en

@@ -1,0 +1,15 @@
+#!/bin/bash
+# setup.sh SYNTHREV NWCREV: on the fresh machine, as root, with mcc-linux.tzst (a folder mcc, built for Linux) beside it in ROOT, /root. Fetches synth and nwc, builds the tools and tries them; run.sh (DATA/run.sh) starts only at DATA/go
+# DRY=1 (rehearsal on another system): no apt-get, and the compiler named by MCCDIR_ builds instead of the Linux one, which is only unpacked and looked at
+set -e; ROOT=${ROOT:-/root} DATA=${DATA:-/data/full}; cd "$ROOT"; [ $# = 2 ] || { echo "setup.sh SYNTHREV NWCREV"; exit 2; }; say() { echo "$(date -u +%T) $*"; }; trap 'e=$?; [ $e = 0 ] || say "SETUP FAILED, exit $e"' EXIT
+mkdir -p cache "$DATA/rolls"; g=$(df -BG --output=avail "$DATA" 2> /dev/null | tail -1 | tr -dc 0-9); [ "${g:-0}" -ge ${MINGB:-150} ] || { say "$g GB of disk, ${MINGB:-150} are needed"; exit 1; }
+[ -n "${DRY:-}" ] || apt-get update -qq > apt.log 2>&1; [ -n "${DRY:-}" ] || apt-get install -y -qq zstd python3-numpy python3-pil procps git gcc curl >> apt.log 2>&1 || { tail -3 apt.log; exit 1; }
+[ -d mcc ] || { mkdir mcc.part; zstd -dc mcc-linux.tzst | tar -x -C mcc.part; mv mcc.part/mcc mcc; rmdir mcc.part; }; [ -s mcc/mcc ] && chmod +x mcc/mcc && head -c 4 mcc/mcc | tail -c 3 | grep -q ELF || { say "mcc-linux.tzst: no compiler for Linux in it"; exit 1; }
+M=${MCCDIR_:-$ROOT/mcc}; X=; [ -e "$M/mcc.exe" ] && X=.exe; J=$(nproc); PY=${PYTHON:-python3}; "$PY" -c "import numpy"
+[ -d nwc ] || git clone -q https://github.com/SuperOptimizer/nwc nwc; git -C nwc checkout -q "$2"; say "nwc $(git -C nwc log --format='%h %s' -1 | cut -c1-90)"
+(cd nwc; "$M/mcc$X" make -j$J MCC="$M/mcc$X") > nwc.log 2>&1 || { tail -5 nwc.log; exit 1; }; ls nwc/build/libnwc.a nwc/out/libnwc.a 2> /dev/null | grep . || { say "no libnwc.a"; exit 1; }
+printf 'export MCCDIR=%s NWC=%s PYTHON=%s NWC_TUNE=0 NWC_SEARCH=0 NWC_MCC=%s NWC_CACHE=%s OPENBLAS_NUM_THREADS=4\n' "$M" "$ROOT/nwc" "$PY" "$M/mcc$X" "$ROOT/cache" > env.sh; . ./env.sh
+cd "$DATA"; [ -d synth ] || git clone -q https://github.com/SuperOptimizer/synth synth; git -C synth checkout -q "$1"; git -C synth log --format=%h -1 > synth/REV; say "synth $(cat synth/REV)"
+cd synth; sh build.sh boxes render bignet boxpack > ../build.log 2>&1 || { tail -5 ../build.log; exit 1; }; for t in boxes render bignet boxpack; do [ -e out/$t$X ] || { say "no out/$t"; exit 1; }; done
+for t in looks looks24 presslist coarse pressgate bigscore; do PYTHONPATH=tools "$PY" -c "import ast, sys; T = ast.parse(open('tools/$t.py', encoding='utf-8').read()); [__import__(n.name.split('.')[0]) for x in ast.walk(T) if isinstance(x, ast.Import) for n in x.names]; [__import__(x.module.split('.')[0]) for x in ast.walk(T) if isinstance(x, ast.ImportFrom) and x.module]" || { say "tools/$t.py: a module is missing"; exit 1; }; done
+MCUDA_BACKEND=${TRY:-gpu} out/bignet$X enlarge --check; bash -n fullrun/run.sh; bash -n fullrun/lists.sh; cp fullrun/run.sh "$DATA/"; [ -n "${DRY:-}" ] || nvidia-smi --query-gpu=name,memory.total --format=csv,noheader; say SETUPDONE

@@ -219,6 +219,27 @@ Measured with `tools/shapes.py` at places over 95 % papyrus, 9.6 um. Before: the
 
 At 2.4 um (24 boxes, 20 with both kinds of line in solid places) the line inside is .46 of the way to air, the one between .50; real .41 and .43. Still wrong: sheets end too seldom and lie too parallel. That is the crush's and the breaking's doing, not the lines'.
 
+**Solid ground is one grey** (`press_faint` over 0; drawn box by box by `tools/presslist.py`). The drawing above shortened the lines, but its lenses and plates, short, many and dark, ate the papyrus: places over 90 % papyrus all but vanished, and no seam was faint. Real solid papyrus at 2.4 um is nearly one grey, with soft bands of crossed fibres, a few thin black lines and here and there a gape. So where a place is pressed there are now no lenses and no dark plates; the fibres' bands are stronger and a tenth to a quarter of a millimetre long, and black lines 5 to 10 um high run for one to three tenths. In patches of one to three millimetres, `press_faint` of the ground, the seams are hardly darker than papyrus. `presslist.py` now presses .85 of the boxes (was .5), each in .6 to 1 of its room (was .4 to 1).
+
+Rolls 201 and 207, 48 boxes at 9.6 um through `looks.py`, `presslist.py` and `render`, middle. The first four rows: real is 64 boxes drawn by seed over whole scrolls, volcomp copies at q 8. The rest is `tools/shapes.py` at places over 95 % papyrus, `tools/faint.py` and `tools/weave.py`.
+
+| | real | lines shortened | now |
+|---|---|---|---|
+| places over 95 % papyrus | .06 - .11 | .02 | .06 |
+| 80 to 95 % | .19 - .20 | .09 | .22 |
+| 50 to 80 % | .33 - .35 | .38 | .34 |
+| under 50 % | .36 - .38 | .52 | .39 |
+| ways across a seam that show hardly any dip (over .47) | 6 - 7 % | 0 | 8 +- 2 % |
+| how alike .1 mm on along the sheet | .17 | .31 | .26 |
+| .4 mm on | .025 | .062 | .046 |
+| lines bright (up) or dark (down) | -.11 | -.06 | -.14 |
+| greys from the 10th to the 90th of a hundred | 1.41 | 1.20 | .98 |
+| closed holes a mm3 | 79 | 65 | 45 |
+| ends and breaks, share of the faces | .33 | .21 | .23 |
+| how parallel all sheets lie | .27 | .47 | .46 |
+
+Two aims pull against each other: at 9.6 um solid places are now too even (.98 for 1.41), while at 2.4 um the grey still changes too much (about 13 greys for 8, twelve fully pressed places). The change of the fibres' direction from layer to layer, which a net can count turns by where no seam is seen, is about half of real at 2.4 um. Whole rolls are still too loose: mean papyrus .56, real .69.
+
 ### Where real unrolls fail, measured
 
 Faults a centimetre of sheet followed, against the average place; unrolls made with WSM v3 (24 December 2026). The judges lean on networks themselves, and this says where faults are, not why.
