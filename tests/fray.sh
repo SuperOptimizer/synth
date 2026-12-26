@@ -34,11 +34,20 @@ import sys, numpy as np
 a, e = sys.argv[1:]; m, k = (np.fromfile(d + "/m.u8", "u1") for d in (a, e)); c = np.fromfile(a + "/ct.u8", "u1").reshape(8, 2, 32, 2, 32, 2).mean((1, 3, 5)).ravel(); hole, pap = (m & 129) == 129, (m & 129) == 1
 assert ((k & 129) != 129).all() and (np.where(hole, m & 127, m) == k).all(), "ribbons change more of m.u8 than the mark for holes"; assert hole.sum() > 50 and c[hole].mean() < c[pap].mean() - 20, (hole.sum(), c[hole].mean(), c[pap].mean()); print(f"ribbons and pith: labels as without them, {hole.sum()} holes marked, grey {c[hole].mean():.0f} there, {c[pap].mean():.0f} on papyrus: ok")
 P
+# the dials of the material change the picture alone
+printf 'mottle .5\ncloud .2\nstand .3\ntube .9\nsizes .9\nlines 1\nplies .4\n' > "$O/look.txt"; r "$O/s.scr" "$O/g" --um 9.6 --org 2.0352,.4224,1.6128 --n 16,64,64 --labels 1 --fray 1 --style "$O/look.txt"
+for f in T.f32 ph.f32 uv.f32 w.f32 n.i8 see.u8; do cmp "$O/a/$f" "$O/g/$f"; done; ! cmp -s "$O/a/ct.u8" "$O/g/ct.u8"; echo "other material, same labels: ok"
 # pressed on each other: the leaves cross nothing, the gaps are filled, and the turn runs on evenly from sheet to sheet
 printf 'press 1\npress_line 12\n' > "$O/press.txt"
 r "$O/s.scr" "$O/x" --um 9.6 --org 2,.4,1.6 --n 48,64,64 --fray 1 --style "$O/press.txt" --leaves "$O/spl.scr"; "$PY" tests/leaves_check.py "$O/spl.scr" "out/cross$X"
 r "$O/f.scr" "$O/x" --um 9.6 --org 2,-1,-1 --n 32,96,96 --fray 1 --style "$O/press.txt" --leaves "$O/fpl.scr"; "$PY" tests/leaves_check.py "$O/fpl.scr" "out/cross$X"
 r "$O/s.scr" "$O/p" --um 9.6 --org 2.0352,.4224,1.6128 --n 16,64,64 --labels 1 --fray 1 --style "$O/press.txt"
+# the two lines alike: no crossings either; --ask tight changes `see` alone
+printf 'press 1\npress_line 12\npress_even 1\npress_way 0\ncrooked 1\n' > "$O/even.txt"
+r "$O/s.scr" "$O/x" --um 9.6 --org 2,.4,1.6 --n 48,64,64 --fray 1 --style "$O/even.txt" --leaves "$O/sev.scr"; "$PY" tests/leaves_check.py "$O/sev.scr" "out/cross$X"
+r "$O/f.scr" "$O/x" --um 9.6 --org 2,-1,-1 --n 32,96,96 --fray 1 --style "$O/even.txt" --leaves "$O/fev.scr"; "$PY" tests/leaves_check.py "$O/fev.scr" "out/cross$X"
+r "$O/s.scr" "$O/ev" --um 9.6 --org 2.0352,.4224,1.6128 --n 16,64,64 --labels 1 --fray 1 --style "$O/even.txt"; r "$O/s.scr" "$O/ask" --um 9.6 --org 2.0352,.4224,1.6128 --n 16,64,64 --labels 1 --fray 1 --style "$O/even.txt" --ask tight
+for f in T.f32 ph.f32 w.f32 m.u8 ct.u8; do cmp "$O/ev/$f" "$O/ask/$f"; done; if cmp -s "$O/ev/see.u8" "$O/ask/see.u8" || cmp -s "$O/ev/ct.u8" "$O/p/ct.u8"; then echo "press_even or --ask does nothing"; exit 1; fi
 "$PY" - "$O/a" "$O/p" <<'P'
 import sys, numpy as np
 R = []

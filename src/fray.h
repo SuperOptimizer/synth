@@ -152,8 +152,8 @@ HD f3 unbend(const bends *B, f3 p, f3 *n, float *squeeze)   /* where it came fro
 
 /* ---- leaves ---- */
 enum { LF_ON, LF_BETWEEN, LF_IN, LF_OUT };   /* papyrus; the sheet's own air between its leaves; before its first leaf; behind its last */
-typedef struct { int st, i; float w, S, lo, hi, away; } leaf;   /* i: which leaf, or the next; away: air between it and the rest of its sheet, mm; w: depth in the papyrus alone, -.5 .. .5; S: mm of papyrus; lo, hi: where the first leaf begins and the last ends; mm from the middle surface */
-typedef struct { float at[NLEAF], to[NLEAF], S, own[2], tight[2]; int u, v; } stack;   /* leaf i lies from at[i] to to[i] */
+typedef struct { int st, i; float w, S, lo, hi, away, part; } leaf;   /* part: how much of the place is papyrus, 1 but in what bridges a gap; i: which leaf, or the next; away: air between it and the rest of its sheet, mm; w: depth in the papyrus alone, -.5 .. .5; S: mm of papyrus; lo, hi: where the first leaf begins and the last ends; mm from the middle surface */
+typedef struct { float at[NLEAF], to[NLEAF], S, own[2], tight[2]; int u, v, even; } stack;   /* leaf i lies from at[i] to to[i] */
 /* the air between two sheets is shared by the place alone: seen from the next sheet the gap's middle is the same one, and what is left is that one's. 0: none, 1: all */
 HD float share(unsigned seed, f3 mid) { return clampf(.5f + 2.6f * (.6f * noise3(mid.z / 1.1f + 900, mid.y / .8f + 900, mid.x / .8f + 900, seed + 580) + .4f * noise3(mid.z / .4f + 900, mid.y / .3f + 900, mid.x / .3f + 900, seed + 581) - .5f), 0, 1); }
 #define OWN_MOST .22f   /* mm */
@@ -168,32 +168,37 @@ HD float dense_at(float dense, unsigned seed, f3 p)   /* 0 .. 1: how far the pap
 {
     return clampf(.5f + 3.2f * (.55f * noise3(p.z / 3 + 500, p.y / 1.6f + 500, p.x / 1.6f + 500, seed + 570) + .45f * noise3(p.z / .9f + 500, p.y / .6f + 500, p.x / .6f + 500, seed + 571) - .5f) + 1.2f * (dense - .5f), 0, 1);
 }
-HD float pressed_at(float press, unsigned seed, f3 p)   /* 0 .. 1: where sheets are pressed on each other without air, in masses of some millimetres, whatever the turn. Nothing breaks there, unlike in ruin_at's */
+HD float pressed_at(float press, int even, unsigned seed, f3 p)   /* 0 .. 1: where sheets are pressed on each other without air, in masses of some millimetres, whatever the turn. Nothing breaks there, unlike in ruin_at's */
 {
     if (!(press > 0)) return 0;
     const float n = .6f * noise3(p.z / 9 + 700, p.y / 3.5f + 700, p.x / 3.5f + 700, seed + 594) + .4f * noise3(p.z / 3 + 700, p.y / 1.2f + 700, p.x / 1.2f + 700, seed + 595);
-    return clampf((n - (.85f - .7f * minf(press, 1))) * 7 + .5f, 0, 1);
+    return clampf((n - (.85f - .7f * minf(press, 1))) * (even ? 24 : 7) + .5f, 0, 1);   /* even: pressed or not, with a short edge between; half pressed, the line to the next sheet is always the wider one */
 }
-HD float way_out(float press, unsigned seed, f3 p, f3 du, f3 dv)   /* 0 .. 1: do the sheets come out of the pressed mass on both sides, within 1 mm along the sheet (du, dv: unit steps along it)? .5 mm away counts whole, 1 mm .6 */
+HD float way_out(float press, int even, unsigned seed, f3 p, f3 du, f3 dv)   /* 0 .. 1: do the sheets come out of the pressed mass on both sides, within 1 mm along the sheet (du, dv: unit steps along it)? .5 mm away counts whole, 1 mm .6 */
 {
     float best = 0;
     for (int k = 0; k < 4; k++) {
         const f3 d = k == 0 ? du : k == 1 ? dv : mul(k == 2 ? add(du, dv) : sub(du, dv), .7071f);
-        for (int r = 1; r <= 2; r++) best = maxf(best, (r == 1 ? 1 : .6f) * (1 - maxf(pressed_at(press, seed, mad(p, d, .5f * r)), pressed_at(press, seed, mad(p, d, -.5f * r)))));
+        for (int r = 1; r <= 2; r++) best = maxf(best, (r == 1 ? 1 : .6f) * (1 - maxf(pressed_at(press, even, seed, mad(p, d, .5f * r)), pressed_at(press, even, seed, mad(p, d, -.5f * r)))));
     }
     return best;
 }
 #define CLOSES .12f      /* mm: a pressed sheet fills its share of the air on a side up to this, half of one of 1.5 times this */
-HD float shut_by(float tight, float own) { return tight * clampf(2 - own / CLOSES, 0, 1); }
+HD float shut_by(float tight, float own, int even) { return tight * clampf(even ? 8 * (1.1f - own / CLOSES) + .5f : 2 - own / CLOSES, 0, 1); }
+HD float evenly(float shut) { return clampf(4 * shut, 0, 1); }   /* from a quarter pressed on the two lines are alike */
 /* line: mm, how wide the line between two layers stays there at most, be it a sheet's own bond or the next sheet */
-HD float line_at(float line, unsigned s, int u, int v) { return line * clampf(4 * (.4f * wave2(u, 3000, v, 3000, s + 2) + .35f * wave2(u, 500, v, 500, s) + .25f * wave2(u, 150, v, 150, s + 1) - .5f) + .5f, 0, 1); }   /* here to be seen, there not at all */
+HD float line_at(float line, unsigned s, int u, int v)   /* here to be seen, there not at all, for any length; seldom it opens to a short lens three times as wide */
+{
+    const float n = .35f * wave2(u, 3000, v, 3000, s + 2) + .35f * wave2(u, 700, v, 700, s) + .3f * wave2(u, 220, v, 220, s + 1), lens = .6f * wave2(u, 420, v, 420, s + 3) + .4f * wave2(u, 170, v, 170, s + 4);
+    return line * (clampf(2.6f * (n - .5f) + .42f, 0, 1) + clampf(6 * (lens - .64f), 0, 2));
+}
 #define SWOLLEN 1.5f   /* times as thick as the .scr says, at most */
-HD stack stack_of(float fray, float lift, float full, unsigned seed, float t, float ply, float in, float out, float ruin, float tight, float line, int u, int v)   /* ply: air between the layers that the .scr has already */
+HD stack stack_of(float fray, float lift, float full, unsigned seed, float t, float ply, float in, float out, float ruin, float tight, float line, float bond, int even, int u, int v)   /* line: between two sheets, bond: the one inside a sheet, mm; even: both are drawn alike, one apiece and as wide as the same draw makes them, so that a pressed place does not say which is which; ply: air between the layers that the .scr has already */
 {
     stack k;
     const unsigned s = seed + 600;
     const float h = .5f * (t + ply), F = minf(fray, 1.5f);
-    const float shut[2] = {shut_by(tight, in), shut_by(tight, out)};   /* each side for itself: narrow air closes, wide air stays */
+    const float shut[2] = {shut_by(tight, in, even), shut_by(tight, out, even)};   /* each side for itself: narrow air closes, wide air stays */
     tight = maxf(shut[0], shut[1]);
     /* the papyrus itself: thick and thin places, pores */
     const float th = .5f * wave2(u, 1500, v, 1500, s) + .3f * wave2(u, 420, v, 420, s + 1) + .2f * wave2(u, 170, v, 170, s + 2);
@@ -210,6 +215,9 @@ HD stack stack_of(float fray, float lift, float full, unsigned seed, float t, fl
     /* lens-shaped openings stay in a dense mass, closing over some .1 mm: faster, and they end in walls, slower, and sheets touch for too long */
     const float fill = full > 0 ? clampf(1.9f * full - 2.6f * (.35f * wave2(u, 560, v, 560, s + 60) + .4f * wave2(u, 230, v, 230, s + 61) + .25f * wave2(u, 120, v, 120, s + 62)) + .5f, 0, 1) : 0;
     S += minf(maxf(2 * h - S + in + out, 0) * fill, maxf(SWOLLEN * t - S, 0));
+    const float at_bond = .5f * line_at(bond, s + 80, u, v), at_next = even ? .5f * line_at(line, s + 84, u, v) : 0;
+    const float e0 = even ? evenly(shut[0]) : 0;
+    if (e0 > 0) S -= tight * clampf(S + at_bond + at_next - 2 * h - in - out, 0, .4f * S);   /* room for the two */
     const float air = maxf(2 * h - S + in + out, 0), base = air > 1e-6f ? (.5f * (2 * h - S) + in) / air : .5f;
     /* how wide the slots open, mm: short openings stay narrow, else leaves would climb steeper than they are apart and fold over each other */
     for (int i = 1; i < NLEAF; i++) g[i] *= F * (1 - .95f * tight), sum += g[i];
@@ -217,40 +225,56 @@ HD stack stack_of(float fray, float lift, float full, unsigned seed, float t, fl
     const float wide = .13f * F * clampf(6 * (.65f * wave2(u, 1000, v, 1000, s + 53) + .35f * wave2(u, 350, v, 350, s + 54) - .5f), 0, 1);   /* the layers' bond, open over long stretches */
     o[0] = 0;
     for (int i = 1; i < NLEAF; i++) o[i] = minf(g[i] * air / (1 + sum), i == 3 ? .035f : .024f), all += o[i];
-    { const float more3 = minf(tight > 0 ? (ply + wide) * (1 - tight) + .5f * line_at(line, s + 80, u, v) * tight : ply + wide, .8f * maxf(air - all, 0)); o[3] += more3, all += more3; }
+    { const float more3 = minf(even ? (ply + wide) * (1 - e0) : tight > 0 ? (ply + wide) * (1 - tight) + at_bond * tight : ply + wide, .8f * maxf(air - all, 0)); o[3] += more3, all += more3; }
     /* pressed together: no seam is left at the faces */
     float more = maxf(air - all, 0) * ruin * (1 - clampf((in + out) * 40, 0, 1)), left = maxf(air - all - more, 0), from = base;
     if (tight > 0) {   /* pressed: it swells until a thin line is left on each side, no other than the one at its own bond */
-        const float l0 = left * clampf(base, 0, 1), l1 = left - l0, m0 = shut[0] * maxf(l0 - .3f * line_at(line, s + 82, u, v), 0), m1 = shut[1] * maxf(l1 - .3f * line_at(line, s + 84, u, v), 0);
-        more += m0 + m1, left = maxf(left - m0 - m1, 0), from = left > 1e-6f ? (l0 - m0) / left : .5f;
+        const float l0 = left * clampf(base, 0, 1), l1 = left - l0;
+        if (even) {   /* its share of the air inwards opens its own bond, its share outwards is the line to the next sheet, which lies right at the border: the same draw for both, half pressed too */
+            float a = at_bond * shut[0] + l0 * (1 - shut[0]), b = at_next * shut[1] + l1 * (1 - shut[1]);
+            const float f = a + b > left ? left / (a + b) : 1;
+            a *= f, b *= f, more += maxf(left - a - b, 0), o[3] += e0 * a, left = (1 - e0) * a + b, from = left > 1e-6f ? (1 - e0) * a / left : .5f;
+        } else {
+            const float m0 = shut[0] * maxf(l0 - .3f * line_at(line, s + 82, u, v), 0), m1 = shut[1] * maxf(l1 - .3f * line_at(line, s + 84, u, v), 0);
+            more += m0 + m1, left = maxf(left - m0 - m1, 0), from = left > 1e-6f ? (l0 - m0) / left : .5f;
+        }
     }
     const float shift = fray * (.3f * (wave2(u, 900, v, 900, s + 50) - .5f) + .1f * (wave2(u, 320, v, 320, s + 51) - .5f) + .045f * (wave2(u, 130, v, 130, s + 52) - .5f) + .018f * (wave2(u, 60, v, 60, s + 55) - .5f));
     S += more;
-    k.tight[0] = shut[0], k.tight[1] = shut[1], k.S = S, k.own[0] = -h - in, k.own[1] = h + out, k.u = u, k.v = v;
+    k.tight[0] = shut[0], k.tight[1] = shut[1], k.S = S, k.own[0] = -h - in, k.own[1] = h + out, k.u = u, k.v = v, k.even = even;
     /* a strand of a layer, one leaf of it or two, lifts off over a millimetre or more and hangs in the sheet's own air: the first one inwards, the last one outwards */
     float rest = left;
     if (lift > 0) for (int half = 0; half < 2; half++) {
         const int a = half ? v : u, b = half ? u : v;
-        const float up = clampf(4 * (.6f * wave2(a, 2600, b, 700, s + 70 + half) + .4f * wave2(a, 900, b, 340, s + 72 + half) - .62f + .16f * lift), 0, 1) * (1 - ruin), two = clampf(6 * (wave2(a, 3000, b, 900, s + 74 + half) - .5f) + .5f, 0, 1);
+        const float up = clampf(4 * (.6f * wave2(a, 2600, b, 700, s + 70 + half) + .4f * wave2(a, 900, b, 340, s + 72 + half) - .62f + .16f * lift), 0, 1) * (1 - ruin) * (1 - e0), two = clampf(6 * (wave2(a, 3000, b, 900, s + 74 + half) - .5f) + .5f, 0, 1);
         const float x = minf(.16f, .45f * left) * up;
         o[half ? 5 : 1] += x * (1 - two), o[half ? 4 : 2] += x * two, rest -= x;
     }
-    float at = k.own[0] + clampf(rest * from + shift * (1 - tight), .02f * rest, .98f * rest);
+    float at = k.own[0] + clampf(rest * from + shift * (1 - maxf(tight, e0)), .02f * rest * (1 - e0), .98f * rest);
     for (int i = 0; i < NLEAF; i++) { at += o[i]; k.at[i] = at, at += p[i] * S, k.to[i] = at; }
     return k;
 }
-HD int welded(unsigned seed, int u, int v) { return .3f * wave2(u, 700, v, 700, seed + 680) + .4f * wave2(u, 190, v, 190, seed + 681) + .3f * wave2(u, 70, v, 70, seed + 682) < .57f; }   /* of a face that has fused: grown together here? Between such places a thin broken line stays */
+HD float welded(unsigned seed, int u, int v) { return clampf(9 * (.57f - .35f * wave2(u, 900, v, 900, seed + 680) - .4f * wave2(u, 260, v, 260, seed + 681) - .25f * wave2(u, 90, v, 90, seed + 682)) + .5f, 0, 1); }   /* of a face that has fused: how far grown together here? Between such places a thin broken line stays */
 /* loose strands and crumbs bridge the narrow places of every opening, within the sheet's own air: real gaps run clean for some 50 um only.
    They lie along the fibres of the layer they come from (a), so an opening runs out to a point and does not end in a wall */
 HD float bridge_at(float fray, unsigned seed, int a, int b, float d) { return fray > 0 ? .5f * wave3(a, 150, b, 40, d / .045f, seed + 560) + .5f * wave3(a, 45, b, 20, d / .018f, seed + 561) : 0; }
-HD int bridged(float bridge, float wide) { return bridge > .47f + 6 * wide; }
-HD leaf leaf_in(const stack *k, float fray, unsigned seed, float ruin, float d)
+HD float alike(const stack *k, int w) { return k->even ? evenly(k->tight[w]) : k->tight[w]; }   /* how far the line on this side looks like the one inside the sheet */
+/* how much of the `wide` mm round a depth is papyrus: a sample has a size, and a line thinner than that is a fainter line, not a row of dots where it happens to meet the samples */
+HD float covered(const stack *k, float d, float wide)
+{
+    float s = 0;
+    for (int i = 0; i < NLEAF; i++) s += maxf(minf(d + .5f * wide, k->to[i]) - maxf(d - .5f * wide, k->at[i]), 0);
+    if (k->even) s += evenly(k->tight[0]) * clampf(k->own[0] - d + .5f * wide, 0, wide) + evenly(k->tight[1]) * clampf(d + .5f * wide - k->own[1], 0, wide);   /* the next sheet begins right there */
+    return s / wide;
+}
+HD float bridged(float bridge, float wide) { return clampf(9 * (bridge - .47f - 6 * wide) + .5f, 0, 1); }   /* how much of the place is filled */
+HD leaf leaf_in(const stack *k, float fray, unsigned seed, float ruin, float d, float least)   /* least: a bridge is papyrus from this part on */
 {
     leaf r;
     const float bridge = bridge_at(fray, seed, d < k->to[2] ? k->u : k->v, d < k->to[2] ? k->v : k->u, d);
-    r.S = k->S, r.lo = k->at[0], r.hi = k->to[NLEAF - 1], r.away = 0, r.i = 0;
-    if (d < r.lo) { r.st = d > r.lo - .05f && d >= k->own[0] && bridged(bridge, r.lo - k->own[0]) ? LF_ON : LF_IN, r.w = -.5f; return r; }
-    if (d > r.hi) { r.st = d < r.hi + .05f && d <= k->own[1] && bridged(bridge, k->own[1] - r.hi) ? LF_ON : LF_OUT, r.w = .5f, r.i = NLEAF - 1; return r; }
+    r.S = k->S, r.lo = k->at[0], r.hi = k->to[NLEAF - 1], r.away = 0, r.i = 0, r.part = 1;
+    if (d < r.lo) { r.part = d > r.lo - .05f && d >= k->own[0] ? bridged(bridge, r.lo - k->own[0]) : 0, r.st = r.part > least ? LF_ON : LF_IN, r.w = -.5f; return r; }
+    if (d > r.hi) { r.part = d < r.hi + .05f && d <= k->own[1] ? bridged(bridge, k->own[1] - r.hi) : 0, r.st = r.part > least ? LF_ON : LF_OUT, r.w = .5f, r.i = NLEAF - 1; return r; }
     float z = 0;
     int i = 0;
     while (i < NLEAF - 1 && d > k->to[i]) z += k->to[i] - k->at[i], i++;
@@ -269,9 +293,9 @@ HD leaf leaf_in(const stack *k, float fray, unsigned seed, float ruin, float d)
     }
     pit *= 1 - maxf(k->tight[0], k->tight[1]);   /* pressed flat */
     if (r.st == LF_ON && ((i % 3 == 0 && d - k->at[i] < pit) || (i % 3 == 2 && k->to[i] - d < pit))) { r.st = LF_BETWEEN; return r; }
-    if (r.st == LF_BETWEEN) { if (i && bridged(bridge, k->at[i] - k->to[i - 1])) r.st = LF_ON; return r; }
+    if (r.st == LF_BETWEEN) { r.part = i ? bridged(bridge, k->at[i] - k->to[i - 1]) : 0; if (r.part > least) r.st = LF_ON; return r; }
     /* a leaf with air on both sides tears along its fibres into strands, and pieces of them are gone */
-    const float a0 = i ? k->at[i] - k->to[i - 1] : k->at[0] - k->own[0], a1 = i < NLEAF - 1 ? k->at[i + 1] - k->to[i] : k->own[1] - k->to[i], loose = clampf((minf(a0, a1) - .003f) * 100, 0, 1);
+    const float a0 = i ? k->at[i] - k->to[i - 1] : k->at[0] - k->own[0], a1 = i < NLEAF - 1 ? k->at[i + 1] - k->to[i] : k->own[1] - k->to[i], loose = clampf((minf(a0, a1) - .003f) * 100, 0, 1) * (1 - maxf(k->tight[0], k->tight[1]));
     if (loose > 0) {
         const int a = i < 3 ? k->u : k->v, b = i < 3 ? k->v : k->u;
         const float f = .6f * wave2(a, 2000, b, 260, seed + 660 + i) + .4f * wave2(a, 450, b, 80, seed + 670 + i);
