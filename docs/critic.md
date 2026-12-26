@@ -265,6 +265,18 @@ Our unrolling nets find the sheets in our solid ground by something real ground 
 - **They go by the seams** if the answer falls more when `both` is done round the seam (bands 3 to 5) than round the joint (7, 0, 1), by over two errors (rolls and scans drawn anew) and 1.5 times or more, and still does when each fall is divided by how much grey was changed. **By the inside** the other way round. **Depth does not matter** if the difference with two errors to either side stays within a third of the mean fall. Else open.
 - *What it cannot say:* a changed band is itself something no papyrus has, at every depth alike; so only the differences between depths count. And what gives ours away to a critic need not be what our unrolling nets hold on to: that is asked of the nets themselves (docs/next.md, "both ends of it").
 
+### Seam or joint? A meter for the mark our drawing leaves (what counts, written 21:20 UTC, before a step is trained)
+
+`critic train --ask seam`: a small net sees .43 mm of our own solid ground and says whether its middle lies at the seam between two sheets or at the joint between the two layers of one. Turned and mirrored at random, a seam and a joint have the same layers round them, so the layers alone cannot tell it: whatever it finds is a mark. It learns from drawings alone, and judges drawings; no unrolling net learns from it.
+
+- **Tested by formula** (`tests/critic.sh`): two layers a sheet, fibres one way and across. With a faint dark line at the seam .998, with nothing .500.
+- **Pieces:** the 37 of the reading above (9b66387, 9.6 um), places over 95 % papyrus, within .08 of a turn of a seam or a joint by the exact labels. **Two nets,** one learning from rolls 202, 205, 206, 209, the other from 208, 211, 212, 215, each judged on the other's rolls and scans; so all eight rolls are judged unseen. From random weights, 1500 steps or as many as one turn of the card holds, both alike.
+- **The figure** is the AUC of a roll, its mean over the eight rolls, and its error by drawing the rolls anew, not the cubes.
+- **No mark within .43 mm:** the figure with two errors on top stays under .55, *and* the nets can find one: the same training with a faint line planted must find it, else it only did not learn. **A mark:** with two errors off it is over .55. Over .60 so, two more turns say what it is: one pair of nets sees only the fine part, one only the reduced picture.
+- **Real papyrus is the aim, not .5.** The two layers of a sheet were made as one, two sheets were only pressed together, so a real seam may differ from a real joint. The same nets are read at real seams and joints, in solid ground, as traced fibres outside the ladder give them. *Ours says too much* if its figure lies over the real one by more than two errors of the difference (rolls on one side, scans on the other) and by .05 at least.
+- *What pulls the real figure towards .5:* a traced place may be called wrong (a trace that changes layer, a sheet folded back). How often is estimated from places that two traces call, and given beside it.
+- *What it cannot see:* a net that learned from drawings knows only our marks. One that only real papyrus has goes unseen; that would take a second net, trained on real seams.
+
 ### Does a critic that sees further see more? (.86 mm against .43 mm, 16:48 UTC)
 
 The same drawing (c1c1561), boxes, parts and steps (1500 and 3000); the cube an answer hangs on is .86 mm wide in place of .43, read from voxels of 19.2 um. Paired, scans drawn anew:
