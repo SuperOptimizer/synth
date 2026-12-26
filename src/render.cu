@@ -412,7 +412,7 @@ __global__ void k_rast(geo g, lat L, const item *it, unsigned n, u64 *key)
         atomicMin(&key[at], kk);
     }
 }
-typedef struct { const quad *q; const side *sd; float a, b, d, h; f3 n; stack k; leaf f; f3 by; float part; } hit;   /* where a sample is */
+typedef struct { const quad *q; const side *sd; float a, b, d, h; f3 n; stack k; leaf f; f3 by, at; float part; } hit;   /* where a sample is; at: its place in the scroll as it was before the bends, mm */
 DEV int hit_of(const geo *g, const lat *L, u64 key, int z, int y, int x, hit *h)
 {
     if (key == NOKEY) return 0;
@@ -420,7 +420,7 @@ DEV int hit_of(const geo *g, const lat *L, u64 key, int z, int y, int x, hit *h)
     const quad *q = g->q + qi;
     const tri t = tri_of(g, qi, (int)m);
     const f3 here = F3((float)((z + .5) * L->s - q->o[0]), (float)((y + .5) * L->s - q->o[1]), (float)((x + .5) * L->s - q->o[2])), p = was(g, z, y, x, here);
-    h->by = sub(p, here);
+    h->by = sub(p, here), h->at = F3(q->o[0] + p.z, q->o[1] + p.y, q->o[2] + p.x);
     float l1 = 0, l2 = 0, d = 0;
     if (!solve(&t, p, &l1, &l2, &d)) { if (!(l1 > -.1f && l2 > -.1f && l1 + l2 < 1.1f)) return 0; }
     const float l0 = 1 - l1 - l2;
@@ -864,7 +864,7 @@ __global__ void k_cut(lat L, int pad, int nz, int ny, int nx, lab a, lab b)   /*
     X(strip_wide, 14000, 14000) X(slit, .6, .6) X(slit_open, 30, 30) X(rough, 12, 12.8) X(uneven, .12, .12) X(grain_rate, 73, 20) X(grain_size, 14, 14) X(grain_dense, 3, 3) \
     X(blur, .88, 1.84) X(fringe, .9, .46) X(fringe_wide, 1.45, 2.25) X(noise, 1.6, 3.8) X(noise_sheet, 5.3, 11.6) X(noise_wide, 2, 2.46) X(noise_fine, 0, .75) X(noise_fine_wide, 1.3, 1.27) X(ring, .7, .7) X(drift, 3, 3) X(drift_mm, 8, 8) \
     X(air, 58, 42) X(sheet, 170, 172) X(mask_mm, 1.5, 1.5) \
-    X(fray, FRAYED, FRAYED) X(lift, 1, 1) X(bend, .15 * FRAYED, .15 * FRAYED) X(bend_mm, 1.4, 1.4) X(crumble, .5 * FRAYED, .5 * FRAYED) X(dense, .5, .5) X(press, 0, 0) X(touch, 0, 0) X(holes, 0, 0) X(fibres, 0, 0) X(plates, 0, 0) X(press_line, 12, 12) X(press_bond, 1, 1) X(litter, 0, 0) X(rolls, 0, 0) X(press_even, 0, 0) X(press_gap, 240, 240) X(press_break, 0, 0) X(press_faint, 0, 0) X(press_way, 1, 1) X(crooked, 0, 0)
+    X(fray, FRAYED, FRAYED) X(lift, 1, 1) X(bend, .15 * FRAYED, .15 * FRAYED) X(bend_mm, 1.4, 1.4) X(crumble, .5 * FRAYED, .5 * FRAYED) X(dense, .5, .5) X(press, 0, 0) X(touch, 0, 0) X(holes, 0, 0) X(fibres, 0, 0) X(plates, 0, 0) X(press_line, 12, 12) X(press_bond, 1, 1) X(litter, 0, 0) X(rolls, 0, 0) X(press_even, 0, 0) X(press_gap, 240, 240) X(press_break, 0, 0) X(press_faint, 0, 0) X(press_way, 1, 1) X(crooked, 0, 0) X(askew, 0, 0) X(askew_mm, 2.5, 2.5) X(askew_fine, 0, 0) X(askew_spread, 0, 0)
 #define X(k, d, e) float k;
 typedef struct { STYLE(X) } style;
 #undef X
@@ -886,6 +886,21 @@ DEV float cells(int ia, float A, int ib, float B, float C, float sa, float sb, f
     const float in = clampf((to - .5f * wall) / fine + .5f, 0, 1), full = unit(mix(h1 + 5));
     return 1 - in * hollow * (full < .15f ? .15f : .6f + .55f * full);
 }
+/* noise of the place in the scroll (mm, cells of `l`) and, layer on layer, of a depth z: what two sheets that lie on each other read alike */
+DEV float pack3(f3 p, float l, unsigned s)
+{
+    const float z = p.z / l, y = p.y / l, x = p.x / l, kz = floorf(z), ky = floorf(y), kx = floorf(x), fz = ease(z - kz), fy = ease(y - ky), fx = ease(x - kx);
+    float r = 0;
+    for (int c = 0; c < 8; c++) r += unit(hash3((int)kz + (c >> 2), (int)ky + (c >> 1 & 1), (int)kx + (c & 1), s)) * (c >> 2 ? fz : 1 - fz) * (c >> 1 & 1 ? fy : 1 - fy) * (c & 1 ? fx : 1 - fx);
+    return r;
+}
+DEV float pack4(f3 p, float l, float z, unsigned s) { const float k = floorf(z), f = ease(z - k); return pack3(p, l, s + 0x51ed27u * (unsigned)(int)k) * (1 - f) + pack3(p, l, s + 0x51ed27u * (unsigned)((int)k + 1)) * f; }
+/* how far the layers are lifted off their sheets at a place, um: a wave with cells of askew_mm whose slope is `askew` um a mm (root of the mean square), a short one of .5 mm with the slope askew_fine for the wavering, and both steeper here and flatter there, by a field of 2 mm: askew_spread 1, from a third to three times */
+DEV float lift_at(const style *y, f3 at, unsigned s)
+{
+    const float n = 3 * (y->askew * y->askew_mm * (pack3(at, y->askew_mm, s) - .5f) + y->askew_fine * .5f * (pack3(at, .5f, s + 8) - .5f));
+    return y->askew_spread > 0 ? n * expf(y->askew_spread * 3 * (pack3(at, 2, s + 9) - .5f)) : n;
+}
 DEV float material(const geo *g, const style *y, const hit *h, float fine)   /* fine: um, the samples' distance */
 {
     const quad *q = h->q;
@@ -897,7 +912,10 @@ DEV float material(const geo *g, const style *y, const hit *h, float fine)   /* 
     const float tight = fr6 ? alike(&h->k, w) : 0, soft = fr6 && y->press_faint > 0 ? tight * (.35f + .65f * h->k.firm) : 0, dep = ad - .5f * ply, press = clampf(t / (g->thick * 1000), .2f, 1.3f);   /* um from the middle, as pressed */
     const float still = soft > 0 ? tight : 0;   /* over 0, pressed ground is drawn as real solid papyrus is: one grey, no flecks */
     const int u = um64(q->i, h->a, g->step), v = um64(q->j, h->b, g->step);
-    const unsigned s = g->seed + (w ? 1000u : 0u);
+    const unsigned s = g->seed + (w ? 1000u : 0u), sp = g->seed + 3000;
+    /* `askew`: in solid papyrus the layers one sees do not keep to the sheet. The slow greys, the lenses and the depth at which fine lines are read follow the depth through the whole pack (turn and depth in the sheet, which runs on over a seam), lifted by a slow wave of the place; its slope is `askew` um a mm, the root of the mean square. Seams, sheets, fibres' ways and every label stay the sheet's own */
+    const int askew = (y->askew > 0 || y->askew_fine > 0) && still > 0;
+    const float lift = askew ? lift_at(y, h->at, sp) : 0, deep = askew ? (bil(q->T, h->a, h->b) + h->f.w) * 2 * rest + lift : 0;
     const int fused = q->q & (w ? SQ_FUSED_OUT : SQ_FUSED_IN) ? 1 : 0;
     /* faces: pits and bumps */
     if (!fused) {
@@ -951,7 +969,7 @@ DEV float material(const geo *g, const style *y, const hit *h, float fine)   /* 
         const float there = clampf(((high - .2f * rest * (1 - fused) * (1 - tight) * clampf(1 - beside / 16, 0, 1)) * (1 - gone * (1 - tight)) - z) / maxf(fine, 2) + .5f + (y->press_even > 0 ? .5f * tight : 0), 0, 1);   /* even: as firm at the face as at the bond */
         int cu, cv;
         const float fu = cell_of(u, 46, &cu), fv = cell_of(v, 40, &cv);
-        float pith = there <= 0 ? 0 : y->pith * there * cells(cu, fu, cv, fv, z / (1.3f * y->cell_high), 46, 40, 1.3f * y->cell_high * sq, hollow, y->wall, fine, s + 61) * (1 + y->cloud * (.8f * low + .5f * wave2(u, 210, v, 210, s + 68) - .65f));
+        float pith = there <= 0 ? 0 : y->pith * there * cells(cu, fu, cv, fv, z / (1.3f * y->cell_high), 46, 40, 1.3f * y->cell_high * sq, hollow, y->wall, fine, s + 61) * (1 + (askew ? 1 - still : 1) * y->cloud * (.8f * low + .5f * wave2(u, 210, v, 210, s + 68) - .65f));
         /* thin plies through the depth, long along the fibres and narrow across them: long fine lines in a cut along, lumps in a cut across, hardly to be seen from the face; and a denser skin on the face */
         const float ply0 = .6f * wave3(ar, 2200, br, 150, z / 11, s + 66) + .4f * wave3(ar, 900, br, 70, z / 5.5f, s + 67) - .5f,
             /* real ones break up within some tens of micrometres */
@@ -966,7 +984,7 @@ DEV float material(const geo *g, const style *y, const hit *h, float fine)   /* 
         }
         d = pith * (1 - strap) + dens * strap;
         /* loose, a sheet's lines run straight for millimetres; in solid papyrus they waver up and down and end after a tenth of a millimetre or three */
-        const float zw = tight > 0 ? z + tight * (44 * (wave2(ar, 260, br, 260, s + 117) - .5f) + 30 * (wave2(ar, 95, br, 95, s + 118) - .5f)) : z;
+        const float zw = tight > 0 ? z + tight * (44 * (wave2(ar, 260, br, 260, s + 117) - .5f) + 30 * (wave2(ar, 95, br, 95, s + 118) - .5f)) + (w ? lift : -lift) : z;
         if (y->fibres > 0)   /* the whole layer is fibres side by side, not its ribbons alone: light and dark lines along it */
         {
             const float more = unit(mix(g->seed + 133)), uneq = expf(((mix(g->seed + 134) & 1) == (unsigned)w ? 1 : -1) * (.1f + .3f * more));   /* one side's fibres stand out more than the other's, all through a box: real papyrus seen from the flat side has one way more often than two */
@@ -984,13 +1002,17 @@ DEV float material(const geo *g, const style *y, const hit *h, float fine)   /* 
                 h1 = .55f * wave3(ar, 270, br, 150, zw / 19, s + 110) + .45f * wave3(ar, 110, br, 72, zw / 15, s + 111), h2 = .55f * wave3(ar, 170, br, 95, zw / 17, s + 112) + .45f * wave3(ar, 78, br, 55, zw / 13, s + 113);
             d *= 1 - (1 - still) * clampf((maxf(h1, h2) - at) * 9, 0, 1);
             if (still > 0) {   /* pressed, there are few and other ones: short black lenses with a sharp edge, .05 to .2 mm long and 10 to 25 um high */
-                const float h3 = .6f * wave3(ar, 210, br, 150, zw / 24, s + 126) + .4f * wave3(ar, 95, br, 70, zw / 14, s + 127);
-                d *= 1 - clampf((h3 - (.815f - .03f * minf(y->holes, 3) + .02f * h->k.firm - .22f * (wave2(ar, 1300, br, 700, s + 128) - .5f))) * 25, 0, 1) * tight;   /* in swarms: solid ground is quiet over a millimetre, then has a dozen of them */
+                const float h3 = askew ? .6f * pack4(h->at, .18f, deep / 24, sp + 1) + .4f * pack4(h->at, .082f, deep / 14, sp + 2) : .6f * wave3(ar, 210, br, 150, zw / 24, s + 126) + .4f * wave3(ar, 95, br, 70, zw / 14, s + 127);
+                d *= 1 - clampf((h3 - (.815f - .03f * minf(y->holes, 3) + .02f * h->k.firm - .22f * ((askew ? pack3(h->at, 1, sp + 3) : wave2(ar, 1300, br, 700, s + 128)) - .5f))) * 25, 0, 1) * tight;   /* in swarms: solid ground is quiet over a millimetre, then has a dozen of them */
             }
         }
         if (y->solid > 0 && tight > 0) {   /* pressed: thin plies as dense as wood here and there, a tenth of a millimetre long or three, at any depth. Loose sheets have their bright lines from the scanner, at their edges */
             const float on = clampf(7 * (.45f * wave2(ar, 340, br, 160, s + 103) + .55f * wave2(ar, 130, br, 80, s + 104) - .53f), 0, 1) * (.4f + .9f * wave2(ar, 1200, br, 700, s + 106));
-            if (on > 0) d += (y->press_break > 0 ? .5f + .35f * still : 1) * y->solid * tight * on * clampf(1.5f - fabsf(zw - rest * clampf(2 * wave2(ar, 900, br, 400, s + 105) - .5f, 0, 1)) / 5, 0, 1);
+            if (on > 0) {
+                float off = fabsf((askew ? z : zw) - rest * clampf(2 * wave2(ar, 900, br, 400, s + 105) - .5f, 0, 1));
+                if (askew) { const float k = deep / rest; off = rest * fabsf(k - floorf(k) - .5f); }   /* one at every sheet's half of the pack's own depth */
+                d += (y->press_break > 0 ? .5f + .35f * still : 1) * y->solid * tight * on * clampf(1.5f - off / 5, 0, 1);
+            }
         }
         if (d <= 0) return 0;
     } else {   /* as they were */
@@ -1028,6 +1050,7 @@ DEV float material(const geo *g, const style *y, const hit *h, float fine)   /* 
     const float lumps = soft > 0 ? maxf(y->mottle, y->mottle + tight * (1 - y->mottle) * (1 - .7f * still)) : y->mottle;   /* solid papyrus is lumpier than a loose sheet: it is no more alike .1 mm on than real papyrus is */
     if (lumps > 0) { const float x = wave3(u, 24, v, 22, dm / 17, s + 101) + wave3(u, 13, v, 12, dm / 10, s + 102) - 1; d *= maxf(1 + lumps * x * (soft > 0 ? 1 + tight * (x < 0 ? .7f : -.5f) : 1), .1f); }   /* collapsed cells and ash in lumps, no way before another */
     if (soft > 0) d = minf(d, .7f + (d - .7f) * (1 - .3f * tight));   /* pressed solid, papyrus has its odd greys on the dark side */
+    if (askew) d *= maxf(1 + still * (.40f * pack4(h->at, .30f, deep / 34, sp + 5) + .35f * pack4(h->at, .55f, deep / 70, sp + 6) + .25f * pack4(h->at, .9f, deep / 140, sp + 7) - .5f), .2f);   /* the broad shades */
     d *= 1 + y->uneven * (2 * (.6f * wave2(u, 2600, v, 2600, s + 91) + .4f * wave2(u, 500, v, 500, s + 92)) - 1);
     if (y->bundle > 0 && y->specks > 0) {   /* fine bright specks, 3 to 8 um */
         int su, sv;

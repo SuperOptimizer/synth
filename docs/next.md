@@ -288,8 +288,118 @@ Order: `simple`, `frayed`, `old`, `painted`, each as soon as its boxes are there
         - *What counts as moved* (17:09 UTC, before the reading): of the broad shades their strength at 30, 60 and 120 um, not how far they carry on along the sheet. On the first 8 boxes the strength is as before (.040 .071 .077 for .039 .070 .076), but at .6 mm on they are less alike (.007 for .066); that is the slant itself, for it is measured along the sheet.
         - **And v3 itself** (added 16:52 UTC, still before any net has read a slanted box). In solid places it has 1.8 % wrong on the boxes as they are and 15 % on real ones, a gap of 13 points. At 100 um per mm our ground counts as *nearly as hard as real* if v3 gets worse by at least two thirds of that gap: 9 points, to 11 % or more. If it gets worse by under 3 points, or by less than two errors, the slant may explain why our nets fail, not why v3 does, and something else is missing too. Between the two it explains a part, and the part is named. The expected +4.6 would be a third of the gap: by our own guess the slant alone does not make our ground as hard as the real one.
         - If part of the 15 % turns out to be the trace's error and not v3's (measured on `r3` to `r5` without new data, below), the gap shrinks by that part and the two thirds are taken of what is left.
+    - **Result (17:24 UTC): open** (corrected 17:46 UTC; "shown" stood here until then, as long as broad shades and reduced lines had not moved). The marks for ours and v3 are met, by far more than expected, but the reduced lines did move (below, "Something else changed"). 47 boxes, 6,550 solid and 12,250 loose ways, the same in all three drawings; wrong %, in brackets the rise over the boxes as they are:
+
+        | | solid: as is | 50 um per mm | 100 um per mm | loose: as is | 50 | 100 |
+        |---|---|---|---|---|---|---|
+        | layers lead off (96 um) | 8.7 | 19.1 | 37.6 (**`A` 28.9** +- 4.4) | 3.1 | 12.4 | 23.4 |
+        | ours | 11.2 | 22.8 (+11.5 +- 3.1) | **41.2 (+30.0 +- 4.3)** | 5.3 | 14.9 | 25.6 (+20.3 +- 4.2) |
+        | v3 | 1.8 | 3.5 (+1.7 +- 2.0) | **8.5 (+6.7 +- 2.6)** | 2.6 | 4.8 | 10.8 (+8.2 +- 3.2) |
+        | `rollsm-1` | 15.5 | 23.2 | 37.9 (+22.4 +- 5.4) | 10.8 | 18.1 | 27.5 |
+        | `drawnm-1` | 11.5 | 24.0 | 41.4 (+29.9 +- 5.0) | 5.1 | 15.2 | 26.4 |
+
+        - *At 100:* ours lose 1.04 +- .11 for a point of `A` (shown from .22), and 23.3 +- 3.7 points more than v3, .81 a point (shown from .11). 50 lies between none and 100. The seams over .47 stayed (35, 37, 37 %), and so did the turns counted.
+        - *Where the layers lead off* our nets are wrong in 70 % of the solid ways and v3 in 18; where they keep to the sheet 24 and 3. All five of our nets do it, whatever drawing they learned from. They have learned to follow the layers, because in every drawing so far that was right.
+        - *Our nets on this drawing* (41 % solid, 26 loose) are about as bad as on real scrolls (35 to 42 and 28 to 36 on `r3` to `r5`).
+        - *v3* gets worse by 6.7 +- 2.6 points, between the marks of 3 and 9: the slant explains a part of what makes real ground hard for it, about half of the 13 points. The other half is not in our drawing yet, or is in the judge.
+    - **Something else changed (17:46 UTC).** Paired by box, lines on the reduced picture .1 mm on are .253 as is, +.033 +- .004 at 50 and +.023 +- .005 at 100; .4 mm on .058, +.012 +- .003 and -.001 +- .003; the greys' spread .91, +.06 +- .01 and +.05 +- .01. By the rule above that makes the test open. The likely cause is no slope, for both slopes move them alike: any `askew` over 0 also took another noise for solid papyrus than the straight path. So "as is" and "slanted" differ in two things.
+        - *What the reading still says.* 50 and 100 have the same noise. From 50 to 100 solid ways that lead off rise by 18.5 +- 1.9 points, ours lose 18.4 +- 1.8 (1.00 +- .07 a point) and v3 5.0 +- 3.0. This was counted after the reading and decides nothing.
+        - **The control (written before a net has read it):** the same 48 boxes, places and seeds with `askew` .01: the new noise without a slope. It takes the place of the boxes as they are, and the marks stay: at 100 *shown* if ours lose at least .22 for a point of `A` and at least .11 more than v3, both over two errors; *refuted* if under .11, and with two errors on top under .22. v3's marks of 3 and 9 points are read from it too.
+        - *Moved* now means between the control and 100. If the lines still differ there by more than two errors, the test stays open in name, and it is said which way they moved and by how much.
+        - What the noise alone does is the control less the boxes as they are, for every net, and is reported as its own share.
+        - `proof-1` waits for it. If ours lose less than .22 a point against the control, `proof-1` is talked over before it starts.
+    - **The control, read (18:17 UTC): the slope does it, not the noise; in name the test stays open.** The same 6,550 solid and 12,250 loose ways, wrong %:
+
+        | | solid: as is | control | 50 | 100 | 100 less control | loose: control | 100 |
+        |---|---|---|---|---|---|---|---|
+        | layers lead off | 8.7 | 6.4 | 19.1 | 37.6 | **+31.2** +- 4.2 (`A`) | 2.7 | 23.4 |
+        | ours | 11.2 | 8.8 | 22.8 | 41.2 | **+32.4** +- 4.2 | 4.5 | 25.6 |
+        | v3 | 1.8 | 2.4 | 3.5 | 8.5 | **+6.0** +- 2.7 | 4.6 | 10.8 |
+        | `blurm-1` | 7.5 | 5.7 | 20.9 | 39.3 | +33.5 +- 4.5 | 3.9 | 25.9 |
+
+        - Ours lose 1.04 +- .09 for a point of `A` (mark .22) and .84 a point more than v3 (mark .11). v3's rise stays between its marks of 3 and 9 points.
+        - The noise alone makes the boxes a little easier for ours (-2.4 +- .9 points in solid places) and no different for v3 (+.7 +- 1.2).
+        - *Why open:* lines on the reduced picture differ between the control and 100 by more than two errors: .1 mm on -.010 +- .003 of .286, .4 mm on -.021 +- .003 of .078. The greys do not. Two points against lines as the cause, both thought of afterwards: they fall more the farther along, as a slant must make them; and at 100 they are no weaker than in the boxes as they are, where ours have 11 % wrong. Broad shades moved too: 4 to 8 % weaker at 100 than in the control, in places full of papyrus.
+        - `proof-1` may start.
+    - **The judge errs far more than v3 does (18:20 UTC).** 40 real boxes of 20 scrolls outside the ladder, AFV v2's traces. A second traced fibre of the same family, 60 to 300 um beside the first in the same layer, is followed along the same 1.15 mm. If a net leaves the sheet, it leaves both; if only one says so, that trace may have left. Wrong %, equal turns:
+
+        | | ways | by the first trace | by both, the same way | by one only |
+        |---|---|---|---|---|
+        | v3, solid | 2,244 | 9.6 | **1.5 +- .6** | 15.1 |
+        | ours, solid | 2,244 | 39.0 | **27.0 +- 3.8** | 23.8 |
+        | v3, loose | 13,566 | 8.0 | **.9 +- .2** | 12.6 |
+        | ours, loose | 13,566 | 29.1 | **18.6 +- 3.2** | 20.2 |
+
+        - The two traces part by over half a spacing in 23 % of the solid ways and 18 % of the loose ones; that needs no net. In a first count of 599 solid ways, three quarters of those wrong "by one only" were ways on which the traces part.
+        - *So on real ground v3 has about 2 % wrong of its own, not 12 to 15.* On our boxes, where the labels are exact, it has 1.8 +- .7 (as is) and 2.4 +- .9 (control). The gap of 13 points that the reading of 203 and 216 rested on was the judge's, not the drawing's. Ours keep their gap: about 27 % real, 9 to 11 on the drawing without a slant, 41 at 100.
+        - On the ladder's `r3` to `r5` the same with v3 alone: by both traces 0 of 149 solid ways and 1.5 % of 2,713 loose ones. Few, but they say the same.
+        - *What it does not say:* two traces come from one net and can leave together; that would count as the net's error here. A net's tear that runs between the two counts as "by one only", so v3's own share may be some points higher: where the two stay together within a quarter of a spacing it is wrong by the first in 4.8 % of the solid ways.
+        - The ladder and its rule stay. But about ten of a net's points there are the traces', v3's nearly all; beside the ladder every net is now also read by two traces, which decides nothing.
+    - **The size (18:20 UTC).** Slope of the layers against a trace over 1.15 mm, um per mm, middle and 90th percentile, and the ways that lead off:
+
+        | | solid | loose |
+        |---|---|---|
+        | 40 boxes, all ways | 45, 150, 35 % | 35, 105, 23 % |
+        | **only where two traces stay together** | **36, 129, 27 %** | **30, 85, 17 %** |
+        | Paris 4, people's surfaces of 2023, 20 boxes | 41, 111, 30 % (few) | 40, 180, 32 % |
+        | drawn without a slant | 21, 61, 8 % | 18, 49, 4 % |
+
+        - The second row is the measure: one trace's wander looks like a slant. Paris 4 is steeper in loose ground; the smaller is taken.
+        - Along a sheet the slope wavers within half a millimetre, and part of it holds on for over 2 mm; Paris 4 does not show that part, so it is not drawn.
+        - **Drawn for `proof-1`:** both signs, by place and not by box, a wave of 1.5 mm and a short one of .5 mm, steep and quiet places (`askew` 60, `askew_mm` 1.5, `askew_fine` 100, `askew_spread` 1). On its eight rolls (96 boxes, 38,400 ways) it gives 39 and 125 in solid places, 26 and 88 in loose ones.
     - *The size of the slant* is not taken from the ladder. It is measured on scrolls outside it, with traces that neither UFSM nor v3 made; how, is said here before the drawing that counts.
     - If shown, the slant goes into the drawing with a mark from those scrolls, and then `allm-1`. If refuted, `allm-1` as it is, once the seams' rule lets it.
+- **askew, learned** (`proof-1`, a short training; mark written 26 December 2026, 17:31 UTC, before a box of it is drawn): can a net learn that the layers do not tell the sheet, and does that help on real ground? `blurm-1` goes on (`cube train --from`) for 10,000 steps, batch 2, lr 2e-4, seed 1, on 96 boxes of eight rolls that are not held back, in the drawing now on main, every place with a slant of its own from a spread measured outside the ladder. `blurm-1` and not `redrawnm-1`: it is better in solid places of 203 and 216 (7.5 and 17.7 % wrong) and on the ladder (34.6 and 36.1).
+    - *Read on* `r3` to `r5` as they are, one sheet at 120 voxels, equal turns, the ways of "Where ours fail" with their seams and layers; paired by way with `blurm-1` itself; errors by cubes of the ladder drawn anew.
+    - **Passed:** in solid places where the layers (100 um) lead off the sheet, wrong falls by more than two errors, and in solid places where they keep to it, wrong does not rise (by neither 2 points nor two errors). Then `allm-1` starts at once with the slant in it.
+    - **Not passed:** anything else. If it helps on 203 and 216 only, nothing more is trained before it is talked over.
+    - **The mark is changed (18:22 UTC; the boxes are being drawn, no step is trained).** The judge above errs too much to decide alone. Two readings, side by side:
+        - **It decides:** the 40 real boxes of 20 scrolls outside the ladder, solid places (seam over .47), wrong by two traces at once and the same way, turns brought to v3's; the same 2,244 ways for both nets, paired, errors by scrolls drawn anew. `blurm-1` has 24.8 % there, ours (mean of three) 27.0, **v3 about 2**.
+        - **And the ladder as it is:** one sheet at 120 voxels, equal turns, mean of `r3` to `r5`, paired, errors by cubes: `blurm-1` 34.6, v3 13.9, of which about ten points are the traces'.
+        - **Passed:** on the 40 boxes `proof-1` falls by more than two errors against `blurm-1`, and on the ladder it is not worse by more than one. Then `allm-1` starts at once with the slant in it. **Not passed:** anything else.
+        - The two lines above ("Passed", "Not passed") no longer decide; what they ask for is still read and given.
+        - The 40 boxes are no box of the ladder, and no net of ours learned from them; but the slant's size was measured on them. So a fall there shows that the slant helps on ground like the one it was taken from; `r3` to `r5` stay the proof on scrolls it was not taken from.
+    - The net of step 10,000 is the one that counts; the steps before it are not read on the ladder.
+    - Beside it, deciding nothing: every net by two traces side by side, on `r3` to `r5` and on the 40 boxes; 203 and 216 without slant, at 50 and at 100; loose places; v3; and afterwards the same training on the same boxes with `askew` .01 (17:46 UTC: not the straight drawing, whose noise is another), to part what the slant does from what the new drawing does.
+    - **Result (19:39 UTC): not passed, by neither reading. The net learned the slant on our boxes and gained nothing on real ones.** One sheet at 120 voxels, equal turns, wrong %, `blurm-1` to `proof-1`:
+
+        | | `blurm-1` | `proof-1` | paired | v3 |
+        |---|---|---|---|---|
+        | **40 real boxes, solid, by two traces** (decides) | 24.8 | 26.1 | **+1.3 +- 2.7** | 1.5 |
+        | there, layers lead off / keep | 46.0 / 15.6 | 45.4 / 17.8 | -.6 +- 5.6 / +2.2 +- 2.7 | 2.7 / 1.0 |
+        | there, loose | 18.0 | 22.1 | +4.1 +- 2.0 | .9 |
+        | **ladder, `r3` to `r5`** (decides) | 34.6 | 38.7 | **+4.0 +- 1.1** | 13.9 |
+        | ladder, `r1` / `r2` | 7.6 / 13.8 | 17.8 / 22.1 | +10.2 +- 1.3 / +8.3 +- 1.1 | 3.9 / 5.6 |
+        | 203 and 216 at 100 um per mm, solid | 39.3 | 27.5 | -11.8 +- 2.7 | 8.5 |
+        | there, layers lead off / keep | 69.8 / 20.9 | 47.0 / 15.8 | -22.8 +- 4.3 / -5.1 +- 1.9 | 17.9 / 2.8 |
+        | 203 and 216, control, solid | 5.7 | 4.0 | -1.7 +- 1.4 | 2.4 |
+
+        - *Better, deciding nothing:* it counts the ladder's turns right (1.02, .98, 1.01; `blurm-1` 1.24, 1.08, 1.17). So plain, without equal turns, the two are about even there.
+        - *Worse:* loose ground and the easy boxes. The 96 boxes are eight rolls, half as many boxes as `blurm-1` learned from, and none is smoothed. Whether that, or the slant, or the new drawing costs those points is not known; the twin training with `askew` .01 would tell.
+        - *What follows:* our nets fail on slanted layers in drawn and in real ground, but not for the same reason, or they can escape it in ours by something that real ground does not have. `allm-1` does not start.
+- **askew, mixed in** (`mixed-1`; marks written 26 December 2026, 20:07 UTC, before a step of it). `proof-1` changed two things at once: `blurm-1` had learned from smoothed boxes, and then had 10,000 steps on boxes of which none is smoothed. Going back to the thin lines could by itself explain what it lost on easy and loose ground. This training leaves the slant (and the drawing of 25 and 26 December that carries it) as the only new thing.
+    - *Learned from:* half of the windows from `proof-1`'s 96 slanted boxes, half from `blurm-1`'s own 192, drawn once more from the same rolls (the 24 boxes of roll 21 came out the same to the byte as those of the rented machine). All have three smoothed copies, drawn as `blurm-1`'s were, and every second window reads one. All else as `proof-1`: on from `blurm-1`, 10,000 steps, learning rate 2e-4, seed 1; the last step counts.
+    - *Marks as `proof-1`'s.* **Passed:** on the 40 real boxes, solid places, wrong by both traces, it falls by more than two paired errors against `blurm-1` (24.8 %; v3 about 2), and on the ladder (equal turns, `r3` to `r5`; 34.6, v3 13.9, about ten points of each the traces') it is not worse by more than one. Then `allm-1` starts. **Not passed:** anything else. The error was 2.7 points last time, so a gain of less than about 5 cannot be seen.
+    - *The twin* (`mixedflat-1`: the same with the 96 boxes at `askew` .01) is trained only if the figure on the 40 boxes lies within two errors of nothing.
+- **narrower turns** (a test, no arm; marks written 26 December 2026, 18:38 UTC, before a box of it is read by a net): in solid places our turns are wider than real ones. By our labels they are 158 um high (203 and 216, middle); 40 real boxes give 127 +- 2, twice the way across the layers from one traced fibre to the crossing family's nearest, with no net. The same count on our solid places is right within 3 %. Real turns are perhaps also more uneven; that is not drawn here.
+    - *Drawn:* the 48 boxes of 203 and 216 from the same scrolls made .8 times as large (points, thickness and the air between; fibres, lines, noise and voxels keep their size), with `askew` .01. Set against the control of `askew`, which has the same noise and no slope. Bends get 1.25 times sharper with it, a second change that cannot be avoided this way; it is measured and given.
+    - *Counted:* one sheet at 120 voxels, equal turns, solid places (seam over .47 in each picture), each set along its own labels' ways, paired by box, boxes drawn anew. `redrawnm-1`, `blurm-1`, `pressedm-1` ("ours") have 8.8 % wrong in the control, v3 2.4. On real solid ground, by two traces at once, ours have about 27 and v3 about 2.
+    - **It matters** if ours rise by at least 4.5 points, a quarter of what lies between 8.8 and 27, and by more than two errors.
+    - **Turns or bends?** (18:39 UTC, nothing read yet) The smaller scale also bends the sheets 1.25 times more sharply, so a rise has two possible causes. If it matters by the line above, one more set of the same boxes tells them apart before the drawing is changed: bends as sharp, turns as wide as now. If it does not matter, neither does.
+    - **It does not** if the rise with two errors on top stays under 4.5. *Open:* anything else.
+    - **Too hard** if v3 rises by over 3 points and over two errors: on real ground it has no such trouble, so then something in the drawing is wrong, whatever ours do.
+    - *Moved:* lines, greys and broad shades are set against the control before a net reads the boxes; what moved by more than two errors is named here with the result.
+    - **Result (19:49 UTC): it matters.** Ours +6.0 +- 1.4 in solid places, v3 +.8 +- 1.3, so not too hard. One sheet at 120 voxels, equal turns, wrong %, control to narrower turns:
+
+        | | solid | | loose | |
+        |---|---|---|---|---|
+        | ours (three nets) | 9.0 to 15.0 | **+6.0 +- 1.4** | 4.5 to 7.9 | +3.4 +- .9 |
+        | `redrawnm-1` / `blurm-1` / `pressedm-1` | 13.5 / 5.9 / 7.5 to 19.5 / 13.2 / 12.2 | +6.0 / +7.3 / +4.7 | | +3.1 / +3.2 / +3.9 |
+        | `rollsm-1` / `drawnm-1` | 13.0 / 9.5 to 23.2 / 19.2 | +10.2 / +9.7 | | +5.4 / +6.9 |
+        | v3 | 2.3 to 3.1 | +.8 +- 1.3 | 4.7 to 3.6 | -1.1 +- 1.2 |
+
+        The layers lead off less than in the control (6.2 to 3.9 %), so the slant is not the reason. Ours count the turns better there (1.04, 1.00, 1.07; control 1.17, 1.17, 1.27). *Moved by more than two errors:* fine noise +.007 +- .002, greys across the sheets -.005 +- .003; bends in solid places from 1.3 / 5.9 / 20.8 to 1.4 / 6.5 / 27.9.
+    - **Turns or bends, the line (20:07 UTC, before that set is read):** the same 48 boxes with turns as wide as in the control and bends as sharp as in the narrower set (the scroll squeezed by .894 within the sheets' plane; on 216 only about 70 % of the gain is reached). The bends did it if ours rise by at least 4 points and more than two errors; the width did it if they rise by less than 2; between them, both.
 - **painted:** the painter over the frayed boxes, or over the simple ones if there are none; it is to be compared with the arm it was painted from.
 - **Judged** by docs/ladder.md's rule on the volcomp copies it was frozen for. The same scores on the raw scan are given beside them and decide nothing.
 - **Compared:** every arm with `old`; `frayed` with `simple`; `painted` with its source. All checked on the simple boxes of 31 and 32.

@@ -2,7 +2,7 @@
 
      cube train LIST OUT [--val LIST] [--steps 20000] [--lr 4e-4] [--batch 1] [--side 192] [--w 32] [--att 6] [--bridge 0|1: what comes up from a coarser level normalised] [--eps 1e-8: Adam's] [--way 0: .5 to have it learn the way the fibres run too] [--near 0: the share of windows of which only a part is shown]
         [--warp 0: how unevenly windows are stretched across their sheets, .3 say] [--blurred 0: K altered copies of each box's CT lie beside it, for half of the windows]
-        [--minutes M: stop and save after so long; the same command goes on] [--warmup 200]
+        [--minutes M: stop and save after so long; the same command goes on] [--warmup 200] [--from CKPT: the first step begins on this net's weights (same sizes) and a new optimiser, not on random ones]
         [--scale .8,1.25] [--hard .5] [--touch 2] [--gap .2] [--circ .2] [--perm 1] [--grey 1] [--val-n 16] [--val-every 1000] [--save 1000] [--workers 4] [--seed 1] [--fixed N: the same N windows for ever]
         LIST: a box folder a line; or "scr FILE.scr [um [render's options]]": boxes of that scroll at random places, drawn by render (CUBE_RENDER, default out/render) while training:
         [--pool 64] boxes are kept (in CUBE_TMP, 90 MB each), and a new one drawn for every [--fresh 24] windows taken, [--round 8] in one run of render: the first step and the end wait for such a round
@@ -1015,7 +1015,7 @@ static void dead(const nt_opt *o, const char *(*lev)(const char *), int64_t step
 static int cmd_train(int argc, char **argv)
 {
     if (argc < 4) return fprintf(stderr, "usage: the head of src/cube.c\n"), 2;
-    const char *out = argv[3], *vl = nullptr;
+    const char *out = argv[3], *vl = nullptr, *from = nullptr;
     int64_t warm = 200, save = 1000, ve = 1000, sd = 192;
     int nw = 4;
     double lr = 4e-4, mins = 0, wd = .01, ema = .999, eps = 1e-8;
@@ -1030,6 +1030,7 @@ static int cmd_train(int argc, char **argv)
         for (; k < sizeof O / sizeof *O && strcmp(a, O[k].n); k++) ;
         if (k < sizeof O / sizeof *O) { if (O[k].d) *O[k].d = atof(v); if (O[k].l) *O[k].l = atoll(v); if (O[k].i) *O[k].i = atoi(v); }
         else if (!strcmp(a, "--val")) vl = v;
+        else if (!strcmp(a, "--from")) from = v;
         else if (!strcmp(a, "--seed")) SEED = strtoull(v, nullptr, 10);
         else if (strcmp(a, "--scale") || sscanf(v, "%lf,%lf", &SLO, &SHI) != 2 || SLO <= 0 || SHI < SLO) die("option", a);
     }
@@ -1062,15 +1063,17 @@ static int cmd_train(int argc, char **argv)
         for (int d = 0; d < nt_rank(P[i]); d++) sh[d] = nt_dim(P[i], d);
         snprintf(tmp, sizeof tmp, "ema.%s", REG[i].nm), A[i] = nt_state(tmp, nt_rank(P[i]), sh);
     }
+    struct stat sb;
+    const int go = !stat(p, &sb);
+    if (from && !go && nt_load(from)) die("cannot load", from);   /* (before the optimiser is there: its state starts at nothing) */
     nt_opt opt;
     nt_opt_init(&opt, NT_ADAMW, n, P), opt.wd = wd, opt.beta2 = .99, opt.eps = eps;
-    struct stat sb;
     float **hv = xm(sizeof(float *) * (size_t)n);
     for (int i = 0; i < n; i++) hv[i] = xm(4 * (size_t)nt_numel(P[i]));
     int64_t s0 = 0;
-    if (!stat(p, &sb)) { if (nt_load_opt(p, &opt)) die("cannot load", p); s0 = opt.t, opt.eps = eps; }
+    if (go) { if (nt_load_opt(p, &opt)) die("cannot load", p); s0 = opt.t, opt.eps = eps; }
     else for (int i = 0; i < n; i++) nt_param_get(P[i], hv[i]), nt_param_set(A[i], hv[i]);
-    printf("cube: %d boxes or scrolls (%d to check on), net of %.2f M parameters, side %lld, batch %lld; from step %lld of %lld\n", NB[0], NB[1], (double)np / 1e6, (long long)S, (long long)BATCH, (long long)s0, (long long)STEPS), fflush(stdout);
+    printf("cube: %d boxes or scrolls (%d to check on), net of %.2f M parameters, side %lld, batch %lld; from step %lld of %lld%s%s\n", NB[0], NB[1], (double)np / 1e6, (long long)S, (long long)BATCH, (long long)s0, (long long)STEPS, from ? ", begun on the weights of " : "", from ? from : ""), fflush(stdout);
     atomic_store(&NEXT, s0 * BATCH), atomic_store(&DONE, s0);
     pool_start();
     pthread_t th[64];

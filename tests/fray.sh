@@ -99,6 +99,14 @@ x, y = M(a), M(l); bit = (y & 64) > 0; ca, cl = C(a), C(l); assert ((y & 191) ==
 print(f"loose bits: {bit.mean():.2f} of the room, {(cl - ca)[bit].mean():.0f} greys brighter there, turns as without them: ok")
 f = lambda d: ((M(d) & 1) > 0).mean(); assert f(n) < f(a) + .3 * (f(p) - f(a)), (f(a), f(n), f(p)); print(f"press_gap 1: papyrus {f(a):.2f} -> {f(n):.2f} of the room, 240: {f(p):.2f}: ok")
 P
+# layers that lead off the sheet in solid papyrus: another picture, the same labels, only the marks of holes move
+for k in 0 80; do printf 'press 1\npress_line 12\npress_break 1\npress_faint .3\nholes 1.5\nfibres 1.5\nsolid .6\naskew %s\naskew_mm 1.5\naskew_fine %s\naskew_spread 1\n' $k $k > "$O/ask$k.txt"; r "$O/s.scr" "$O/as$k" --um 9.6 --org 2.0352,.4224,1.6128 --n 16,64,64 --labels 1 --fray 1 --style "$O/ask$k.txt"; done
+r "$O/s.scr" "$O/asc" --um 9.6 --org 2.0736,.6144,1.7664 --n 8,32,40 --labels 1 --fray 1 --style "$O/ask80.txt" --tile 30; "$PY" tests/render_check.py same "$O/as80" "$O/asc" 4 20 16
+for f in T.f32 ph.f32 uv.f32 w.f32 n.i8 see.u8; do cmp "$O/as0/$f" "$O/as80/$f"; done
+"$PY" - "$O/as0" "$O/as80" <<'P'
+import sys, numpy as np
+m, k = (np.fromfile(d + "/m.u8", "u1") for d in sys.argv[1:]); c, e = (np.fromfile(d + "/ct.u8", "u1").astype(int) for d in sys.argv[1:]); assert not ((m ^ k) & 126).any(), "askew changes more of m.u8 than the marks for holes"; assert abs(c - e).mean() > 3 and abs(c.mean() - e.mean()) < 3, (abs(c - e).mean(), c.mean(), e.mean()); print(f"askew: labels as without it, greys {abs(c - e).mean():.1f} apart, {e.mean() - c.mean():+.1f} in the mean: ok")
+P
 # tools/spread.py: wider only where the sheets are close, no crossings, a box goes with its papyrus; tools/presslist.py: the same draw twice
 printf 'X 1.9,.3,1.5 32,64,64\nY 1.9,-1.8,-.3 32,64,64\n' > "$O/l.txt"; "$PY" tools/spread.py "$O/s.scr" "$O/w.scr" --to .22 --most 1.5 --along .5 --list "$O/l.txt" "$O/lw.txt"; "out/cross$X" "$O/w.scr" | grep "^crossings 0"
 "$PY" tools/spread.py "$O/s.scr" "$O/same.scr" --to .01 > "$O/log"
