@@ -9,12 +9,14 @@
         LIST, OUT as cube train; --pool, --fresh, --round too
         --cell 4: for scans at 2.4 um, labels and answers in cells of 9.6; windows made on the card (src/grid24.h), boxes as folders drawn with `render --cell 4` or packed (src/boxpack.c). Its defaults: --um 2.4 --w 8,16,64,128,192,320
         --enc 0,0,1,2,2,2 --dec 0,0,1,1,1 --scale 1,1; and [--slots 6] batches of crops at hand, each serving --serve steps, never twice alike; [--hotr 154,768] half axes of the unreadable places, um; [--look 256 --lookum 19.2] a wide look
+        [--near 0] a share of the windows whose scan is seen, and learnt from, only within a random distance, [--nearr 250,0] um (0: up to half the window), of a random place; beyond it another box or nothing: against a net that lays one rate of turns down everywhere
         To grow a net: copy its last.nwc into a new OUT and train on with a larger --side and --steps
      bignet check CKPT LIST [--side 512] [--val-n 4]        the figures of a net
      bignet window CKPT LIST OUT.tsv [--sides 128,192,256,384,512] [--outer 512] [--empty 1] [--n 16] [--rad 32,64]      does the window help? the same middle 96^3 voxels scored in windows of growing side round them: as they are, made unreadable in
         a ball of radius rad (blank, blur, fuse), and at the most crushed places of the boxes; a row a window, for tools/bigscore.py. A net is only itself at the side it was trained at:
         compare nets trained at several, each run at its own (--sides), all with one --outer: the places, the marks and the greys' standard are then the same.
         --empty 1: the net always sees the outer window, emptied outside the middle side^3. --split A,B: rows more for the pairs where the true way from turn to turn is under A um (pressed), between, and over B (loose). --from K: windows K to n - 1 alone
+        --uneven F: the same against the window's own mean way: narrower than 1 - F of it, even, wider than 1 + F. --mid N: score the middle N cells a side only. --rad 0: no unreadable places. (A net that counts sheets keeps its middle when --empty 1 takes the rest away)
      bignet far CKPT LIST OUT.tsv [--side 512] [--n 8] [--rad 48]     the same middle when all beyond R is another box's, a smoothed copy, or nothing: how much its answer changes, and how right it stays
      bignet hard LIST [--side 224]     where plain distance fails in each box, by the truth alone: the middle 96^3, of all in the window, in which it gets the most next sheets wrong, a line each: share wrong, pairs, crushed share, the middle in mm (Z,Y,X), the box
         (render boxes round the worst of them to test nets on)
@@ -532,7 +534,7 @@ static int gvalwin(bwin *w, int v, int q, int64_t line, uint64_t r)
     int32_t str[6];
     gdraw(&c, 0, 1, 0, 0, p, str, gain, pen);
     nt_step_begin();
-    const gwin g = gmake(&c, 1, p, str, gain, nullptr, 0);
+    const gwin g = gmake(&c, nullptr, 1, p, str, gain, nullptr, 0);
     const int two[3] = {2, 2, 2};
     nt ms = nt_reshape(g.ms, 5, (int64_t[]){1, 2, 1, 1, 1});
     nt_out_u8(nt_cast(nt_pixel_shuffle(nt_mul(nt_adds(nt_add(nt_div(g.x, cut(ms, 1, 1, 2)), cut(ms, 1, 0, 1)), .5), g.fg), two), NT_U8), w->u);
@@ -630,12 +632,13 @@ static void bopts(int argc, char **argv, int i0)
             {"--minutes", .d = &O.mins}, {"--warmup", .l = &O.warm}, {"--hard", .d = &HARD}, {"--touch", .d = &TOUCH}, {"--gap", .d = &GAP}, {"--circ", .d = &CIRC}, {"--perm", .i = &PERM}, {"--grey", .i = &GREY}, {"--val-n", .i = &VN},
             {"--val-every", .l = &O.ve}, {"--save", .l = &O.save}, {"--workers", .i = &O.nw}, {"--fixed", .i = &FIXED}, {"--serve", .i = &SERVE}, {"--pool", .i = &NPOOL}, {"--fresh", .i = &FRESH}, {"--round", .i = &ROUND}, {"--wd", .d = &O.wd}, {"--eps", .d = &O.eps}, {"--ema", .d = &O.ema},
             {"--keep", .i = &KEEP}, {"--watch", .i = &WATCH}, {"--flat", .d = &FLAT}, {"--flat-steps", .i = &FLATN}, {"--hot", .d = &HOT}, {"--hotw", .d = &HOTW}, {"--cut", .d = &CUT}, {"--far", .d = &FAR}, {"--infer", .i = &O.infer},
-            {"--um", .d = &GUM}, {"--look", .i = &LOOK}, {"--lookum", .d = &WUM}, {"--card", .i = &CARD}, {"--slots", .i = &NSLOT}};
+            {"--um", .d = &GUM}, {"--look", .i = &LOOK}, {"--lookum", .d = &WUM}, {"--card", .i = &CARD}, {"--slots", .i = &NSLOT}, {"--near", .d = &NEAR}};
         size_t k = 0;
         for (; k < sizeof Q / sizeof *Q && strcmp(a, Q[k].n); k++) ;
         if (k < sizeof Q / sizeof *Q) { if (Q[k].d) *Q[k].d = atof(v); if (Q[k].l) *Q[k].l = atoll(v); if (Q[k].i) *Q[k].i = atoi(v); }
         else if (!strcmp(a, "--cell")) CE = atoi(v);
         else if (!strcmp(a, "--hotr")) { if (sscanf(v, "%lf,%lf", &HLO, &HHI) != 2 || HLO <= 0 || HHI <= HLO) die("option", a); }
+        else if (!strcmp(a, "--nearr")) { if (sscanf(v, "%lf,%lf", &NLO, &NHI) != 2 || NLO <= 0 || (NHI && NHI <= NLO)) die("option", a); }
         else if (!strcmp(a, "--w")) LV = ints(v, EW, 8);
         else if (!strcmp(a, "--enc")) memset(EN, 0, sizeof EN), ints(v, EN, 8);
         else if (!strcmp(a, "--dec")) memset(DE, 0, sizeof DE), ints(v, DE, 8);
@@ -643,7 +646,7 @@ static void bopts(int argc, char **argv, int i0)
         else if (!strcmp(a, "--seed")) SEED = strtoull(v, nullptr, 10);
         else if (strcmp(a, "--scale") || sscanf(v, "%lf,%lf", &SLO, &SHI) != 2 || SLO <= 0 || SHI < SLO) die("option", a);
     }
-    if (LV < 2 || BATCH < 1 || BATCH > 64 || O.nw < 1 || O.nw > 64 || STEPS < 1 || O.save < 1 || O.ve < 1 || (ATT && ATW % 48) || SERVE < 1 || (!CARD && SERVE > (PERM ? 48 : 8)) || NSLOT < 2 || NSLOT > 64 || KEEP < 1 || KEEP > 64 || (KEEP > 1 && (!CARD || !PERM)) || LOOK % 16 || (LOOK && (!ATT || !CARD)) || (CE > 2 && !CARD)) die("bad settings", nullptr);
+    if (LV < 2 || BATCH < 1 || BATCH > 64 || O.nw < 1 || O.nw > 64 || STEPS < 1 || O.save < 1 || O.ve < 1 || (ATT && ATW % 48) || SERVE < 1 || (!CARD && SERVE > (PERM ? 48 : 8)) || NSLOT < 2 || NSLOT > 64 || KEEP < 1 || KEEP > 64 || (KEEP > 1 && (!CARD || !PERM)) || LOOK % 16 || (LOOK && (!ATT || !CARD)) || (CE > 2 && !CARD) || NEAR < 0 || NEAR > 1 || (NEAR > 0 && (!CARD || LOOK))) die("bad settings", nullptr);
     cells(), bside(O.side);
 }
 static void bconf(const char *ckpt, int write)
@@ -684,6 +687,11 @@ static void bready(const char *ckpt)
     float ms[2] = {0}, *sink = xm(4 * (size_t)H3);
     nt fg;
     memset(u, 0, (size_t)S3), nt_step_begin(), nt_out(LOOK ? bnetf(folded(u, ms, 1, S), folded(u, ms, 1, LOOK), 1).ph : anet(u, ms, 1, &fg).ph, sink), netload(ckpt), nt_step_end(), free(sink), nt_host_free(u);
+    for (int i = 0; i < NR && NEAR > 0 && !strcmp(ckpt, "-"); i++) if (!strcmp(REG[i].nm, "in.b")) {   /* a new net's biases are 0, an empty cell is 0 at every level, and each cellnorm on its way multiplies its gradient by 300: with half a window emptied by --near the first step's was no number */
+        float v[2048];
+        for (int k = 0; k < EW[0] && k < 2048; k++) { uint64_t r = SEED * 1000 + 11 + (uint64_t)k * 7919; v[k] = (float)((ru(&r) + ru(&r) + ru(&r) - 1.5) * .2); }
+        nt_param_set(REG[i].p, v);
+    }
 }
 
 /* ---- training ---- */
@@ -764,6 +772,14 @@ static void gdraws(const crop_ *w, guse *u, int64_t s, double conv_)
 {
     planes(u->rnd, BATCH, S / 2, SEED * 65537 + 2 * (uint64_t)s), planes(u->rnd + 3 * BATCH * S * S / 4, BATCH, LOOK / 2, SEED * 65537 + 2 * (uint64_t)s + 1);
     for (int64_t b = 0; b < BATCH; b++) gdraw(w, b, SEED * 7368787 + (uint64_t)(s * BATCH + b) * 104729, 1, conv_, u->p + b * NG, u->str + 6 * b, u->gain + 125 * b, u->pen + 2 * b);
+}
+/* another box's crops for --near's windows of step s: a slot that no loader touches before this step is over (its next batch is the one it holds). None (the first steps, --serve 1): nothing lies beyond */
+static const crop_ *gother(guse *u, int64_t s)
+{
+    if (NEAR <= 0) return nullptr;
+    for (int64_t t = s + 1; t < s + NSLOT; t++) if (t - NSLOT >= SFROM && gid(t) == gid(t - NSLOT)) return &GS[t % NSLOT].w;
+    for (int64_t b = 0; b < BATCH; b++) u->p[b * NG + G_NO] = 0;
+    return &GS[s % NSLOT].w;
 }
 static void memline(double t)
 {
@@ -859,7 +875,7 @@ static int cmd_btrain(int argc, char **argv, int plan)
         nt fg;
         if (CARD && !ahead) {
             const double a = now();
-            if (make) gstep(&GS[m % NSLOT].w, BATCH, use.p, use.str, use.gain, use.rnd); else gturn(BATCH, gop(s), settle(s), use.pen);
+            if (make) gstep(&GS[m % NSLOT].w, plan ? &GS[0].w : gother(&use, m), BATCH, use.p, use.str, use.gain, use.rnd); else gturn(BATCH, gop(s), settle(s), use.pen);
             tm += now() - a;
             if (s == s0) memline(now() - t0), tm = 0;
         }
@@ -888,7 +904,7 @@ static int cmd_btrain(int argc, char **argv, int plan)
         /* the next window, if its crop is at hand and nothing comes between: its bytes go to the card while the net's step runs there, and it is made when that is done (at 1024^3 they are 1.1 GB, for which the card would stand still) */
         const int64_t m1 = (s + 1) / KEEP;
         if ((ahead = CARD && !plan && s != s0 && (s + 1) % KEEP == 0 && s + 1 < STEPS && s + 1 != UNTIL && (s + 1) % O.save && !(VN && (s + 1) % O.ve == 0) && atomic_load(&GS[m1 % NSLOT].id) == gid(m1) + 1)) {
-            gdraws(&GS[m1 % NSLOT].w, &use, m1, settle(s + 1)), gstep(&GS[m1 % NSLOT].w, BATCH, use.p, use.str, use.gain, use.rnd);
+            gdraws(&GS[m1 % NSLOT].w, &use, m1, settle(s + 1)), gstep(&GS[m1 % NSLOT].w, gother(&use, m1), BATCH, use.p, use.str, use.gain, use.rnd);
         } else nt_sync();
         if (s == s0) memline(now() - t0), tl = now(), tw = 0;
         if (plan) return 0;
@@ -998,8 +1014,9 @@ static void trow_(FILE *f, int v, const char *place, int side_, const char *who,
 }
 /* --split A,B: the middle's cells by the true way from one turn to the next about them: 1 under A um, 2 between, 3 over B; 0 where too little is known. The way is fitted over cubes of .4 mm, a value
    every .12 mm: neighbours share most of their cube, so a pair's two ends are seldom of two kinds */
-static double SPA, SPB;
-static void classes(const bwin *w, int64_t hw, int64_t of, uint8_t *c, double *way, int *nw)
+static double SPA, SPB, UNEV;   /* UNEV: --uneven F: the same against the window's mean way: narrower than 1 - F of it, even, wider than 1 + F. Where a net has laid one rate down everywhere it is wrong in the uneven ones */
+static struct { uint8_t *c; const char *nm[4]; } KDS[2] = {{nullptr, {"", " pressed", " middling", " loose"}}, {nullptr, {"", " narrower", " even", " wider"}}};
+static void classes(const bwin *w, int64_t hw, int64_t of, double A, double B, uint8_t *c, double *way, int *nw)
 {
     const int64_t st[3] = {hw * hw, hw, 1}, L = MID / 8, D = KJ[0], R0 = (int64_t)(200 / (CE * GUM)), R = R0 > D ? R0 : D, e = R < 16 ? 1 : 2;
     memset(c, 0, (size_t)(hw * hw * hw)), *nw = 0;
@@ -1021,20 +1038,20 @@ static void classes(const bwin *w, int64_t hw, int64_t of, uint8_t *c, double *w
         if (n < 200 || a2 <= 0 || ab <= 0) continue;
         const double um = CE * GUM * a2 / ab;
         way[(*nw)++] = um;
-        for (int64_t i = 0; i < L; i++) for (int64_t j = 0; j < L; j++) memset(c + ((b[0] + i) * hw + b[1] + j) * hw + b[2], um < SPA ? 1 : um > SPB ? 3 : 2, (size_t)L);
+        for (int64_t i = 0; i < L; i++) for (int64_t j = 0; j < L; j++) memset(c + ((b[0] + i) * hw + b[1] + j) * hw + b[2], um < A ? 1 : um > B ? 3 : 2, (size_t)L);
     }
 }
 static int bydbl(const void *a, const void *b) { const double x = *(const double *)a, y = *(const double *)b; return (x > y) - (x < y); }
-/* a place's row, and with --split one for each kind of it that has any pairs; cl: classes() */
-static void judged(FILE *f, int v, const char *place, int side_, const char *who, const float *ph, int64_t h, const bwin *w, int64_t hw, int64_t of, int64_t lo, int64_t hi, const uint8_t *sel, double k_, const uint8_t *cl)
+/* a place's row, and with --split and --uneven one for each kind of it that has any pairs */
+static void judged(FILE *f, int v, const char *place, int side_, const char *who, const float *ph, int64_t h, const bwin *w, int64_t hw, int64_t of, int64_t lo, int64_t hi, const uint8_t *sel, double k_)
 {
-    static const char *const CN[4] = {"", " pressed", " middling", " loose"};
-    uint8_t *m = cl ? xm((size_t)(hw * hw * hw)) : nullptr;
-    for (int c = 0; c < (cl ? 4 : 1); c++) {
+    uint8_t *m = KDS[0].c || KDS[1].c ? xm((size_t)(hw * hw * hw)) : nullptr;
+    for (int g = 0; g < 2; g++) for (int c = g; c < (KDS[g].c ? 4 : 1); c++) {
+        const uint8_t *cl = KDS[g].c;
         double z[NK] = {0};
         char nm[48];
         if (c) for (int64_t i = 0; i < hw * hw * hw; i++) m[i] = cl[i] == c && (!sel || sel[i]);
-        bjudge(ph, h, w, hw, of, lo, hi, c ? m : sel, k_, z), snprintf(nm, sizeof nm, "%s%s", place, CN[c]);
+        bjudge(ph, h, w, hw, of, lo, hi, c ? m : sel, k_, z), snprintf(nm, sizeof nm, "%s%s", place, KDS[g].nm[c]);
         if (!c || z[K_N] > 0) trow_(f, v, nm, side_, who, z);
     }
     free(m);
@@ -1042,20 +1059,24 @@ static void judged(FILE *f, int v, const char *place, int side_, const char *who
 static int cmd_window(int argc, char **argv, int far)
 {
     if (argc < 5) return fprintf(stderr, "usage: bignet %s CKPT LIST OUT.tsv [options]: the head of src/bignet.c\n", far ? "far" : "window"), 2;
-    int sd[16] = {128, 192, 256, 384, 512}, ns = 5, rad[8] = {32, 64}, nr = 2, N = far ? 8 : 16, outer = 0, empty = 0, from = 0;
+    int sd[16] = {128, 192, 256, 384, 512}, ns = 5, rad[8] = {32, 64}, nr = 2, N = far ? 8 : 16, outer = 0, empty = 0, from = 0, mid_ = 0;
     if (far) rad[0] = 48, nr = 1;
     noise_init();
     if (strcmp(argv[2], "-")) bconf(argv[2], 0);
     if (!far) O.side = 512;
     char *a2[64] = {0};
     int n2 = 0;
-    for (int i = 5; i + 1 < argc && n2 < 60; i += 2) if (!strcmp(argv[i], "--sides")) ns = ints(argv[i + 1], sd, 16); else if (!strcmp(argv[i], "--rad")) nr = ints(argv[i + 1], rad, 8); else if (!strcmp(argv[i], "--n")) N = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--from")) from = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--split")) { if (far || sscanf(argv[i + 1], "%lf,%lf", &SPA, &SPB) != 2 || SPA <= 0 || SPB < SPA) die("--split A,B: um, of `window` alone", nullptr); } else if (!strcmp(argv[i], "--outer")) outer = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--empty")) empty = atoi(argv[i + 1]); else a2[n2++] = argv[i], a2[n2++] = argv[i + 1];
+    for (int i = 5; i + 1 < argc && n2 < 60; i += 2) if (!strcmp(argv[i], "--sides")) ns = ints(argv[i + 1], sd, 16); else if (!strcmp(argv[i], "--rad")) nr = ints(argv[i + 1], rad, 8); else if (!strcmp(argv[i], "--n")) N = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--from")) from = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--split")) { if (far || sscanf(argv[i + 1], "%lf,%lf", &SPA, &SPB) != 2 || SPA <= 0 || SPB < SPA) die("--split A,B: um, of `window` alone", nullptr); } else if (!strcmp(argv[i], "--uneven")) { UNEV = atof(argv[i + 1]); if (far || UNEV <= 0 || UNEV >= 1) die("--uneven: a share, of `window` alone", nullptr); }
+        else if (!strcmp(argv[i], "--mid")) mid_ = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--outer")) outer = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--empty")) empty = atoi(argv[i + 1]); else a2[n2++] = argv[i], a2[n2++] = argv[i + 1];
     O.side = far ? O.side : 0;
     for (int i = 0; i < ns && !far; i++) { if (sd[i] < 2 * 48 && !empty) die("--sides: at least 96, the middle that is scored", nullptr); if (sd[i] > O.side) O.side = sd[i]; }
     if (outer && !far) { if (outer < O.side) die("--outer: at least the largest of --sides", nullptr); O.side = outer; }
     bopts(n2, a2, 0), blist(argv[3], 1);
     if (CARD) { if (far || LOOK) die("far, and nets with a wide look: not for windows made on the card", nullptr); gsize(); }
     if (CARD) MID = (int)(96 * 9.6 / (GUM * CE) + .5);
+    if (mid_) MID = mid_;
+    if (nr == 1 && !rad[0]) nr = 0;
+    if (MID < 16 || MID % 8) die("--mid: cells, eights of them, 16 or more", nullptr);
     const int64_t W = S, HW = H, SR = MID * 2 / 3;
     if (MID > HW) die("--sides, --outer: smaller than the middle that is scored", nullptr);
     FILE *f = fopen(argv[4], "w");
@@ -1085,12 +1106,15 @@ static int cmd_window(int argc, char **argv, int far)
             const int64_t of = HW / 2 - MID / 2;
             const double dk = bdens(&w, HW, HW / 2 - SR, HW / 2 + SR), dw_ = bdens(&w, HW, 0, HW), mid[3] = {(double)W / 2, (double)W / 2, (double)W / 2};
             const float gy[3] = {w.ms[0], w.ms[0] + 1 / w.ms[1], 6};
-            static uint8_t *cl;
-            if (SPA > 0 && !cl) cl = xm((size_t)(HW * HW * HW));
-            if (cl) {
+            for (int g = 0; g < 2; g++) if (g ? UNEV > 0 : SPA > 0) {
                 static double way[512];
-                int nw;
-                classes(&w, HW, of, cl, way, &nw), qsort(way, (size_t)nw, sizeof *way, bydbl);
+                const double all = CE * GUM / dw_;
+                int nw, ne = 0;
+                if (!KDS[g].c) KDS[g].c = xm((size_t)(HW * HW * HW));
+                classes(&w, HW, of, g ? (1 - UNEV) * all : SPA, g ? (1 + UNEV) * all : SPB, KDS[g].c, way, &nw);
+                for (int q = 0; q < nw; q++) ne += fabs(way[q] / all - 1) > UNEV;
+                if (g) { printf("window %d: %.0f um from turn to turn on average; %d of %d places over %.0f %% off it\n", v, all, ne, nw, 100 * UNEV); continue; }
+                qsort(way, (size_t)nw, sizeof *way, bydbl);
                 printf("window %d: from turn to turn", v);
                 for (int q = 10; q < 100 && nw; q += 20) printf(" %.0f", way[nw * q / 100]);
                 printf(" um (10, 30, 50, 70 and 90 %% of %d of 512 cubes)\n", nw);
@@ -1104,8 +1128,8 @@ static int cmd_window(int argc, char **argv, int far)
                 if (kind && kind < 4) blob(u, w.hot, W, 0, mid, (double[]){rad[ir], rad[ir], rad[ir]}, kind, CARD ? (int)(8 * 9.6 / GUM) : 8, gy, &r);
                 const uint8_t *sel = pl || kind == 4 ? w.crk : kind ? w.hot : nullptr;
                 double z[NK] = {0};
-                judged(f, v, nm, 0, "distance", nullptr, HW, &w, HW, 0, of, of + MID, sel, dk, cl);
-                if (!far) judged(f, v, nm, 0, "distance, wide", nullptr, HW, &w, HW, 0, of, of + MID, sel, dw_, cl);   /* (its spacing taken from the whole window, not from the very voxels it is judged on) */
+                judged(f, v, nm, 0, "distance", nullptr, HW, &w, HW, 0, of, of + MID, sel, dk);
+                if (!far) judged(f, v, nm, 0, "distance, wide", nullptr, HW, &w, HW, 0, of, of + MID, sel, dw_);   /* (its spacing taken from the whole window, not from the very voxels it is judged on) */
                 if (!far) for (int i = 0; i < ns; i++) {
                     nt fg;
                     if (empty) {   /* the window whole, all outside the middle sd^3 emptied */
@@ -1119,7 +1143,7 @@ static int cmd_window(int argc, char **argv, int far)
                     nt_step_begin();
                     const outs a = anet(c, w.ms, 1, &fg);
                     nt_out(a.ph, ph), nt_out(a.sure, su), nt_step_end(), SURE = su, SUD = dw_;   /* (the greys' mean and spread are the large window's for all: only the surroundings differ) */
-                    judged(f, v, nm, sd[i], empty ? "emptied" : "net", ph, H, &w, HW, s, H / 2 - MID / 2, H / 2 + MID / 2, sel, bsign(ph, H, &w, HW, s, H / 2 - sr, H / 2 + sr), cl);
+                    judged(f, v, nm, sd[i], empty ? "emptied" : "net", ph, H, &w, HW, s, H / 2 - MID / 2, H / 2 + MID / 2, sel, bsign(ph, H, &w, HW, s, H / 2 - sr, H / 2 + sr));
                     bside(W), SURE = nullptr;
                 } else {
                     memcpy(sm_, u, (size_t)(W * W * W));
@@ -1372,7 +1396,8 @@ static int cmd_btiles(int argc, char **argv)
 static int gdump(char **argv)
 {
     blist(argv[2], 0), gsize(), mkdir(argv[3], 0755), BATCH = 1;
-    crop_ w = cropalloc(1);
+    crop_ w = cropalloc(1), w2 = NEAR > 0 ? cropalloc(1) : (crop_){0};
+    const crop_ *o2 = NEAR > 0 ? &w2 : nullptr;
     guse use = gusealloc();
     float *t = xm(4 * (size_t)H3), *lab = xm(4 * NLAB * (size_t)H3), *pap = xm(4 * (size_t)H3), *hot = xm(4 * (size_t)H3), ms[2];
     uint8_t *u = xm((size_t)S3), *wd = LOOK ? xm((size_t)LOOK * (size_t)LOOK * (size_t)LOOK) : nullptr;
@@ -1381,11 +1406,12 @@ static int gdump(char **argv)
         const double t0 = now();
         for (int k = 0; gread(&w, 0, 0, -1, rn(&r)); k++) if (k > 200) die("no windows with papyrus", nullptr);
         const double t1 = now();
+        for (int k = 0; o2 && gread(&w2, 0, 0, (i + 1) % GN[0], rn(&r)); k++) if (k > 200) die("no windows with papyrus", nullptr);
         for (int c = 0; c < SERVE; c++) {
             const int two[3] = {2, 2, 2};
             const double t2 = now();
             gdraws(&w, &use, (int64_t)i * SERVE + c, settle((int64_t)i * SERVE + c)), nt_step_begin();
-            const gwin g = gmake(&w, 1, use.p, use.str, use.gain, use.rnd, 1);
+            const gwin g = gmake(&w, o2, 1, use.p, use.str, use.gain, use.rnd, 1);
             nt m = nt_reshape(g.ms, 5, (int64_t[]){1, 2, 1, 1, 1});
             nt_out_u8(nt_cast(nt_pixel_shuffle(nt_mul(nt_adds(nt_add(nt_div(g.x, cut(m, 1, 1, 2)), cut(m, 1, 0, 1)), .5), g.fg), two), NT_U8), u);
             nt_out(g.l.t, t), nt_out(nt_concat(6, (nt[]){g.l.ww, g.l.tb, g.l.ts, g.l.wb, g.l.wq, g.l.q}, 1), lab), nt_out(g.pap, pap), nt_out(g.hot, hot), nt_out(g.ms, ms);
@@ -1398,7 +1424,7 @@ static int gdump(char **argv)
             GU("ct%s.u8", u, S3), GU("t%s.f32", t, 4 * H3), GU("lab%s.f32", lab, 4 * NLAB * H3), GU("pap%s.f32", pap, 4 * H3), GU("hot%s.f32", hot, 4 * H3), GU("use%s.f32", use.p, 4 * NG);
             if (LOOK) GU("wide%s.u8", wd, (int64_t)LOOK * LOOK * LOOK);
             if (KEEP == 1 || c) continue;   /* the window as training keeps it, and as it lies after each of KEEP - 1 turns */
-            gstep(&w, 1, use.p, use.str, use.gain, use.rnd);
+            gstep(&w, o2, 1, use.p, use.str, use.gain, use.rnd);
             float dir[5];
             for (int k = 0; k < KEEP; k++) {
                 const double t3 = now();

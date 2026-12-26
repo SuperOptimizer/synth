@@ -1,6 +1,6 @@
 """bigscore.py NAME=FILE.tsv..       the tables of `bignet window` side by side: share of pairs over half a turn off, by place and window side, and how much each differs from the first
 Files made with the same LIST, --outer, --n, --rad and --seed hold the same places. A place is resampled whole, 1000 times (+- one error); differences are paired by place. --per K: places v and v + K, ... lie in one box and are drawn together.
---hard T: one more table, of the plain and crushed places where distance gets under T of the next sheets right. --only A-B: windows A to B alone (one scroll's, say)"""
+--hard T: one more table, of the plain and crushed places where distance gets under T of the next sheets right. `window --uneven` gives " uneven" rows besides, its narrower and wider ones together. --only A-B: windows A to B alone (one scroll's, say)"""
 import sys, numpy as np
 A = sys.argv[1:]; per = 0; T = 0; lo = 0; hi = 1 << 30
 if "--only" in A: i = A.index("--only"); lo, hi = map(int, A[i + 1].split("-")); del A[i:i + 2]
@@ -17,6 +17,11 @@ for a in A:
         if who not in order: order.append(who)
         if v["place"] not in places: places.append(v["place"])
         D.setdefault((v["place"], who), {})[int(v["window"])] = {k: float(x) for k, x in v.items() if k not in ("window", "place", "side", "who")}
+for p in [p for p in places if p.endswith(" even")]:   # (window --uneven: narrower and wider together, the counts added up)
+    q = p[:-4] + "uneven"; places.append(q)
+    for w in order:
+        for r in (p[:-4] + "narrower", p[:-4] + "wider"):
+            for v, x in D.get((r, w), {}).items(): y = D.setdefault((q, w), {}).setdefault(v, dict.fromkeys(x, 0)); D[q, w][v] = {k: y[k] + x[k] for k in x}
 if T:
     P = {(p, v): x for p in ("plain", "crushed") for v, x in D.get((p, "distance"), {}).items() if x["next_n"] > 0 and x["next_right"] < T * x["next_n"]}; places.append(h_ := f"distance under {T:g} right (plain and crushed)")
     for w in order: D[h_, w] = {v + (p == "crushed") * 1000 * max(per, 1): D[p, w][v] for p, v in P if v in D.get((p, w), {})}

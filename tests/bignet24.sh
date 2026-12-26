@@ -20,6 +20,9 @@ out/bignet dump $T/l $T/d0 12 $W --side 96 --hot 0 --cut 0 --grey 0 > /dev/null;
 X="--side 96 --serve 3 --look 32 --lookum 76.8 --hotr 100,250 --hot .3 --scale .9,1.2"
 out/bignet dump $T/l $T/d1 3 $W $X > /dev/null; out/bignet dump $T/l $T/d2 3 $W $X > /dev/null; diff -r $T/d1 $T/d2 || fail "not the same windows again"; "$P" tests/big24.py marks $T/d1 3 3
 out/bignet dump $T/l $T/dk 2 $W --side 96 --keep 7 --look 32 --lookum 76.8 > /dev/null; "$P" tests/big24.py turns $T/dk 2 7
+# (--near: all else as it was, and it turns on the card with the rest)
+Y="--side 96 --serve 4 --hot 0 --scale .9,1.2"; out/bignet dump $T/l $T/e0 3 $W $Y > /dev/null; out/bignet dump $T/l $T/e1 3 $W $Y --near 1 --nearr 200,0 > /dev/null; "$P" tests/big24.py near $T/e0 $T/e1 3 4
+out/bignet dump $T/l $T/ek 1 $W --side 96 --keep 5 --near 1 --nearr 200,0 > /dev/null; "$P" tests/big24.py turns $T/ek 1 5
 # 3. packed boxes: exact but for the picture, and the same windows
 for b in a b; do out/boxpack $T/$b $T/$b.syn --q 0 > /dev/null; out/boxpack test $T/$b $T/$b.syn > /dev/null || fail "packing $b"; done; printf '%s\n' $T/a.syn $T/b.syn > $T/lp
 out/bignet dump $T/lp $T/d3 3 $W $X > /dev/null; "$P" tests/big24.py same $T/d1 $T/d3
@@ -38,6 +41,9 @@ grep -q "side 128, batch 1; from step 400 of 410" $T/g.log || fail "does not go 
 # (each part taken out in turn: the rows are as many as the parts, and the net cannot do without all of them; which one carries the count is chance)
 out/bignet parts $T/n/net.nwc $T/vl $W --side 96 --val-n 2 > $T/parts.log 2>&1 || { tail -3 $T/parts.log; fail parts; }
 awk '/^check 0 no / { n++ } /^check 0 no [a-z0-9]* / { for (i = 1; i <= NF; i++) if ($i == "right" && (x == "" || $(i + 1) < x)) x = $(i + 1) } END { if (n < 14 || x == "" || x > .9) { print n, x; exit 1 } }' $T/parts.log || fail "parts: what is taken out does not matter"
+# (--near: another box is taken only from a slot that no loader is at; the same losses twice)
+for k in 1 2; do out/bignet train $T/lp $T/r$k $W $N --side 96 --steps 40 --near .7 --nearr 200,0 > $T/r$k.log 2>&1 || { tail -5 $T/r$k.log; fail "train --near"; }; cut -f1-8 $T/r$k/train.tsv > $T/r$k.t; done; cmp $T/r1.t $T/r2.t || fail "train --near: not the same run again"
+awk -F'\t' '$9 > 1e4 { bad = 1 } END { exit bad || NR != 40 }' $T/r1/train.tsv || fail "train --near: the emptied cells' gradients run away"
 # 5. the wide look: trains, is checked; the test of the window runs here too
 out/bignet train $T/lp $T/w $W $N --side 96 --look 32 --lookum 76.8 --steps 400 --val $T/vl --val-n 2 --val-every 400 > $T/w.log 2>&1 || { tail -5 $T/w.log; fail "the wide look"; }
 awk '/^val 400 net / { print; for (i = 1; i <= NF; i++) if ($i == "right") { ok = $(i + 1) > .95; exit } } END { exit !ok }' $T/w.log || fail "the next sheet is not found with a wide look"
@@ -52,6 +58,10 @@ awk -F'\t' -v k=${x#*:} '$4 != "net" { next } $2 == "plain" { a = $5 ":" $17 ":"
 out/bignet window $T/n/net.nwc $T/vl $T/w12.tsv --sides 96 --outer 128 --n 2 --rad 24 > /dev/null 2>&1; out/bignet window $T/n/net.nwc $T/vl $T/w2.tsv --sides 96 --outer 128 --n 2 --from 1 --rad 24 > /dev/null 2>&1
 awk '$1 != 0' $T/w12.tsv | cmp - $T/w2.tsv || fail "window --from"
 awk '/turn to turn/ { ok = $7 > 255 && $11 < 290 } END { exit !ok }' $T/ws.log || fail "the way from turn to turn: $(grep 'turn to turn' $T/ws.log)"
+#    (against the window's own mean way: this spiral is even everywhere; and a smaller middle)
+out/bignet window $T/n/net.nwc $T/vl $T/wv.tsv --sides 96 --outer 128 --n 1 --rad 24 --uneven .3 --split 1000,2000 --mid 16 > $T/wv.log 2>&1 || { tail -3 $T/wv.log; fail "window --uneven"; }
+awk -F'\t' '$4 != "net" { next } $2 == "plain" { a = $5 ":" $17 ":" $20 } $2 == "plain even" { b = $5 ":" $17 ":" $20 } $2 == "plain pressed" { c = $5 ":" $17 ":" $20 } $2 ~ /^plain (narrower|wider)/ { bad = 1 } END { exit !(a != "" && a == b && a == c && !bad) }' $T/wv.tsv || fail "--uneven"
+[ "$(awk -F'\t' '$2 == "plain" && $4 == "net" { print $5 }' $T/wv.tsv)" -lt "$(awk -F'\t' '$2 == "plain" && $4 == "net" { print $5 }' $T/w0.tsv)" ] || fail "--mid"
 # 6. tiles: a scan at the net's voxel, turned about, and one twice as coarse
 out/bignet tiles $T/n/net.nwc $T/v/ct.u8 136 136 136 $T/vt --tile 64 --overlap 16 --margin 8 --tta 0,13 > $T/t.log 2>&1 || { tail -3 $T/t.log; fail tiles; }
 "$P" tests/bigtiles.py $T/v $T/vt .95; "$P" tests/bigtiles.py $T/v $T/vt/t13 .95

@@ -4,10 +4,12 @@
 typedef struct { uint8_t *ct, *mk, *see, *nv, *wd; float *ph; double *dir, *lo; } crop_;   /* [B] crops of GE^3 voxels and GC^3 cells (n + 128; ph without NaN: NOPH), the wide look's GW^3; dir: the normals' mean, lo: the crop's middle from the box's, wide voxels */
 typedef struct { nt t, ww, wb, wq, ts, tb, q; } blab;
 typedef struct { nt x, fg, r, u, xw, fw, rw, ms, mw, pap, hot, crk, nn; blab l; } gwin;   /* x, fg, xw, fw folded, x standardised by ms = (mean, 1 / deviation) */
-enum { KB = 12, G_P = 0, G_D = 3, G_PW = 6, G_DW = 9, G_CP = 12, G_CD = 15, G_LO = 18, G_HI = 21, G_NS = 24, G_GM, G_BL, NG = G_BL + 10 * KB };
+enum { KB = 12, G_P = 0, G_D = 3, G_PW = 6, G_DW = 9, G_CP = 12, G_CD = 15, G_LO = 18, G_HI = 21, G_NS = 24, G_GM, G_BL, G_NC = G_BL + 10 * KB, G_NR = G_NC + 3, G_NO, NG };   /* G_NC, G_NR, G_NO: --near: a ball's middle and radius, voxels; 1: another box's scan lies beyond it, 0: nothing */
 #define NOPH (-1e6f)
 static int64_t GE, GC, GW;
 static double HLO = 154, HHI = 768;   /* half axes of the unreadable places, um */
+static double NEAR, NLO = 250, NHI;   /* --near P: so many of the windows show their scan only within a random distance of a random place, --nearr um (NHI 0: up to half the window); beyond lies nothing or another box, and nothing there is learnt.
+   Against a net that takes one rate of turns from the whole window and lays it down everywhere. 0: off, and every draw as it was */
 /* the boxes: cube.c's rules for what is ours, labels in cells of CE voxels; wide.u8: the wide look, a cube of wn voxels about the box's middle */
 typedef struct { boxf b; int64_t wn; char look[32]; pk_box *pk; } gbox;   /* pk: the box is one packed file (src/boxpack.h) */
 static gbox *GL[2];
@@ -182,6 +184,12 @@ static void gdraw(const crop_ *w, int64_t b, uint64_t seed, int aug, double conv
         for (int a = 0; a < 3; a++) v[a] = (float)(ru(&r) * (double)S), v[3 + a] = (float)(h0 * exp((ru(&r) - .5) * .6));
         v[6 + rn(&r) % 3] = 1, v[9] = (float)(3 + 9 * ru(&r));
     }
+    p[G_NR] = 1e6f;
+    if (aug && NEAR > 0 && ru(&r) < NEAR) {   /* (the last of the draws: without it all others are the same) */
+        const double h = (double)S / 2, hi = NHI > 0 && NHI / GUM < h ? NHI / GUM : h, lo = NLO / GUM < hi ? NLO / GUM : hi, R = lo * pow(hi / lo, ru(&r));
+        for (int a = 0; a < 3; a++) p[G_NC + a] = (float)(R + ru(&r) * (2 * (h - R)));
+        p[G_NR] = (float)R, p[G_NO] = (float)(rn(&r) & 1);
+    }
 }
 /* even in [0, 1): the program's own random field (its seed is part of the program's text: another each step would be another program each step) moved on, modulo 1, by three planes of random numbers that come with the
    step, [3][B][n][n]; which: another field, the planes in another order */
@@ -241,6 +249,12 @@ static nt ball(nt P, int64_t B, int k, int64_t n, double step, double at)   /* 1
     for (int a = 0; a < 3; a++) d = nt_add(d, nt_square(nt_div(nt_sub(nt_adds(nt_muls(along(a, n, 0), step), at), COL(G_BL + 10 * k + a)), COL(G_BL + 10 * k + 3 + a))));
     return clampn(nt_muls(nt_sub(nt_const(1), d), 8), 0, 1);
 }
+static nt nearby(nt P, int64_t B, int64_t n, double step, double at)   /* the same for --near's ball; 1 everywhere where there is none */
+{
+    nt d = nt_const(0);
+    for (int a = 0; a < 3; a++) d = nt_add(d, nt_square(nt_div(nt_sub(nt_adds(nt_muls(along(a, n, 0), step), at), COL(G_NC + a)), COL(G_NR))));
+    return clampn(nt_muls(nt_sub(nt_const(1), d), 8), 0, 1);
+}
 static nt within(nt P, int64_t B, int64_t n, double step, double at, nt fg)   /* the side cut off */
 {
     for (int a = 0; a < 3; a++) { nt i = nt_adds(nt_muls(along(a, n, 1), step), at); fg = nt_mul(fg, nt_mul(nt_cast(nt_ge(i, COL(G_LO + a)), NT_F32), nt_cast(nt_lt(i, COL(G_HI + a)), NT_F32))); }
@@ -250,13 +264,20 @@ static nt gauss(nt T, int64_t B, int64_t h) { return nt_mul(nt_sqrt(nt_muls(nt_l
 /* whole numbers 0 .. 255, 0 where there is nothing, held as bytes between the passes that make a window (as floats a window of 1024^3 took 4 GB a pass, and eight of them); *fg from them, not a field of its own */
 static nt bytes(nt x, nt *fg, nt *u) { *u = nt_cast(x, NT_U8), x = nt_cast(*u, NT_F32), *fg = nt_cast(nt_gt(x, nt_const(0)), NT_F32); return x; }
 static nt pooled(nt x, int k, int s, int p) { return nt_avg_pool(x, (int[]){k, k, k}, (int[]){s, s, s}, (int[]){p, p, p}); }
-static gwin gmake(const crop_ *w, int64_t B, const float *par_, const int32_t *str, const float *gain, const float *rnd, int aug)   /* rnd: planes() of S / 2 and then of the wide look's half side */
+static gwin gmake(const crop_ *w, const crop_ *w2, int64_t B, const float *par_, const int32_t *str, const float *gain, const float *rnd, int aug)   /* rnd: planes() of S / 2 and then of the wide look's half side; w2: other boxes' crops for --near, or null */
 {
     const int64_t h = S / 2, E3 = GE * GE * GE, C3 = GC * GC * GC, cs[5] = {B, 1, H, H, H}, c6[5] = {B, 6, H, H, H}, b1[5] = {B, 1, 1, 1, 1};
     nt P = nt_input(NT_F32, 2, (int64_t[]){B, NG}, par_), I = nt_input(NT_I32, 2, (int64_t[]){B, 6}, str), gm = COL(G_GM), ga = {0}, hot = nt_const(0), kind = nt_const(0);
     gwin o = {0};
     nt T = aug ? nt_input_ref(NT_F32, 4, (int64_t[]){3, B, h, h}, rnd) : nt_const(0), Tw = aug && LOOK ? nt_input_ref(NT_F32, 4, (int64_t[]){3, B, LOOK / 2, LOOK / 2}, rnd + 3 * B * h * h) : nt_const(0);
     nt fg, x = view(nt_input_ref(NT_U8, 1, (int64_t[]){B * E3}, w->ct), P, I, B, GE, S, G_P, G_D, 0, T, 0, aug, &fg);
+    const int nr = aug && NEAR > 0;
+    if (nr) {   /* before greys, noise and damage: these go over both alike. The other box comes in over the ball's rim, nothing at once */
+        nt e = nearby(P, B, h, 2, .5), no = COL(G_NO), f2;
+        if (w2) { nt y = view(nt_input_ref(NT_U8, 1, (int64_t[]){B * E3}, w2->ct), P, I, B, GE, S, G_P, G_D, 0, T, 0, aug, &f2); e = nt_where(nt_gt(no, nt_const(.5)), e, nt_cast(nt_gt(e, nt_const(.5)), NT_F32)), x = nt_add(nt_mul(x, e), nt_mul(nt_mul(y, no), nt_sub(nt_const(1), e))); }
+        else x = nt_mul(x, nt_cast(nt_gt(e, nt_const(.5)), NT_F32));
+        x = bytes(nt_floor(nt_adds(x, .5)), &fg, &o.u);
+    }
     if (aug) {
         const int64_t f3[3] = {h, h, h};
         fg = within(P, B, h, 1, 0, fg);
@@ -293,7 +314,7 @@ static gwin gmake(const crop_ *w, int64_t B, const float *par_, const int32_t *s
     }
     nt mk = nt_cast(nt_gather(nt_input_ref(NT_U8, 1, (int64_t[]){B * C3}, w->mk), near_), NT_I32), see = nt_muls(nt_cast(nt_gather(nt_input_ref(NT_U8, 1, (int64_t[]){B * C3}, w->see), near_), NT_F32), 1. / 255), L[4];
     for (int k = 0; k < 4; k++) L[k] = nt_gather(nt_input(NT_F32, 1, (int64_t[]){256}, lut[k]), mk);
-    nt seen = firsts(fg), has = nt_mul(L[0], nt_cast(nt_gt(v0, nt_const(NOPH / 2)), NT_F32)), hs = nt_mul(has, seen), fr = nt_sub(v, nt_floor(nt_adds(v, .5)));
+    nt seen = nr ? nt_mul(firsts(fg), nt_cast(nt_gt(nearby(P, B, H, CE, (double)(CE - 1) / 2), nt_const(.999)), NT_F32)) : firsts(fg), has = nt_mul(L[0], nt_cast(nt_gt(v0, nt_const(NOPH / 2)), NT_F32)), hs = nt_mul(has, seen), fr = nt_sub(v, nt_floor(nt_adds(v, .5)));
     float pb[256];
     for (int m = 0; m < 256; m++) pb[m] = (float)!(m & M_PAP);
     nt nopap = nt_gather(nt_input(NT_F32, 1, (int64_t[]){256}, pb), mk);
@@ -357,11 +378,11 @@ static gkeep gkept(int64_t B)
     }
     return k;
 }
-static void gstep(const crop_ *w, int64_t B, const float *p, const int32_t *str, const float *gain, const float *rnd)
+static void gstep(const crop_ *w, const crop_ *w2, int64_t B, const float *p, const int32_t *str, const float *gain, const float *rnd)
 {
     const gkeep k = gkept(B);
     nt_step_begin();
-    const gwin g = gmake(w, B, p, str, gain, rnd, 1);
+    const gwin g = gmake(w, w2, B, p, str, gain, rnd, 1);
     nt_assign(k.x, g.u), nt_assign(k.ms, nt_reshape(g.ms, 2, (int64_t[]){B, 2})), nt_assign(k.t, g.l.t);
     nt by = nt_muls(nt_concat(4, (nt[]){g.l.wb, g.l.wq, g.l.ts, g.l.tb}, 1), 255);
     nt_assign(k.lab, nt_cast(nt_adds(nt_min(nt_concat(3, (nt[]){nt_muls(g.l.ww, 40), by, nt_adds(nt_muls(g.l.q, 127), 128)}, 1), nt_const(255)), .5), NT_U8));

@@ -1,6 +1,7 @@
 """big24.py exact BOX.. DUMP N        windows of `bignet dump --cell 4 --grey 0 --cut 0 --hot 0` (no stretch): each a turned piece of one of the boxes, voxel for voxel, its turns those between the cells
    big24.py marks DUMP N USES        greyed, stretched, damaged windows: the scan against its own labels, the normals against the turns, the wide look against the window
    big24.py turns DUMP N KEEP          windows turned on the card (--keep): scan, turns, weights, normals' products, the mean normal and the wide look all by one turn
+   big24.py near DUMP DUMP N USES      the same windows without and with --near 1: alike within the ball, nothing or another box beyond it, and no label counts there
    big24.py same DUMP DUMP           two dumps alike but for the turn's rounding to 1 / 512 in a packed box"""
 import sys, os, numpy as np
 from itertools import product
@@ -36,6 +37,15 @@ if c == "marks":
             w = np.fromfile(f"{D}/w{i:02d}.wide{s or ''}.u8", "u1"); W = round(w.size ** (1 / 3)); w = w.reshape((W,) * 3).astype(float); x = (S - 1) / 2 + 8 * (np.arange(W) - (W - 1) / 2); j = [a for a in range(W) if x[a] >= 4 and x[a] + 5 <= S]; b = lambda a: slice(int(x[a] - 3.5), int(x[a] + 4.5)); o = np.array([[[u[b(a), b(d), b(e)].mean() for e in j] for d in j] for a in j]); v = w[np.ix_(j, j, j)]; m = (v > 0) & (o > 20) & (np.array([[[h[tuple(int(x[y] // 4) for y in (a, d, e))] for e in j] for d in j] for a in j]) == 0); r = np.corrcoef(v[m], o[m])[0, 1]
         res.append((f(p & (h == 0)) - f(~p & (h == 0)), max(map(abs, hot), default=0), np.percentile(q, 98), r, len(hot)))
     R = np.array(res); print(f"{len(R)} windows: papyrus over gaps {R[:, 0].min():.0f} greys, {R[:, 1].max():.0f} at most in {int(R[:, 4].sum())} unreadable places; normals off by {R[:, 2].max():.2f}; the wide look follows the window: r {R[:, 3].min():.2f} at least"); assert R[:, 0].min() > 60 and R[:, 1].max() < 45 and R[:, 2].max() < .12 and R[:, 3].min() > .45 and R[:, 4].sum() > 5 and kinds == {0, 1, 2, 3}
+if c == "near":
+    D0, D1, N, U = A[0], A[1], int(A[2]), int(A[3]); kinds = set(); share = []
+    for i, s in product(range(N), range(U)):
+        S = round(os.path.getsize(f"{D0}/w{i:02d}.ct.u8") ** (1 / 3)); H = S // 4; g = lambda d, k, t, sh: rd(d, i, s, k, t, sh); u, v = (g(d, "ct", "u1", (S,) * 3) for d in (D0, D1)); a, b = (g(d, "lab", "f4", (11,) + (H,) * 3) for d in (D0, D1)); p, q = (g(d, "pap", "f4", (H,) * 3) for d in (D0, D1))
+        x = g(D1, "use", "f4", (-1,)); y = g(D0, "use", "f4", (-1,)); assert (x[:-5] == y[:-5]).all() and y[-2] > 1e5, "the other draws have moved"; C, R, other = x[-5:-2], x[-2], x[-1]; kinds.add(int(other)); assert (C >= R - .01).all() and (C <= S - R + .01).all() and R <= S / 2 + .01
+        e = lambda z: np.clip(8 * (1 - sum(np.reshape((z - C[k]) / R, [-1 if j == k else 1 for j in range(3)]) ** 2 for k in range(3))), 0, 1); m = e(np.arange(S) // 2 * 2 + .5); k = e(np.arange(H) * 4 + 1.5) > .999; share.append(k.mean())
+        assert (u[m == 1] == v[m == 1]).all() and k.any() and not k.all(), "changed within the ball"; o = v[m < .49]; assert (other and (o > 0).mean() > .5 and (o != u[m < .49]).mean() > .5) or (not other and not o.any()), ("beyond the ball", other)
+        assert not b[[0, 3, 4]][:, ~k].any() and not q[~k].any(), "learnt from beyond the ball"; c1 = k & (b[3] > 0); assert (abs(a - b)[:, c1] < 1e-4).all() and (p[c1] == q[c1]).all() and c1.sum() > .98 * (k & (a[3] > 0)).sum(), "other labels within it"   # (a cell on the rim whose first voxel is gone does not count)
+    print(f"{N * U} windows seen within a ball of {min(share):.2f} to {max(share):.2f} of their cells; beyond it nothing or another box"); assert kinds == {0, 1}
 if c == "same":
     w = 0; F = sorted(os.listdir(A[0])); assert F == sorted(os.listdir(A[1])) and F
     for f in F:

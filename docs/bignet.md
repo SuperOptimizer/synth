@@ -1,7 +1,7 @@
 # The large-window net (`src/bignet.c`)
 
 A cube net that sees 512^3 voxels at once (4.9 mm at 9.6 um), or 768^3 on a larger card, and is trained and tested on whether it *needs* what it sees. Boxes, answers, scores and tile files are `src/cube.c`'s (which it includes); it learns from synthetic boxes alone.
-**Trial done (25 December, below): start small and grow.** From random weights at 512^3 it got stuck; grown from a net trained at 128^3 it worked, and 256^3 (2.5 mm) did as well as 512^3 (4.9 mm). **Corrected the same night:** all nets with attention had a fault, at 512^3 a crippling one ([the way up died](#the-way-up-died)), so what the trial says about 512^3 is open again.
+**Trial done (25 December, below): start small and grow.** From random weights at 512^3 it got stuck; grown from a net trained at 128^3 it worked, and 256^3 (2.5 mm) did as well as 512^3 (4.9 mm). **Corrected the same night:** all nets with attention had a fault, at 512^3 a crippling one ([the way up died](#the-way-up-died)), so whether 4.9 mm is worth more than 2.5 is open again. Starting small stands: with the fault mended, a net begun at 512^3 sticks just the same.
 
 - **The net.** 2^3 voxels made channels; 16, 64, 128, 192, 320 channels at 1/2 to 1/32, and at 1/2 only an input and an output convolution, since that level holds most of the memory. At the bottom either `--att 8` attention blocks over the whole window or `--rb N` plain residual blocks. At 512^3, 8 attention blocks take 47 ms forward, backward and update, 6 plain ones 23 ms and 9 35 ms (alone, RTX 5080 laptop, medians of 3 rounds); so 12 plain ones are the like of 8. `--dec 1,1,1,1` gives the fine level a block of its own.
 - **Norm.** Each cell by its own channels. A group norm would tie every answer to the window's size.
@@ -70,7 +70,17 @@ So the norms help from the start; which of them is best cannot be told from this
 
 The old net's block goes from about step 1,700 on. In the mended net everything keeps moving; the weakest are the first weights of the attention's feed-forward layers, of which up to 20 % lay under 1e-8 at one time in seed 1, 6 % in seed 2 and 8 % in a third run on the first six boxes. That is what `--eps 1e-15` is for.
 
-**The trial's stuck arm once more** with the mend, the same 32 boxes, seed and settings, so far to step 729 (the laptop again): the turns' loss over steps 500 to 729 is 22.8 against 25.7 then, the direction's .30 against .45. It learns from nothing at 512^3; how far is not known yet.
+**The trial's stuck arm once more** with the mend, the same 32 boxes, seed and settings, 4,000 steps on the laptop, beside three of the trial's nets on the same places of the two unseen scrolls (next sheets wrong, windows of the side each was trained at):
+
+| | 12 hard places of scroll 32 | 7 fresh places |
+|---|---|---|
+| 512^3 from nothing, mended | .78 +- .04 | .47 +- .15 |
+| 512^3 from nothing, the trial's | .78 +- .04 | .46 +- .13 |
+| 128^3, then 512^3 | .14 +- .03 | .04 +- .04 |
+| 128^3, then 256^3 | .10 +- .03 | .03 +- .03 |
+| distance | .16 +- .01 | .04 +- .03 |
+
+**So the mend does not cure the start.** The way up stayed alive to the end (no block over .1 % under 1e-8), the direction's loss is .06 against .32 and the turns' loss 15.8 against 16.7 over the last 500 steps, and still the net tells the sheets apart no better. By `bignet parts` it lives off its coarsest phase map: .51 wrong as it is, .99 without that map, .48 to .56 without any one of the finer parts. A falling loss and live gradients do not show that a net has learnt to count; the next sheets on unseen scrolls do. Why it sticks is open: this arm had batch 1 and 1,000 different windows, the one at 128^3 64,000.
 
 ## The trial (one RTX 5090, 32 training boxes of 8 crushed scrolls, not frayed; judged on 2 other scrolls)
 
@@ -90,7 +100,7 @@ Share of next sheets wrong (pairs 12 voxels apart) in the middle 96^3, +- one er
 | **128^3, then 256^3** | .13 +- .04 | .24 +- .06 | .20 +- .06 | .06 +- .02 | .22 +- .02 | .01 |
 | distance | .20 +- .03 | .21 +- .03 | .21 +- .03 | .14 | .15 | .02 |
 
-- **From nothing at 512^3 it stuck:** 5,000 steps more changed nothing; from the 128^3 net's weights the same window worked. We put that down to the start. It was at least in part the dead way up, see above.
+- **From nothing at 512^3 it stuck:** 5,000 steps more changed nothing; from the 128^3 net's weights the same window worked. The dead way up is not the cause, or not the only one: mended, it sticks just the same (see above).
 - **More surroundings help where nothing can be read:** 256^3 over 128^3 by .16 +- .06 in scroll 32's blanked places. From 256^3 to 512^3 nothing more was seen there, at equal steps and voxels; balls of 1.2 mm, 21 places, one run an arm. **Open again:** the net at 512^3 was losing its way up, the one at 256^3 was not.
 - **Two sheets and more:** 64 voxels apart in the hard places of scroll 32, .14 +- .05 wrong for the last net, .44 +- .07 for distance.
 - **Attention or plain blocks** cannot be told from this: both arms were stuck.
@@ -109,6 +119,23 @@ Share of next sheets wrong (pairs 12 voxels apart) in the middle 96^3, +- one er
 | difference | -.01 +- .01 | -.04 +- .02 | -.07 +- .03 | -.09 +- .03 | |
 
 Distance has .18. So 4.9 mm pays where sheets are fused over 2 mm and more, and where a blank covers all of the smaller window; elsewhere it did not, in a net that was ill (see above). In blanks over 2 mm both nets are far worse than distance: training had none much over 1.5 mm. A net that is to cross wide blanks has to be shown wide blanks (`--hotr`).
+
+## The growing check (written down on 26 December 2026 before its start, about 04:20 UTC)
+
+Does a net grow to 1024^3 at 2.4 um, and is the large window worth it? One RTX 5090, 5 hours at most; boxes of 1088^3, frayed, up to 22 from each of 8 rolls to train on, 12 from each of 2 others to be judged by. One learning rate's curve for all, seed 1, the mended net (`--norms 5 --eps 1e-15`) in every arm.
+
+| | window | batch | steps |
+|---|---|---|---|
+| a, from random weights | 256^3 (.61 mm) | 32 | 3,000 |
+| b, from a | 512^3 (1.23 mm) | 8 | to 8,000 |
+| **big**, from b | 1024^3 (2.46 mm) | 1 | to 12,000 |
+| **ctl**, from b | 512^3 | 8 | to 12,000 |
+
+Passed if: 1. after each growth the next sheets are as right as before within 500 steps; 2. big beats ctl in unreadable places by more than twice the paired spread and is no worse in plain ones; 3. big gets worse when all outside its middle 512^3 is emptied; 4. it beats plain distance in crushed places; 5. it fits in 32 GB at .7 s a step or less.
+
+- **Why it starts at 256^3 and not at 128^3 (.31 mm):** tried on the laptop first, batch 8, 3,000 steps from random weights, 3 boxes of one roll: on these boxes the net gets every next sheet right (1.00; distance .98), so it does learn to tell sheets apart from there. On the other roll it got .24 (distance .60): three boxes of one roll teach no more than that roll. The check has 8 rolls.
+- **The gate:** a stuck net's loss falls too, so before b and again before big and ctl the net is scored on 16 windows of the two unseen rolls. It goes on if it gets no more next sheets wrong than distance does, or at most a quarter. (In the trial, on fresh places, nets that had learnt got .03 to .09 wrong, stuck ones .46 to .57.) Otherwise the check stops and keeps the net.
+- **Afterwards**, beside every score: the places where the local spacing is over 30 % off the window's own mean, for net and distance alike (`window --uneven .3`); and the inner .38 mm with everything beyond .25, .5 and .75 mm of the middle emptied (`--empty 1 --mid 40`). The [cube nets lay turns down like a ruler](nets.md): they take one rate from the whole window. A net that does this fails in both.
 
 ## Memory and time of a training step
 
@@ -136,6 +163,9 @@ A window of 1024^3 voxels at 2.4 um is the trial's best, 2.46 mm. Every scan is 
 - **Loss on differences only:** no term knows a turn's number, only how far apart two cells are, in turns, up to one sign for the window.
 - **`boxpack BOX OUT.syn`:** a box as one file, read by crops: labels exact (the turn to 1/512, the normals to about 2 degrees), the picture at volcomp's step `--q`. The turn is stored unwound, so a box that holds the winding's axis is refused. A frayed box of 1088^3 (one box, volcomp's step 1): 1.55 GB to 111 MB, the picture off by .80 grey rms; at step 2 the picture is 50 MB instead of 73, off by 1.19. Reading a crop of 520^3 with its labels: .74 s on one thread.
 - **`window --split 160,200`** adds rows for the pairs where the true way from one turn to the next is under 160 um (*pressed*: all three pressed boxes of the ladder lie there on average, 129 - 157), between, and over 200 (*loose*; the ladder's loose boxes: 173 - 177). It is fitted from the labels over cubes of .4 mm. In seven synthetic boxes of 1.4 to 2.6 mm it ran from 40 to 800 um; split at 140 and 180, plain distance got 34, 10 and 4 % of the next sheets wrong. `tools/bigscore.py` also gives the turns counted over the true ones: over 1, too many.
+- **`window --uneven .3`** adds rows for the pairs where the local way from turn to turn is under 70 %, within, and over 130 % of the window's own mean; `tools/bigscore.py` puts the first and last together as *uneven*. **`--mid N`** scores the middle N cells alone, `--rad 0` leaves the unreadable places out.
+- **`--near P`** (training; off): in a share P of the windows the scan is seen only within a random distance, `--nearr 250,0` um (0: up to half the window), of a random place. Beyond it lies nothing, or another box, by equal chance, and no label counts there. The net cannot take its rate from far away, it has to count. The other box comes from a slot no loader is at; with `--serve 1` there is none, and all is blank. Checked against the same windows without it: the scan and labels within are the same, nothing beyond is learnt. A new net then begins with small random biases in its first layer: with none, an empty cell is 0 at every level, each norm on the way multiplies its gradient by up to 316, and the first step's was no number. What `--near` does for a net has not been tried.
+- **Seen on the way, not mended:** empty cells (cut sides, air) make the same spikes in ordinary runs, only rarer. After step 300, .3 to 3 % of the steps had a gradient over five times the median one in nine runs, 4 and 7 % in the trial's net begun at 512^3 and its mended repeat, the largest there some 900 times the median. Every step's gradient is scaled to length 1, so in those steps few cells steer the net. What that costs is not known. At the start the same: steps 2 to 8 of a run at 256^3 had 170 to 860, with the random biases (and `--near .5`) 7 to 10.
 - **`tiles --um U`** takes a scan of any voxel: up to 2.4 um by the cubic of `src/up24.h` (the same file as in max), the answer back to the scan's cells of 2 voxels, all on the card. For a 2.4 um scan the tables count in half cells, as `wsm tiles`' readers do.
 
 Memory and the step's computed floor on a laptop's RTX 5080 (a dry plan for a 32 GB card; a 5090 took .47 of that floor in the trial):
