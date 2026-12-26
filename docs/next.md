@@ -164,7 +164,7 @@ Order: `simple`, `frayed`, `old`, `painted`, each as soon as its boxes are there
     | `old-1` | 37.9 +- 1.1; 50 | 34.9; 45 | 34.8; 41 | |
 
     What v3 knows and ours do not lies within 1.2 mm of a place. A wider window alone will not close the gap. (Nothing is said on counting over many turns.)
-- **cues** (a look, no arm; added 26 December 2026, 09:35 UTC, before a box was altered): what does v3 read in a real solid place that ours do not? It needs 1.2 mm and no look ("The view", "reduced"). `r3` to `r5` altered by the picture's own normals and read again by v3, `pressedm-1` and `redrawnm-1`; the greys of the seams are taken from the unaltered boxes.
+- **cues** (a look, no arm; added 26 December 2026, 09:24 UTC, before a box was altered): what does v3 read in a real solid place that ours do not? It needs 1.2 mm and no look ("The view", "reduced"). `r3` to `r5` altered by the picture's own normals and read again by v3, `pressedm-1` and `redrawnm-1`; the greys of the seams are taken from the unaltered boxes.
     - `plane3`, `plane6`: smoothed within the sheets' plane, sd 3 and 6 voxels (28 and 56 um), nothing across them. The texture of the fibres and the ends of lenses go, the stack of layers stays.
     - `cross1.5`: smoothed across the sheets only, sd 1.5 voxels (14 um). Thin lines go, all that lies in the plane stays.
     - **Marks:** v3's wrong share with equal turns in the two most solid fifths. 10 points more than unaltered: it reads what was taken away. Under 5: it does not need it. The same for our nets, to see whether they read the same thing worse or another thing.
