@@ -8,7 +8,7 @@ z, y, x = g(n, 1); r, a = field(z, y, x); u = r - a; d = abs(u - np.rint(u)); ct
 os.makedirs(o, exist_ok=True); w = lambda k, v, t: np.ascontiguousarray(v).astype(t).tofile(f"{o}/{k}"); w("ct.u8", np.clip(ct, 1, 255), "u1")
 z, y, x = g(n, CE); r, a = field(z, y, x); ph = r - a; core = np.hypot(y - cy, x - cx) < 1.5 * P; ph[core] = np.nan; d = ph - np.rint(ph); pap = abs(d) < .3
 gr = np.stack(np.gradient(r)); gr /= np.linalg.norm(gr, axis=0); w("ph.f32", ph, "f4"); w("T.f32", ph + a, "f4"); w("n.i8", np.rint(127 * np.moveaxis(gr, 0, -1)), "i1"); w("m.u8", pap, "u1"); w("see.u8", np.full(ph.shape, 255), "u1")
-w("w.f32", np.where(pap, d / .6, np.nan), "f4"); w("uv.f32", np.stack([ph, z], -1), "f4")
+w("w.f32", np.where(pap, d / .6, np.nan), "f4"); w("uv.f32", np.where(pap, np.stack([np.pi * P * (np.rint(ph) + a) ** 2, z]), np.nan).transpose(1, 2, 3, 0) * 9.6e-3, "f4")   # mm along the sheet and up it
 open(f"{o}/box.txt", "w", newline="\n").write(f"um 9.6\norg 0 0 0\nn {nz} {ny} {nx}\nscroll test-spiral\nseed {seed}\n")
 if CE != 2: open(f"{o}/box.txt", "a", newline="\n").write(f"cell {CE}\n")
 if W:   # the wide look: W^3 voxels of 8 of the box's, the same scroll about the box's middle; no noise

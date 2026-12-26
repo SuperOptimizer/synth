@@ -78,6 +78,21 @@ they still move.
 One seed, and a twentieth of a run: it shows that the way up lives and is used, not yet how much a whole run gains. `--bridge` is off unless asked for, so that the arms of 25 December stay comparable.
 **Every save now prints a line `dead STEP:`** with the share of weights under 1e-7 by level, and says `IS DEAD` for a level over half dead. Read it in the first 5,000 steps.
 
+## The fibres' direction (`--way`)
+
+`--way .5` adds a head that learns which way the fibres run in the layer at hand, as a line in space (f f', six numbers, no sign), on papyrus only. The truth comes from `uv.f32` and `w.f32`: on a sheet's inner side the fibres run along u, on the outer along v; the one of the two that stays the same along a fibre gives the direction by its slope. It is no answer to "round or along": windows are turned onto all three axes, and in the ladder's pressed rolls the fibres lie far off the scroll's axes. Places within .06 of the sheet's middle, at cracks and steps are not asked. The head is made last, so all other weights start as without it, and nothing but `train` and `check` uses it. `check` and the validation then print how far off the direction is, in degrees (45 for a guess within the sheet).
+
+## The nets lay turns down like a ruler (26 December 2026)
+
+`cube field --blank 1`, 48 unseen pressed boxes: everything beyond R voxels of the window's middle blanked (or taken from another box); the share of next sheets told right in the middle 24 voxels. The net is `pressedm-1`, 60,000 steps, no dead part.
+
+| beyond R | 24 | 32 | 48 | 64 | 80 | nothing replaced |
+|---|---|---|---|---|---|---|
+| blank | .06 | .01 | .30 | .48 | .82 | .95 |
+| another box | .36 | .44 | .52 | .79 | .94 | .95 |
+
+`pressed-1`, `frayed-1` and `simple-1` give the same picture with another box beyond R. So these nets do not count sheet by sheet: they take one rate of turns from the whole window and lay it down everywhere. On real boxes that rate is often wrong: on `r1` `pressedm-1` counts .54 turns between fibres one turn and 11 to 13 voxels apart, 1.09 where they are 24 to 28 apart, WSM v3 .99 to 1.03 from 11 to 17 voxels. A blanked window is foreign to the net: read the size, not the figure.
+
 ## Boxes drawn while training
 
 `render` needs about 3 s for a 256^3 box alone on that GPU, 9 s beside a training net. Training does not wait for it: when drawing is slow, boxes are used more often than `--fresh` says. The first step and the end wait for a `--round`.

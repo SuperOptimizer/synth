@@ -43,15 +43,27 @@ for i in range(6):
     assert c[p].mean() > c[~p].mean() + 50, "labels off the picture"
 print(f"windows: the turn grows along the normal to within {np.degrees(np.arccos(1 - w)):.1f} degrees, by at most {b:.2f} a cell"); assert w < .02 and b < .3
 EOF
+# the way the fibres run: the same windows with it, and it lies round the scroll on a sheet's inner side, along it on the outer
+out/cube dump $T/l $T/d4 6 --side 64 --way .5 > /dev/null; for f in $T/d1/*; do cmp $f $T/d4/${f##*/} || fail "other windows with --way"; done
+"$P" - $T/d4 << 'EOF'
+import sys, numpy as np
+D = sys.argv[1]; H = 32; I = ((0, 3, 4), (3, 1, 5), (4, 5, 2)); W = []
+for i in range(6):
+    g = lambda k, t, s: np.fromfile(f"{D}/w{i:02d}.{k}", t).reshape(s); f = g("f.f32", "f4", (6, H ** 3)); k = g("wf.f32", "f4", H ** 3) > 0; p = g("pap.u8", "u1", H ** 3) > 0; n = g("n.i8", "i1", (H ** 3, 3)) / 127.; t = g("t.f32", "f4", H ** 3)
+    ax = np.linalg.eigh(n[p].T @ n[p])[1][:, 0]; F = np.stack([[f[c][k] for c in r] for r in I]); al = np.einsum("a,abi,b->i", ax, F, ax); nn = np.einsum("ia,abi,ib->i", n[k], F, n[k]); m = np.angle(np.exp(2j * np.pi * t[p]).mean()) / 2 / np.pi; d = t[k] - m; d -= np.rint(d)
+    assert k.sum() > .5 * p.sum(), "the way is known in too few places"; assert abs(np.trace(F) - 1).max() < 1e-3 and np.percentile(nn, 99) < .02, "the way leaves the sheet"; W.append(((al > .5) == (d > 0)).mean()); assert np.percentile(np.minimum(al, 1 - al), 90) < .1, "neither round nor along"
+print("windows: the fibres' way right in", " ".join(f"{100 * x:.0f}" for x in W), "% of places"); assert min(W) > .97
+EOF
 # 3. from random weights: learns wound sheets and unrolls one it has not seen
 out/cube train $T/l $T/n --side 64 --w 8 --att 2 --steps 300 --lr 2e-3 --warmup 20 --workers 2 --val $T/vl --val-n 3 --val-every 300 > $T/train.log 2>&1 || { tail -5 $T/train.log; fail train; }
 grep "^val 300 net" $T/train.log; awk '/^val 300 net/ { for (i = 1; i <= NF; i++) if ($i == "right") { ok = $(i + 1) > .95; exit } } END { exit !ok }' $T/train.log || fail "the next sheet is not found"
 # stopped and gone on with: the step count goes on
 out/cube train $T/l $T/n --side 64 --w 8 --att 2 --steps 302 --lr 2e-3 --warmup 20 --workers 2 > $T/on.log 2>&1; grep -q "from step 300 of 302" $T/on.log || fail "does not go on from last.nwc"
 grep -q "^dead 300: .*up8 [0-9.]* .*out [0-9.]*" $T/train.log || fail "no line on dead weights at a save"; if grep "IS DEAD" $T/train.log; then fail "a part of the net has stopped learning"; fi
-# the same with what comes up from a coarser level normalised: it learns too, and what uses the net builds it so
-out/cube train $T/l $T/nb --side 64 --w 8 --att 2 --steps 300 --lr 2e-3 --warmup 20 --workers 2 --bridge 1 --eps 1e-15 --val $T/vl --val-n 3 --val-every 300 > $T/bridge.log 2>&1 || { tail -5 $T/bridge.log; fail "train --bridge 1"; }
+# the same with what comes up from a coarser level normalised, and with the fibres' way (here only the sheets' bend tells it): it learns too, and what uses the net builds it so
+out/cube train $T/l $T/nb --side 64 --w 8 --att 2 --steps 300 --lr 2e-3 --warmup 20 --workers 2 --bridge 1 --eps 1e-15 --way .5 --val $T/vl --val-n 3 --val-every 300 > $T/bridge.log 2>&1 || { tail -5 $T/bridge.log; fail "train --bridge 1 --way .5"; }
 grep "^val 300 net" $T/bridge.log; awk '/^val 300 net/ { for (i = 1; i <= NF; i++) if ($i == "right") { ok = $(i + 1) > .95; exit } } END { exit !ok }' $T/bridge.log || fail "--bridge 1: the next sheet is not found"
+awk '/^way/ { w = $2 } END { exit !(w > 0 && w < .64) }' $T/bridge.log && grep -q "^val 300 net.*fibres' way off" $T/bridge.log || fail "--way: the fibres' way is not learnt (its loss: .67 for one that only knows how often each way comes)"
 grep -q "^bridge 1" $T/nb/net.txt || fail "net.txt does not say that the bridges are normalised"; out/cube check $T/nb/net.nwc $T/vl --side 64 --val-n 3 > $T/chk.log 2>&1 || fail "check of a --bridge 1 net"
 v() { awk -v k="$1" '$1 == k && $3 == "net" { for (i = 1; i <= NF; i++) if ($i == "loss") { print $(i + 1); exit } }' $2; }
 [ "$(v val $T/bridge.log)" = "$(v check $T/chk.log)" ] || fail "check says $(v check $T/chk.log) where training said $(v val $T/bridge.log)"
