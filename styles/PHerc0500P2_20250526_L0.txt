@@ -16,3 +16,21 @@ cell_wide 52.82
 cell_high 12.51
 rough 11.65
 cell_long 176.1
+# the lines below are not fitted to this scan: the middles of the 8 fitted styles at 2.2 - 2.4 um
+streak 1.53
+noise_fine 0.8921
+noise_fine_wide 0.8845
+mottle 0.2833
+stand 0.3607
+cloud 0.3991
+lines 0.7352
+plies 0.3765
+slit 0.3176
+tube 0.4
+sizes 0.5
+solid 0.6
+press_way 0.2
+crooked 1
+holes 1.5
+fibres 1
+plates 0.8
