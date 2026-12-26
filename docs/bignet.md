@@ -120,7 +120,7 @@ Share of next sheets wrong (pairs 12 voxels apart) in the middle 96^3, +- one er
 
 Distance has .18. So 4.9 mm pays where sheets are fused over 2 mm and more, and where a blank covers all of the smaller window; elsewhere it did not, in a net that was ill (see above). In blanks over 2 mm both nets are far worse than distance: training had none much over 1.5 mm. A net that is to cross wide blanks has to be shown wide blanks (`--hotr`).
 
-## The growing check (written down on 26 December 2026 before its start, about 04:20 UTC)
+## The growing check (written down on 26 December 2026 before its start, about 04:35 UTC)
 
 Does a net grow to 1024^3 at 2.4 um, and is the large window worth it? One RTX 5090, 5 hours at most; boxes of 1088^3, frayed, up to 22 from each of 8 rolls to train on, 12 from each of 2 others to be judged by. One learning rate's curve for all, seed 1, the mended net (`--norms 5 --eps 1e-15`) in every arm.
 
@@ -135,6 +135,8 @@ Passed if: 1. after each growth the next sheets are as right as before within 50
 
 - **Why it starts at 256^3 and not at 128^3 (.31 mm):** tried on the laptop first, batch 8, 3,000 steps from random weights, 3 boxes of one roll: on these boxes the net gets every next sheet right (1.00; distance .98), so it does learn to tell sheets apart from there. On the other roll it got .24 (distance .60): three boxes of one roll teach no more than that roll. The check has 8 rolls.
 - **The gate:** a stuck net's loss falls too, so before b and again before big and ctl the net is scored on 16 windows of the two unseen rolls. It goes on if it gets no more next sheets wrong than distance does, or at most a quarter. (In the trial, on fresh places, nets that had learnt got .03 to .09 wrong, stuck ones .46 to .57.) Otherwise the check stops and keeps the net.
+- **One repeat, added at 03:20 UTC on 26 December 2026, an hour before the start and before any of its nets existed:** if the gate says no after a, a trains once more for as long, on the same curve, to step 6,000, and the gate is asked again by the same marks. A second no ends the check. b then begins at 6,000 and still ends at 8,000. The net is scored the same way at 1,500, 3,000 and, if it repeats, 4,500 and 6,000, on the same places with distance beside it; only 3,000 and 6,000 decide. The slope is to tell whether steps were missing or something else.
+  *Why:* six nets of this kind, trained that night to compare number formats (3,000 steps at 256^3 with batch 8, then 3,000 at 512^3 with batch 1; 16 boxes of 8 rolls, half of the boxes pressed), got .60 to .69 of the next sheets right on two rolls they had not seen. Distance got .87. Here a sees four times as many windows, from up to 176 boxes, but the same may happen. **So pass mark 4 is less likely than it was thought when it was written.** The marks stay as they are.
 - **Afterwards**, beside every score: the places where the local spacing is over 30 % off the window's own mean, for net and distance alike (`window --uneven .3`); and the inner .38 mm with everything beyond .25, .5 and .75 mm of the middle emptied (`--empty 1 --mid 40`). The [cube nets lay turns down like a ruler](nets.md): they take one rate from the whole window. A net that does this fails in both.
 
 ## Memory and time of a training step
