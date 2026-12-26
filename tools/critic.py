@@ -8,6 +8,7 @@ critic.py worst RUN OUT [--by RUN2 ..] [--n 20] [--at .1,1.01]                  
                                                                      like ours: OUT-real.jpg; OUT.tsv: where they are. --at: only places with that share of papyrus. --by: runs of other views with maps: how far up each place stands among real ones there, %
 critic.py inside [--real DIR..] [--made DIR..] [--at .95,1.01] [--cubes 24] [--all 1]   no net: how uneven the grey is inside places with that share of papyrus (cubes of .43 mm), real beside ours, scan by scan
 critic.py depth A.tsv ..                                             from critic depth, a file a part: how far the answer falls when the picture is changed at one depth of the sheet; errors: scans and rolls drawn anew
+critic.py seam RUN [--by PRESS.tsv ..]                                 a run asked for seams (critic train --ask seam): its AUC roll by roll, the error by drawing the rolls anew, and piece by piece against how faint the seam is drawn (presslist's press.tsv)
 critic.py rolls N SCAN..                                             which rolls go with which fold's scans, for drawing"""
 import os, re, sys, warnings, zlib, numpy as np
 scan = lambda d: re.sub(r"(_s\d+_\d+|_r\d+)$", "", os.path.basename(d.rstrip("/"))); scroll = lambda s: re.match(r"[^_]+", s)[0]
@@ -104,43 +105,60 @@ def worst(run, out, by, n, at=(.1, 1.01)):
 INSIDE = "mean  under_10  10-19  19-38  over_38  dark  bright  1st  99th  whole".split()
 def levels(H):   # air and papyrus in the greys counted in H: the middles on either side of the cut that parts them best
     w, m = np.cumsum(H), np.cumsum(H * np.arange(256)); u = (m[-1] / max(w[-1], 1) * w - m) ** 2 / np.maximum(w * (w[-1] - w), 1); k = int(np.argmax(u)); med = lambda h: int(np.searchsorted(np.cumsum(h), h.sum() / 2)); air, pap = med(H[:k + 1]), k + 1 + med(H[k + 1:]); return air, max(pap, air + 8)
-def inside1(q):   # one scan's boxes of one kind, the middle 256^3 of each
+def inside1(q):   # one scan's boxes of one kind, the middle 256^3 of each; lev: air and papyrus, else found in these boxes
     from scipy import ndimage as nd
-    D, at, cubes = q; V, H, O, W = [], np.zeros(256), [], []
+    D, at, cubes, lev = q; V, H, O, W = [], np.zeros(256), [], []
     for d in D:
         t = {l.split()[0]: l.split()[1:] for l in open(d + "/box.txt") if l.strip()}; n = [int(v) for v in t["n"]]; um = float(t["um"][0]); k = max(256, 4 * int(432 / um / 2)); v = np.memmap(d + "/ct.u8", np.uint8, "r", shape=tuple(n)); v = np.array(v[tuple(slice(max(a - k, 0) // 2, max(a - k, 0) // 2 + min(a, k)) for a in n)]); n = v.shape; m = [k // 4 for k in n]
         z = v[:m[0] * 4, :m[1] * 4, :m[2] * 4].reshape(m[0], 4, m[1], 4, m[2], 4).max((1, 3, 5)) == 0; z = nd.binary_dilation(z, np.ones((3, 3, 3))).repeat(4, 0).repeat(4, 1).repeat(4, 2); z = np.pad(z, [(0, a - b) for a, b in zip(n, z.shape)], mode="edge")
         f = nd.gaussian_filter(v.astype(np.float32), 1.5 * 9.6 / max(um, 9.6)); H += np.bincount(np.rint(f[~z]).astype(int), minlength=256); V.append((v, f, z, um))
-    air, pap = levels(H)
+    air, pap = lev or levels(H)
     for e, (v, f, z, um) in enumerate(V):
         q = int(round(216 / um)); s = nd.uniform_filter((f > (air + pap) / 2).astype(np.float32), 2 * q + 1); s[nd.uniform_filter(z.astype(np.float32), 2 * q + 1) > 1e-6] = -1; s = s[tuple(slice(q, -q) for _ in range(3))]; W.append(float((s >= .999).sum() / max((s >= 0).sum(), 1)))
         P = np.argwhere(((s >= at[0]) & (s < at[1]))[::4, ::4, ::4]) * 4; P = P[np.random.default_rng(e).permutation(len(P))[:cubes]]
         for i in P: x = (v[tuple(slice(a, a + 2 * q + 1) for a in i)].astype(np.float32) - air) / (pap - air); G = [x] + [nd.gaussian_filter(x, a / um) for a in (9.6, 19.2, 38.4)]; O.append([x.mean(), *((G[a] - G[a + 1]).std() for a in range(3)), G[3].std(), (G[1] < .5).mean(), (G[1] > 1.5).mean(), *np.percentile(G[1], [1, 99])])
     return np.r_[np.mean(O, 0), np.mean(W)] if len(O) >= 8 else None
-def inside(real, made, at, cubes, every):   # greys in parts of papyrus - air, both levels by scan and kind as critic.c finds them. under_10 .. over_38: deviation of what varies at that size, um; dark: share under half way to air; whole: share of ALL cubes with .999 and more papyrus
+def of_real(D):   # a scan's air and papyrus from its real boxes: ours in its look are read by the same two, for found in ours they hang on how solid those are
+    from scipy import ndimage as nd
+    H = np.zeros(256)
+    for d in D: t = {l.split()[0]: l.split()[1:] for l in open(d + "/box.txt") if l.strip()}; v = np.fromfile(d + "/ct.u8", np.uint8).reshape([int(x) for x in t["n"]]); f = nd.gaussian_filter(v.astype(np.float32), 1.5 * 9.6 / max(float(t["um"][0]), 9.6)); H += np.bincount(np.rint(f[~nd.binary_dilation(v == 0, iterations=4)]).astype(int), minlength=256)
+    return levels(H)
+def inside(real, made, at, cubes, every):   # greys in parts of papyrus - air, air and papyrus as the scan's real boxes have them. under_10 .. over_38: deviation of what varies at that size, um; dark: share under half way to air; whole: share of ALL cubes with .999 and more papyrus
     from multiprocessing import Pool
     B = {}
     for y, d in [(0, d) for d in real] + [(1, d) for d in made]: B.setdefault((scan(d), y), []).append(d)
     K = [k for k in sorted(B) if not (real and made) or all((k[0], y) in B for y in (0, 1))]
-    with Pool(max(1, min(6, (os.cpu_count() or 2) // 2, len(K)))) as p: R = {k: v for k, v in zip(K, p.map(inside1, [(B[k], at, cubes) for k in K], 1)) if v is not None}
+    with Pool(max(1, min(6, (os.cpu_count() or 2) // 2, len(K)))) as p: T = [n for n, y in K if not y and (n, 1) in K]; T = dict(zip(T, p.map(of_real, [B[n, 0] for n in T], 1))); R = {k: v for k, v in zip(K, p.map(inside1, [(B[k], at, cubes, T.get(k[0])) for k in K], 1)) if v is not None}
     print(f"{'papyrus %g to %g' % tuple(at):32s}" + "".join(f"{x:>9s}" for x in INSIDE)); say = lambda n, v: print(f"{n:32s}" + "".join(f"{x:9.3f}" for x in v)); both = [k for k, y in R if y == 0 and (k, 1) in R]
     if every or not both: [say(f"{re.sub('^PHerc', '', k)} {'ours' if y else 'real'}", v) for (k, y), v in R.items()]
     if both: a, b = (np.array([R[k, y] for k in both]) for y in (0, 1)); say(f"real, median of {len(both)} scans", np.median(a, 0)); say("ours", np.median(b, 0)); say("scans in which ours is less, %", 100 * (b < a).mean(0))
 def depth(files, least=200):   # critic depth's files: how far the answer falls, band by band
     R = {}; O = ("grain", "shade", "both", "up", "down")
     for f in files:
-        for l in open(f).read().splitlines()[1:]: t = l.split("\t"); R.setdefault(t[0], np.full((5, 9, 6), np.nan))[O.index(t[1]), int(t[2])] = [float(x) for x in t[3:9]]
+        for l in open(f).read().splitlines()[1:]: t = l.split("\t"); R.setdefault(t[0], np.full((5, 11, 6), np.nan))[O.index(t[1]), int(t[2])] = [float(x) for x in t[3:9]]
     B = [b for b in R if R[b][0, 0, 0] >= least]; V = np.array([R[b] for b in B]); fall = V[..., 1] - V[..., 2]; g = np.random.default_rng(3); ax = [np.unique([k(b) for b in B], return_inverse=True)[1] for k in (scan, lambda b: re.search(r"_s(\d+)_", b)[1])]
     W = np.array([np.prod([np.bincount(g.integers(0, i.max() + 1, i.max() + 1), minlength=i.max() + 1)[i] for i in ax], 0) for _ in range(2000)], float); W = W[W.sum(1) > 0]; W /= W.sum(1)[:, None]; near = lambda x: x[..., 3:6].mean(-1); mid = lambda x: x[..., [7, 0, 1]].mean(-1)
     say = lambda n, x: print(f"{n:34s}" + "".join(f"{v:9.3f}" for v in x)); err = lambda x: float((W @ x).std())
-    print(f"{len(B)} pieces, {ax[0].max() + 1} scans, {ax[1].max() + 1} rolls; the unchanged answer {V[:, 0, 0, 1].mean():.2f} (over 0: ours), pieces {np.sort(V[:, 0, 0, 1]).round(1).tolist()}"); print(f"{'band: 0 the middle, 4 the seam':34s}" + "".join(f"{x:>9s}" for x in [*map(str, range(8)), "all"]))
+    print(f"{len(B)} pieces, {ax[0].max() + 1} scans, {ax[1].max() + 1} rolls; the unchanged answer {V[:, 0, 0, 1].mean():.2f} (over 0: ours), pieces {np.sort(V[:, 0, 0, 1]).round(1).tolist()}"); print(f"{'band: 0 the middle, 4 the seam':34s}" + "".join(f"{x:>9s}" for x in [*map(str, range(8)), "all", "3-5", "7-1"]))
     say("mean grey, air 0, papyrus 1", V[:, 0, :, 4].mean(0)); say("rms of the fine part", V[:, 0, :, 5].mean(0))
     for i, o in enumerate(O):
-        F, G = fall[:, i], V[:, i, :, 3]; say(f"{o}: the answer falls by", F.mean(0)); say("  error", [err(F[:, k]) for k in range(9)]); say("  grey changed", G.mean(0)); d = near(F) - mid(F); m = F[:, :8].mean(1); e = near(F).mean() / near(G).mean() - mid(F).mean() / mid(G).mean(); q = W @ np.stack([near(F), near(G), mid(F), mid(G)], 1)
+        F, G = fall[:, i], V[:, i, :, 3]; say(f"{o}: the answer falls by", F.mean(0)); say("  error", [err(F[:, k]) for k in range(11)]); say("  grey changed", G.mean(0)); d = near(F) - mid(F); m = F[:, :8].mean(1); e = near(F).mean() / near(G).mean() - mid(F).mean() / mid(G).mean(); q = W @ np.stack([near(F), near(G), mid(F), mid(G)], 1)
+        print(f"  the three bands at once: round the seam {F[:, 9].mean():.3f}, round the joint {F[:, 10].mean():.3f}, difference {(F[:, 9] - F[:, 10]).mean():+.3f} +- {err(F[:, 9] - F[:, 10]):.3f}")
         print(f"  round the seam {near(F).mean():.3f}, round the joint {mid(F).mean():.3f}, difference {d.mean():+.3f} +- {err(d):.3f}; mean of the bands {m.mean():.3f}; for a tenth of grey changed: seam {near(F).mean() / near(G).mean() / 10:.3f}, joint {mid(F).mean() / mid(G).mean() / 10:.3f}, difference {e / 10:+.3f} +- {float((q[:, 0] / q[:, 1] - q[:, 2] / q[:, 3]).std()) / 10:.3f}")
+def seam(d, by):   # unseen.f32 of the parts: box, z y x (um), answer, share, weight, seam or joint
+    L = [l.rstrip("\n").split("\t") for l in open(d + "/list")]; nm = [os.path.basename(l[3].rstrip("/")) for l in L]; roll = [re.search(r"_s(\d+)_", n)[1] for n in nm]; R = np.concatenate([np.fromfile(p + "/unseen.f32", "f4").reshape(-1, 8) for p in runs(d)]); b = R[:, 0].astype(int); y = R[:, 7] > 0; one = lambda k: auc(R[k, 4], y[k], R[k, 6]); g = np.random.default_rng(3)
+    v = {r: one(np.isin(b, [i for i in range(len(nm)) if roll[i] == r])) for r in sorted({roll[i] for i in set(b.tolist())})}; x = np.array(list(v.values())); m = x[g.integers(0, len(x), (4000, len(x)))].mean(1); print(f"{os.path.basename(d)}: seam or joint {x.mean():.3f} +- {m.std():.3f} over {len(x)} rolls;", " ".join(f"{r} {a:.3f}" for r, a in v.items()), f"; {len(R)} places, at a seam {y.mean():.2f}")
+    if by:
+        F = {}
+        for f in by: h, *t = [l.rstrip("\n").split("\t") for l in open(f)]; F.update({q[0]: float(q[h.index("press_faint")]) for q in t})
+        K = [i for i in range(len(nm)) if (b == i).sum() > 200 and 0 < y[b == i].mean() < 1]; f = np.array([F[nm[i]] for i in K]); a = np.array([one(b == i) for i in K]); rr = np.array([roll[i] for i in K]); fit = lambda k: np.polyfit(f[k], a[k], 1); s, c = fit(slice(None)); B = []
+        for _ in range(2000):
+            k = np.concatenate([np.flatnonzero(rr == q) for q in g.choice(sorted(v), len(v))])
+            if len(set(f[k])) > 2: B.append(fit(k))
+        e = np.std(B, 0); print(f"  by piece ({len(K)}): at a seam drawn at nothing {c:.3f} +- {e[1]:.3f}, at .25 {c + .25 * s:.3f}, slope {s:+.2f} +- {e[0]:.2f}"); [print(f"    faint {q[0]:.2f} to {q[-1]:.2f}: {np.mean([a[i] for i in p]):.3f} ({len(p)})") for p in np.array_split(np.argsort(f), 4) for q in [f[p]]]
 def main():
     a = sys.argv[1:]
-    if not a or a[0] not in ("deal", "halves", "scanners", "score", "rolls", "worst", "inside", "depth"): sys.exit(__doc__)
+    if not a or a[0] not in ("deal", "halves", "scanners", "score", "rolls", "worst", "inside", "depth", "seam"): sys.exit(__doc__)
     K = int(arg(a, "--folds", 4)); out = left_out(); real = [d for d in arg(a, "--real", [], True) if os.path.basename(d.rstrip("/")) not in out]; made = arg(a, "--made", [], True); f = fold_of(K)
     if a[0] == "deal":
         L = [(0, f(scroll(scan(d))), scan(d), d) for d in real] + [(1, f(scroll(scan(d))), scan(d), d) for d in made]; R = {}
@@ -156,6 +174,7 @@ def main():
     elif a[0] == "worst": worst(a[1].rstrip("/"), a[2], arg(a, "--by", [], True), int(arg(a, "--n", 20)), [float(x) for x in arg(a, "--at", ".1,1.01").split(",")])
     elif a[0] == "inside": inside(real, made, [float(x) for x in arg(a, "--at", ".95,1.01").split(",")], int(arg(a, "--cubes", 24)), "--all" in a)
     elif a[0] == "depth": depth(a[1:])
+    elif a[0] == "seam": seam(a[1].rstrip("/"), arg(a, "--by", [], True))
     elif a[0] == "rolls":
         n = int(a[1])
         for s in a[2:]: k = f(scroll(s)); print(s, k, *[i for i in range(n) if i % K == k])

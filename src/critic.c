@@ -8,18 +8,19 @@
      critic maps LIST DIR --net DIR/critic.net [--fold K]                              the same for every box of the fold
      critic view LIST OUT --n N [..]                                                  the first N windows as the net gets them, raw u8, for the eye
      critic depth LIST PIECES OUT.tsv --net DIR/critic.net [--fold K] [--solid .95]   where in the sheet a drawn place gives itself away: the picture changed at one depth at a time (docs/critic.md)
+     critic at LIST POINTS OUT.tsv --net DIR/critic.net                               the answer at given places. LIST: KIND FOLD SCAN BOXDIR; POINTS: BOXDIR Z Y X (voxels) and anything more; OUT: its lines with the answer and the share of papyrus behind them. --grey box: air and papyrus from the boxes' `grey` lines; --greys FILE: from a line a scan, SCAN AIR PAPYRUS (every command)
      critic selftest                                                                  its own checks, no files
 
    LIST: a line a box, by tabs: KIND FOLD SCAN BOXDIR. KIND 0: real, 1: ours. Trained on the lines whose fold is not K, tested on those whose fold is: tools/critic.py deals the folds, whole scrolls and whole rolls.
 
    What a place's answer hangs on is a cube of `reach` voxels round it and nothing else: no layer takes a figure over a tile, and only places whose whole cube lies in the box and off masked ground count.
    A place counts from --least .1 on, that share of its cube being papyrus: emptier ones say nothing of papyrus.
-   Guards, the same for both kinds: every box is cut at a random place, turned and mirrored, read at a random size round --um (trilinear), brought to air 0 and papyrus 1 by its own scan's two levels, and then its grey is
+   Guards, the same for both kinds: every box is cut at a random place, turned and mirrored, read at a random size round --um (trilinear), brought to air 0 and papyrus 1 by its scan's two levels (ours by those of the real scan whose look they have), and then its grey is
    stretched, shifted and bent, blurred and given noise at random. Places are weighed so that at every share of papyrus in the cube both kinds count alike.
    Views: ct: the picture. shape: where papyrus is and where not, cut hard from the picture smoothed by 1.5 voxels. grain: the picture less its smoothed self, only where the whole cube is papyrus.
    gap: whole sheets (all that a cube of 5 voxels of 9.6 um fits into, and one voxel more) painted over with one grey, so that only the gaps are seen, with what hangs in them. coarse: what the painter is given, its R (docs/painter.md) at s 1.5, k 3, noise .05. body: just those painted places, to compare gap with.
    --plant, to test the guards: marks put on kind 1: grey (another gain and offset), noise (4 greys), blur (half a voxel), codec (steps between cubes of 16^3), vcQ (coded by volcomp at step Q and decoded, as the server's copies are), share (windows with much papyrus, kind 0's with little).
-             And two that must be found, to show that a critic can learn from this many boxes: holesN (N small dark holes a cubic mm), smearN (the mean of N voxels, odd, along x). */
+             And two that must be found, to show that a critic can learn from this many boxes: holesN (N small dark holes a cubic mm), smearN (the mean of N voxels, odd, along x). With --ask seam: lineN, a line at every seam, N hundredths of papyrus less air darker. */
 #include <math.h>
 #include <pthread.h>
 #include <stdint.h>
@@ -237,6 +238,12 @@ static void box_load(void *c, int64_t i)
             }
             free(v), free(o);
         }
+        const char *li = strstr(TR.plant, "line");
+        if (li && b->ph) {   /* asked for seams: a line at every seam, darker by so many hundredths of papyrus less air, .14 of a turn wide */
+            const int64_t X = b->n[2], P = b->n[1] * X, c[3] = {b->n[0] / 2, b->n[1] / 2, X / 2};
+            const float by = (float)atof(li + 4) / 100 * (b->pap - b->air);
+            for (size_t j = 0; j < N; j++) if (b->u[j] && fabsf(depth_at(b->ph, c, (double[]){(double)((int64_t)j / P), (double)((int64_t)j / X % b->n[1]), (double)((int64_t)j % X)}) - .5f) < .07f) { const float v = b->u[j] - by; b->u[j] = (uint8_t)(v < 1 ? 1 : v + .5f); }
+        }
         const char *ho = strstr(TR.plant, "holes");
         if (ho) {   /* a change of shape, which no guard may hide: small dark holes, two thirds of the way down to 45, 14 um the sd of each */
             const double vx = 9.6 / b->um * 1.5; const int k = (int)ceil(3 * vx);
@@ -360,7 +367,19 @@ static void list_load(const char *path, int fold)   /* every box of the list; sc
     int64_t (*H)[256] = calloc((size_t)DB.n, sizeof *H);
     pfor(DB.n, hist, H);
     for (int i = 0; i < DB.n; i++) for (int j = 0; j < 256; j++) SC[DB.b[i].sc].h[j] += H[i][j];
-    for (int s = 0; s < NSC; s++) if (TR.ask) SC[s].air = DB.b[SC[s].b[0]].air, SC[s].pap = DB.b[SC[s].b[0]].pap; else levels(SC[s].h, &SC[s].air, &SC[s].pap);
+    const bool own = TR.ask || !strcmp(opt("--grey", ""), "box");   /* as the boxes' `grey` lines say: a solid piece has no air to find them by */
+    for (int s = 0; s < NSC; s++) if (own && !(DB.b[SC[s].b[0]].pap > DB.b[SC[s].b[0]].air)) die("no line `grey AIR PAPYRUS` in box.txt", DB.b[SC[s].b[0]].path); else if (own) SC[s].air = DB.b[SC[s].b[0]].air, SC[s].pap = DB.b[SC[s].b[0]].pap; else levels(SC[s].h, &SC[s].air, &SC[s].pap);
+    const char *gf = opt("--greys", nullptr);
+    if (gf) {   /* a line a scan: SCAN AIR PAPYRUS */
+        char l[256], nm[96]; float a, p; int k = 0;
+        FILE *g = fopen(gf, "r");
+        if (!g) die("no file", gf);
+        while (fgets(l, sizeof l, g)) if (sscanf(l, "%95s %f %f", nm, &a, &p) == 3 && p > a) for (int s = 0; s < NSC; s++) if (!strcmp(SC[s].nm, nm)) SC[s].air = a, SC[s].pap = p, k++;
+        fclose(g);
+        if (k < NSC) die("--greys: not every scan of the list is in it", gf);
+    }
+    /* ours in a scan's look is read by that scan's own two levels: found in our boxes they hang on how solid those are, and the contrast would tell the kinds apart */
+    for (int s = 0; s < NSC; s++) for (int q = 0; q < NSC; q++) if (!own && !gf && SC[s].kind && !SC[q].kind && !strcmp(SC[s].nm, SC[q].nm)) SC[s].air = SC[q].air, SC[s].pap = SC[q].pap;
     for (int i = 0; i < DB.n; i++) DB.b[i].air = SC[DB.b[i].sc].air, DB.b[i].pap = SC[DB.b[i].sc].pap;
     if (!TR.guard) for (int i = 0; i < DB.n; i++) DB.b[i].air = 60, DB.b[i].pap = 130;
     free(H);
@@ -913,9 +932,9 @@ static int cmd_maps(const char *list, const char *dir)
 }
 /* The answer when the picture is changed at one depth of the sheet. PIECES: a line a piece, by tabs: BOXDIR (of the list), Z,Y,X (its corner in the box, voxels, multiples of 4), LABELDIR (its labels: ph.f32 and n.i8, a cell 2 voxels).
    Eight bands of an eighth of a turn, one fading into the next, that sum to 1: 0 the sheet's middle, 4 the seam. m1: the picture smoothed in the sheet's plane (sd 56 um), m2: all ways (sd 112 um).
-   grain: v + w (m1 - v); shade: v + w (m2 - m1); both: v + w (m2 - v); up, down: v +- w (papyrus - air) / 10. The places that count are those over --solid papyrus in the unchanged picture, the same for all; so is the noise.
-   OUT.tsv: a line a piece, change and band (8: all at once): box, change, band, places, answer unchanged, answer changed, grey changed (rms over the piece's middle, of papyrus less air), mean grey and rms of the fine part there */
-enum { DQ = 192, DC = DQ / 2, DV = 1 + 5 * 9 };
+   grain: v + w (m1 - v); shade: v + w (m2 - m1); both: v + w (m2 - v); up, down: v +- w (papyrus - air) / 10. The places that count are those over --solid papyrus in the unchanged picture, the same for all; so is the noise. With --ask seam the answer is the mean at seams less the mean at joints.
+   OUT.tsv: a line a piece, change and band (8: all at once; 9: 3 to 5, round the seam; 10: 7, 0 and 1, round the joint): box, change, band, places, answer unchanged, answer changed, grey changed (rms over the piece's middle, of papyrus less air), mean grey and rms of the fine part there */
+enum { DQ = 192, DC = DQ / 2, NB = 11, DV = 1 + 5 * NB };
 static const char *const CHANGES[5] = {"grain", "shade", "both", "up", "down"};
 typedef struct { const float *v, *n; const float *ph; float *m1, *w; double sd; } sheetj;
 static float at3(const float *v, float z, float y, float x)
@@ -956,11 +975,12 @@ static void sheet_slice(void *c, int64_t z)   /* of one slice: the picture smoot
         j->m1[i] = o / W;
     }
 }
+static inline float band_of(const float *q, int b) { return b < 8 ? q[b] : b == 9 ? q[3] + q[4] + q[5] : b == 10 ? q[7] + q[0] + q[1] : q[0] + q[1] + q[2] + q[3] + q[4] + q[5] + q[6] + q[7]; }
 static void change(const float *v, const float *m1, const float *m2, const float *w, int op, int band, float tenth, uint8_t *o)
 {
     for (size_t i = 0; i < (size_t)DQ * DQ * DQ; i++) {
-        const float *q = w + 8 * i;
-        float g = band < 8 ? q[band] : q[0] + q[1] + q[2] + q[3] + q[4] + q[5] + q[6] + q[7], f = v[i];
+        const float g = band_of(w + 8 * i, band);
+        float f = v[i];
         if (g > 0) f += g * (op == 0 ? m1[i] - f : op == 1 ? m2[i] - m1[i] : op == 2 ? m2[i] - f : op == 3 ? tenth : -tenth);
         f = v[i] < 1 ? 0 : f < 1 ? 1 : f > 255 ? 255 : f;
         o[i] = (uint8_t)(f + .5f);
@@ -1028,37 +1048,90 @@ static int cmd_depth(const char *list, const char *pieces, const char *out)
             const int m = DV - at < AT ? DV - at : AT;
             for (int i = 0; i < m; i++) {
                 const int c = at + i - 1;   /* -1: unchanged */
-                change(v, m1, m2, w, c < 0 ? 0 : c / 9, c < 0 ? 0 : c % 9, c < 0 ? 0 : unit / 10, u[i]);
+                change(v, m1, m2, w, c < 0 ? 0 : c / NB, c < 0 ? 0 : c % NB, c < 0 ? 0 : unit / 10, u[i]);
                 if (c < 0) for (size_t j = 0; j < N; j++) u[i][j] = (uint8_t)v[j];
                 B[i] = one, B[i].u = u[i];
             }
             pfor(m, depth_window, &J);
             for (int i = 0; i < m; i++) {
                 const int c = at + i - 1;
-                if (c < 0) for (int j = 0; j < C3; j++) sel[j] = J.ok[j] > 0 && J.sh[j] > solid, ns += sel[j] > 0;
+                if (c < 0) {   /* what each place counts: its share of the mean; asked for seams: of the mean at seams less the mean at joints */
+                    int q[2] = {0};
+                    const double st = TR.um / b->um, a0 = ((double)(DQ - 1) - (double)(TR.P - 1) * st) / 2;
+                    for (int j = 0; j < C3; j++) {
+                        sel[j] = J.ok[j] > 0 && J.sh[j] > solid;
+                        if (TR.ask && sel[j] > 0) { const int lo = cells_lo(); const float h = depth_at(ph, (int64_t[]){DC, DC, DC}, (double[]){a0 + (j / (C * C) + lo) * TR.J * st, a0 + (j / C % C + lo) * TR.J * st, a0 + (j % C + lo) * TR.J * st}); sel[j] = fabsf(h - .5f) < .08f ? 1 : h < .08f || h > .92f ? -1 : 0; }
+                        q[0] += sel[j] < 0, q[1] += sel[j] > 0;
+                    }
+                    ns = TR.ask && (!q[0] || !q[1]) ? 0 : q[0] + q[1];
+                    for (int j = 0; j < C3 && ns; j++) sel[j] = sel[j] > 0 ? 1.f / (float)q[1] : sel[j] < 0 ? -1.f / (float)q[0] : 0;
+                }
                 if (!ns) break;
                 nt_step_begin(), nt_out(inner(net(nt_input_ref(NT_F32, 5, (int64_t[]){1, 1, TR.P, TR.P, TR.P}, J.x + i * P3))), y), nt_step_end();
                 double a = 0;
-                for (int j = 0; j < C3; j++) if (sel[j] > 0) a += y[j];
-                a /= ns;
+                for (int j = 0; j < C3; j++) if (sel[j] != 0) a += (double)sel[j] * y[j];
                 if (c < 0) { base = a; continue; }
                 /* what was changed, and what the band looks like, over the piece's middle */
                 double q2 = 0, W = 0, gm = 0, fi = 0; int64_t nv = 0;
-                const int bd8 = c % 9;
+                const int bd8 = c % NB;
                 for (int z = DQ / 6; z < DQ * 5 / 6; z++) for (int q = DQ / 6; q < DQ * 5 / 6; q++) for (int x = DQ / 6; x < DQ * 5 / 6; x++) {
                     const size_t j = ((size_t)z * DQ + (size_t)q) * DQ + (size_t)x;
-                    double h = 0;
-                    if (bd8 < 8) h = w[8 * j + (size_t)bd8]; else for (int e8 = 0; e8 < 8; e8++) h += w[8 * j + (size_t)e8];
-                    const double d = (double)u[i][j] - v[j], fn = v[j] - m1[j];
+                    const double h = band_of(w + 8 * j, bd8), d = (double)u[i][j] - v[j], fn = v[j] - m1[j];
                     q2 += d * d, nv++, W += h, gm += h * (m1[j] - b->air), fi += h * fn * fn;
                 }
-                fprintf(g, "%s\t%s\t%d\t%d\t%.5f\t%.5f\t%.5f\t%.4f\t%.4f\n", strrchr(bd, '/') ? strrchr(bd, '/') + 1 : bd, CHANGES[c / 9], bd8, ns, base, a, sqrt(q2 / (double)nv) / unit, gm / W / unit, sqrt(fi / W) / unit);
+                fprintf(g, "%s\t%s\t%d\t%d\t%.5f\t%.5f\t%.5f\t%.4f\t%.4f\n", strrchr(bd, '/') ? strrchr(bd, '/') + 1 : bd, CHANGES[c / NB], bd8, ns, base, a, sqrt(q2 / (double)nv) / unit, gm / W / unit, sqrt(fi / W) / unit);
             }
             if (!ns) break;
         }
         printf("%s: %d solid places, answer %.2f\n", bd, ns, base), fflush(stdout), free(one.z);
     }
     fclose(f), fclose(g);
+    return 0;
+}
+typedef struct { const boxt **b; double (*at)[3]; float *x, *ok, *sh; int first; } atj;
+static void at_window(void *c, int64_t i)   /* a window whose middle answer lies at the place */
+{
+    const atj *j = c;
+    const int64_t P3 = (int64_t)TR.P * TR.P * TR.P, C = cells_n(), C3 = C * C * C;
+    const boxt *b = j->b[i];
+    double at[3];
+    for (int d = 0; d < 3; d++) at[d] = j->at[i][d] - (double)((C / 2 + cells_lo()) * TR.J) * TR.um / b->um;
+    rng r = {mix(mix((uint64_t)optd("--seed", 5)) + (uint64_t)(j->first + i))};
+    place pl;
+    room *R = room_take();
+    window(R, b, &r, 0, at, j->x + i * P3, j->ok + i * C3, j->sh + i * C3, &pl), room_give(R);
+}
+static int cmd_at(const char *list, const char *points, const char *out)
+{
+    const char *nf = opt("--net", nullptr);
+    if (!nf) die("at needs --net", nullptr);
+    net_load(nf), geometry(), list_load(list, -1);
+    FILE *f = fopen(points, "r"), *g = fopen(out, "w");
+    if (!f || !g) die("cannot open", f ? out : points);
+    const int B = TR.B, C = cells_n(), C3 = C * C * C, M = ((C / 2) * C + C / 2) * C + C / 2;
+    const int64_t P3 = (int64_t)TR.P * TR.P * TR.P;
+    const boxt *bx[256];
+    double at[256][3];
+    if (B > 256) die("--batch: 256 at most", nullptr);
+    char (*l)[1024] = xm((size_t)B * 1024), bd[512];
+    float *y = xm((size_t)(B * C3) * 4);
+    atj J = {bx, at, nt_host_alloc((size_t)(B * P3) * 4), xm((size_t)(B * C3) * 4), xm((size_t)(B * C3) * 4), 0};
+    long n = 0, bad = 0;
+    for (int m = B; m == B; J.first += B) {
+        for (m = 0; m < B && fgets(l[m], 1024, f); m++) {
+            int k = 0;
+            if (sscanf(l[m], "%511s %lf %lf %lf", bd, &at[m][0], &at[m][1], &at[m][2]) != 4) die("a line of the points is not BOXDIR Z Y X", l[m]);
+            while (k < DB.n && strcmp(DB.b[k].path, bd)) k++;
+            if (k == DB.n) die("a point in no box of the list", bd);
+            bx[m] = &DB.b[k], l[m][strcspn(l[m], "\r\n")] = 0;
+        }
+        if (!m) break;
+        for (int i = m; i < B; i++) bx[i] = bx[0], memcpy(at[i], at[0], sizeof at[0]);
+        pfor(B, at_window, &J);
+        nt_step_begin(), nt_out(inner(net(nt_input_ref(NT_F32, 5, (int64_t[]){B, 1, TR.P, TR.P, TR.P}, J.x))), y), nt_step_end();
+        for (int i = 0; i < m; i++) { const float o = J.ok[i * C3 + M] > 0 ? y[i * C3 + M] : NAN; fprintf(g, "%s\t%.5f\t%.4f\n", l[i], o, J.sh[i * C3 + M]), n++, bad += isnan(o); }
+    }
+    fclose(f), fclose(g), printf("%ld places, %ld of them without an answer (at the rim, on masked ground, or too little papyrus)\n", n, bad);
     return 0;
 }
 static int cmd_view(const char *list, const char *out)
@@ -1140,7 +1213,7 @@ static int cmd_selftest(void)
 int main(int argc, char **argv)
 {
     AC = argc, AV = argv, NTH = (int)optd("--threads", 8), NTH = NTH < 1 ? 1 : NTH > 64 ? 64 : NTH;
-    if (argc < 2) die("train | score | map | maps | view | depth | selftest (see the head of src/critic.c)", nullptr);
+    if (argc < 2) die("train | score | map | maps | view | depth | at | selftest (see the head of src/critic.c)", nullptr);
     setenv("NWC_TUNE", "0", 0), setenv("NWC_SEARCH", "0", 0), setenv("NWC_GEMM", "bf16", 0), setenv("NWC_PREC", "off", 0);
     qt_init();
     TR.view = view_of(opt("--view", "ct")), TR.L = (int)optd("--levels", TR.view == V_GRAIN ? 1 : 3), TR.half = (int)optd("--half", 0), TR.um = optd("--um", 9.6), TR.guard = optd("--guard", 1) != 0, TR.least = optd("--least", .1), TR.W = (int)optd("--width", 16);
@@ -1157,6 +1230,7 @@ int main(int argc, char **argv)
     if (!strcmp(argv[1], "map")) return cmd_map(argv[2], argv[3]);
     if (!strcmp(argv[1], "maps")) return cmd_maps(argv[2], argv[3]);
     if (!strcmp(argv[1], "view")) return cmd_view(argv[2], argv[3]);
+    if (!strcmp(argv[1], "at") && argc > 4) return cmd_at(argv[2], argv[3], argv[4]);
     if (!strcmp(argv[1], "depth") && argc > 4) return cmd_depth(argv[2], argv[3], argv[4]);
     die("no such command", argv[1]);
 }

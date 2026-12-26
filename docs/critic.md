@@ -22,7 +22,7 @@ The critic sees real CT, like the painter. **No unrolling net may ever learn fro
 
 | | guard |
 |---|---|
-| mean grey, contrast | each scan's own two levels made 0 and 1, by the same rule for both kinds; then gain, offset and a bent curve at random |
+| mean grey, contrast | the real scan's two levels made 0 and 1, for ours in its look too (until 26 December, 21:25 UTC, each kind's own: "A mistake found"); then gain, offset and a bent curve at random |
 | scanner noise, sharpness | blur up to 1 voxel and noise of 3 to 15 % of the contrast, white or itself blurred, at random |
 | how much of a place is papyrus | places are weighed so that both kinds count alike at every share of papyrus in the cube, in training and in the score; from 10 % on, emptier places say nothing of papyrus |
 | masks, box edges | a place counts only if its whole cube is in the box and off masked ground |
@@ -72,6 +72,13 @@ The critic:
     python tools/critic.py inside --real REAL/*_r? --made OURS/*              # no net, some minutes: how uneven and how full of holes the inside of papyrus is, real beside ours
     python tools/shapes.py measure RUN OUT.tsv; python tools/shapes.py why OUT.tsv WORST.tsv # the same measures at the places of a critic's maps, and what stands out at its worst places
     sh tests/critic.sh                                                       # on the CPU, stand-in boxes, about four minutes
+
+Does a drawing mark its seams, and what gives ours away at which depth of the sheet (drawn boxes with labels, `render --labels 1`):
+
+    out/critic train RUN/list --ask seam --out RUN/$k --fold $k --least .95 --steps 1500      # seam or joint; RUN/list holds drawn boxes only, their ph.f32 beside ct.u8
+    python tools/critic.py seam RUN --by PRESS.tsv                                            # roll by roll, and by how faint the seam is drawn
+    out/critic at LIST POINTS OUT.tsv --net RUN/$k/critic.net --greys GREYS                   # the same net at given places, of real boxes too
+    out/critic depth LIST PIECES OUT.tsv --net NET --fold $k [--ask seam]; python tools/critic.py depth OUT.tsv ..   # the picture changed at one depth of the sheet at a time
 
 On an RTX 5060 Ti: 1500 steps of 32 x 64^3 in four minutes, 1.7 GB on the card; a map of a box of 384^3 in 1.5 s.
 
@@ -258,12 +265,31 @@ One real box is not what it is taken for: in PHercMANB_20260323_L2_r4 the solid 
 Our unrolling nets find the sheets in our solid ground by something real ground does not have. A critic cannot say what they go by, but it can say at which depth of the sheet ours looks drawn.
 
 - **How:** an answer hangs on .43 mm, about three sheets, so a map of answers cannot part a seam from the inside of a sheet. So the picture is changed at one depth at a time, the same way at every depth, and the critic is asked again. Depth from the exact labels (`ph`): eight bands of an eighth of a turn, 0 the sheet's middle where its two layers of fibres join, 4 the seam. `critic depth`.
-- **Changed:** `grain`: the picture's fine part goes, the grey smoothed within the sheet's plane (sd 56 um) stays. `shade`: that smoothed grey is brought to the grey all round (sd 112 um), the fine part stays. `both`. `up`, `down`: brighter or darker by a tenth of papyrus less air. Each in one band, and in all at once.
+- **Changed:** `grain`: the picture's fine part goes, the grey smoothed within the sheet's plane (sd 56 um) stays. `shade`: that smoothed grey is brought to the grey all round (sd 112 um), the fine part stays. `both`. `up`, `down`: brighter or darker by a tenth of papyrus less air. Each in one band, and in all at once. *Added 21:50 UTC, before a net has answered:* also in the three bands round the seam together, and in the three round the joint; a test showed that a mark three bands wide stays when only one of them is evened. The rule below is asked of both, one by one and together; it holds if both say so.
 - **Critics:** the four of c1c1561 after 4500 steps, plain, each on scans and rolls it never saw. They come from the drawing before; beside them, for parts 0 and 1, the two begun on this one.
 - **Pieces:** of the 62 boxes of 9b66387 the 37 in which a cube of 192 voxels has over a fifth of its places solid; one piece a box, chosen by the picture alone. Only places over 95 % papyrus in the unaltered picture count, the same ones for every change. c1c1561's own boxes have next to no solid ground (6 of 62 pieces over a twentieth), so they are not read.
 - **Nothing to read** if these critics do not tell the places from real solid ones: AUC under .75.
 - **They go by the seams** if the answer falls more when `both` is done round the seam (bands 3 to 5) than round the joint (7, 0, 1), by over two errors (rolls and scans drawn anew) and 1.5 times or more, and still does when each fall is divided by how much grey was changed. **By the inside** the other way round. **Depth does not matter** if the difference with two errors to either side stays within a third of the mean fall. Else open.
 - *What it cannot say:* a changed band is itself something no papyrus has, at every depth alike; so only the differences between depths count. And what gives ours away to a critic need not be what our unrolling nets hold on to: that is asked of the nets themselves (docs/next.md, "both ends of it").
+
+### A mistake found: whose air and papyrus (26 December 2026, 21:25 UTC)
+
+Every scan is brought to air 0 and papyrus 1 by two greys found in its boxes. They were found for each kind in its own boxes, "by the same rule for both". But the two greys hang on how solid the boxes are: in solid ones the papyrus found is greyer or brighter than in open ones, and where there is no air at all the rule parts papyrus from papyrus. The boxes of 9b66387 are far more solid than the real ones of a scan; their two greys came out 1.26 times as far apart as the real scan's on average, from .5 to 2.3 by scan. So ours was shown to a critic with another contrast than it has, mostly less.
+
+- **Mended:** ours is read by the two greys of the real scan whose look it has: `critic`, `shapes.py boxes`, `critic.py inside`. The critics on 9b66387 had been stopped before a score was given.
+- **The scores up to c1c1561 stand.** There the two greys lay 1.03 times as far apart as the real scan's on average (.71 to 1.57 for the middle eight of ten scans). The 15 scans whose greys agreed best score .890, the other 15 .912; no measure of the gap goes with the score (rank ties -.17 to +.05, p over .3).
+- **What was wrong is what was told of 9b66387 by the measures.** Solid places, 30 scans, air to papyrus = 1:
+
+| | real | ours, as told | ours, right | right, less real |
+|---|---|---|---|---|
+| the darkest 2 %, below the middle grey | .94 | .76 | 1.01 | +.07 +- .04 |
+| the brightest 2 %, above it | .66 | .70 | **.90** | **+.24 +- .03** |
+| spread, 10th to 90th | .94 | .85 | 1.09 | +.15 +- .04 |
+| lines bright (up) or dark | -.22 | | +.06 | +.27 +- .03 |
+| fibres all one way | .10 | | .15 | +.05 +- .01 |
+| air in slits | .014 | | .006 | -.008 +- .001 |
+
+**Ours does not lack the darkest tones; its bright lines are too bright.** That row alone tells ours from real in .91 +- .02 of all pairs of places, more than any other, as a shift of nearly every place: only 8 % lie beyond what one real place in twenty is.
 
 ### Seam or joint? A meter for the mark our drawing leaves (what counts, written 21:20 UTC, before a step is trained)
 
@@ -277,6 +303,29 @@ Our unrolling nets find the sheets in our solid ground by something real ground 
 - *What pulls the real figure towards .5:* a traced place may be called wrong (a trace that changes layer, a sheet folded back). How often is estimated from places that two traces call, and given beside it.
 - *By how faint the seam is drawn* (asked for by the agent that draws, 21:20 UTC): the figure piece by piece against the box's own dial (`press`'s second figure, 0 to .25), and the line through them at 0, where the seam is drawn at nothing. If it stays over .55 there by two errors, the mark is something else than the seam's dark line.
 - *What it cannot see:* a net that learned from drawings knows only our marks. One that only real papyrus has goes unseen; that would take a second net, trained on real seams.
+
+### The next drawing: a lean plan (26 December 2026, 21:30 UTC; not begun)
+
+Two critics in place of eight, at 2.4 um, where the unrolling nets work, and before them the meter above, which needs no real scan to learn from. It answers "is it told apart, and by what", not "by how much less than last time".
+
+1. **Does the drawing mark its seams?** Seam or joint, two small nets, one turn of the card (8 minutes) a drawing. **While ours says more than real papyrus does, no critic is trained:** the drawing changes again anyway.
+2. **Two critics, the plain picture only.** The critic may see nine scans of 2.2 to 2.4 um, of seven scrolls (0343P, 0846A, 1299, 1451, MANB, Paris 3, Paris 4). They are dealt into two halves by scroll; each critic learns from one half and is judged on the other. An answer sees 93 voxels, .22 mm, a turn and a half (`--levels 4`). Four boxes of 384^3 a scan and as many of ours in the same looks, from rolls that are not held back: 4 GB.
+3. **Steps:** 3000 the first time, from nothing; 1500 for each later drawing, from those weights. A critic under .85 on boxes it has seen is not scored. No rounds to the end: the figure is the least a critic can tell, and two drawings compare only at the same steps.
+4. **By what:** `critic depth` on both, one turn: at which depth of the sheet, fibres or shades, too bright or too dark. Beside it the measures without a net (`tools/shapes.py`, `inside`), on the processor.
+
+| turns of 8 minutes | the first time | each drawing after |
+|---|---|---|
+| boxes drawn | 1 | 1 |
+| seam or joint | 1 | 1 |
+| two critics | 4 | 2 |
+| by what | 1 | 1 |
+| **together** | **7, under an hour** | **5, about 40 minutes** |
+
+The eight critics would have taken 35 to 45 turns. (A step at 2.4 um is taken as twice one at 9.6, by its voxels; not measured.)
+
+**What two critics can say.** In solid ground a critic's score at 9.6 um is good to +- .05 by its scans, and the four parts lie between .83 and .97. With two critics and fewer scans, expect +- .05 to .07. That is enough for "told apart" (.9) against "hardly" (.6), and for a step of .15 or so between two drawings. A smaller step it cannot show; then two more critics are trained, for that drawing alone.
+
+**What is given up:** the reduced view, loose ground as a figure of its own, and the line of scores so far (.94, .895 at 9.6 um), which does not go on at 2.4.
 
 ### Does a critic that sees further see more? (.86 mm against .43 mm, 16:48 UTC)
 

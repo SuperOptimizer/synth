@@ -1,6 +1,7 @@
 """shapes.py: what the shapes at a place of a box are like, measured without a net, real beside ours (docs/critic.md)
 shapes.py measure RUN OUT.tsv [--per 40] [--mm .43] [--at .1,1.01]     RUN: a critic's run with maps: `per` places a box, at each the critic's answer and what is measured in a cube of --mm. --at: only places with that share of papyrus. --places FILE: only those of critic.py worst
-shapes.py boxes OUT.tsv --real DIR .. --made DIR .. [--per 40] [--mm .43] [--at .95,1.01]     the same with no critic at hand (its answer is then 0 everywhere); one side alone will do: the real one needs measuring only once, weigh REAL.tsv OURS.tsv takes both
+shapes.py boxes OUT.tsv --real DIR .. --made DIR .. [--per 40] [--mm .43] [--at .95,1.01]     the same with no critic at hand (its answer is then 0 everywhere); one side alone will do: the real one needs measuring only once, weigh REAL.tsv OURS.tsv takes both.
+                                                  Air and papyrus are those of the scan's real boxes, for ours too; ours alone: give them, --levels FILE, a line a scan: SCAN AIR PAPYRUS
 shapes.py weigh OUT.tsv [OUT2.tsv ..] [--at .95,1.01]                   each measure alone: how well it tells ours from real (AUC, error with scans drawn anew), which way, and how closely the critic's answer follows it; then all together, scrolls kept apart
 shapes.py why OUT.tsv PLACES.tsv [PLACESOUT.tsv]        PLACES: from critic.py worst: for each place the measures that stand farthest from what is ordinary for the other kind. PLACESOUT: measured with --places
 The first thirteen are read from the picture reduced as the painter's R does it (s 1.5, k 3) and cut at half way: papyrus or air. on_, skew, beat: from the reduced picture less its wide blur; pic_: from the picture itself, for places without air; spread, low, high, fine: its greys, on the box's own scale from air to papyrus; one_way .. fib_4: what is seen from the flat side."""
@@ -107,12 +108,12 @@ def why(p, places, own=None):
         if min(d) > 2: print("not measured"); continue
         v = x[m[int(np.argmin(d))], 6:]; o = Q[0] if l[0] == "ours" else Q[1]; z = (v - o[1]) / np.maximum(np.where(v > o[1], o[2] - o[1], o[1] - o[0]), 1e-6); print("; ".join(f"{N[j]} {v[j]:.3g} (ordinary {o[1][j]:.3g})" for j in np.argsort(-np.nan_to_num(abs(z)))[:4]))
 def plain(q):   # one scan's boxes of one kind as C.maps gives them, without answers: levels as critic.c finds them, the share of papyrus in a cube of mm at every 8th voxel
-    (_, kind), D, mm = q; V, H, R = [], np.zeros(256), {}
+    (_, kind), D, mm, lev = q; V, H, R = [], np.zeros(256), {}
     for d in D:
         t = {l.split()[0]: l.split()[1:] for l in open(d + "/box.txt") if l.strip()}; n = [int(v) for v in t["n"]]; um = float(t["um"][0]); v = np.array(np.memmap(d + "/ct.u8", np.uint8, "r", shape=tuple(n))); m = [k // 4 for k in n]
         z = v[:m[0] * 4, :m[1] * 4, :m[2] * 4].reshape(m[0], 4, m[1], 4, m[2], 4).max((1, 3, 5)) == 0; z = nd.binary_dilation(z, np.ones((3, 3, 3))).repeat(4, 0).repeat(4, 1).repeat(4, 2); z = np.pad(z, [(0, a - b) for a, b in zip(n, z.shape)], mode="edge")
         f = nd.gaussian_filter(v.astype(np.float32), 1.5 * 9.6 / um); H += np.bincount(np.rint(f[~z]).astype(int), minlength=256); V.append((d, f, z, um))
-    air, pap = C.levels(H)
+    air, pap = lev or C.levels(H)
     for d, f, z, um in V:
         h = int(round(mm * 500 / um)); at = tuple(slice(h, -h, 8) for _ in range(3)); s = nd.uniform_filter((f > (air + pap) / 2).astype(np.float32), 2 * h + 1)[at]; bad = nd.uniform_filter(z.astype(np.float32), 2 * h + 1)[at] > 1e-6
         R[os.path.basename(d.rstrip("/"))] = dict(m=np.where(bad, np.nan, 0.), s=s, kind=kind, box=d, step=8 * um, first=h * um, sees=mm * 1e3, grey=[air, pap])
@@ -124,7 +125,7 @@ def main():
         out = C.left_out(); D = {}
         if a[0] == "boxes":
             B = {}; [B.setdefault((C.scan(d), y), []).append(d) for y, k in enumerate(("--real", "--made")) for d in C.arg(a, k, [], True) if os.path.basename(d.rstrip("/")) not in out]
-            with Pool(int(C.arg(a, "--procs", 6))) as p: [D.update(x) for x in p.imap(plain, [(k, d, float(C.arg(a, "--mm", .43))) for k, d in sorted(B.items()) if (k[0], 1 - k[1]) in B or len({y for _, y in B}) == 1], 1)]
+            with Pool(int(C.arg(a, "--procs", 6))) as p: T = [n for n, y in B if not y and (n, 1) in B]; T = dict(zip(T, p.map(C.of_real, [B[n, 0] for n in T], 1))); T.update({l.split()[0]: [float(x) for x in l.split()[1:3]] for l in (open(C.arg(a, "--levels")) if "--levels" in a else [])}); [D.update(x) for x in p.imap(plain, [(k, d, float(C.arg(a, "--mm", .43)), T.get(k[0])) for k, d in sorted(B.items()) if (k[0], 1 - k[1]) in B or len({y for _, y in B}) == 1], 1)]
             a.insert(1, "")
         else: D = C.maps(a[1].rstrip("/") + "/maps")
         per = int(C.arg(a, "--per", 40)); mm = float(C.arg(a, "--mm", .43)); at = {}; lo, hi = (float(x) for x in C.arg(a, "--at", ".1,1.01").split(","))

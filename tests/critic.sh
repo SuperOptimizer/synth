@@ -56,7 +56,7 @@ open(o + "/list", "w").write(f"1\t0\tflat\t{o}/b\n"); open(o + "/pieces", "w").w
 X
 $C depth "$T/sheet/list" "$T/sheet/pieces" "$T/sheet/d.tsv" --net "$T/bare/0/critic.net" --patch 48 --solid .3 > "$T/depth.log"
 awk -F'\t' 'NR > 1 { v[$2, $3] = $7; m[$2, $3] = $8; k++ } END { print "seam", m["up", 4], "beside it", m["up", 3], m["up", 5], "middle", m["up", 0], "; changed by up", v["up", 0], v["up", 4], v["up", 8], ", grain", v["grain", 0]
-  a = m["up", 3] - m["up", 5]; b = v["up", 0] - v["up", 4]; exit !(k == 45 && m["up", 4] < m["up", 3] - .1 && m["up", 0] > m["up", 3] + .1 && a * a < .0025 && b * b < 1e-5 && v["up", 0] > .025 && v["up", 0] < .033 && v["up", 8] > .09 && v["up", 8] < .11) }' "$T/sheet/d.tsv"; ok "the bands lie at their depth, and each is changed as much"
+  a = m["up", 3] - m["up", 5]; b = v["up", 0] - v["up", 4]; exit !(k == 55 && m["up", 4] < m["up", 3] - .1 && m["up", 0] > m["up", 3] + .1 && a * a < .0025 && b * b < 1e-5 && v["up", 0] > .025 && v["up", 0] < .033 && v["up", 8] > .09 && v["up", 8] < .11) }' "$T/sheet/d.tsv"; ok "the bands lie at their depth, and each is changed as much"
 $PY - "$T" <<'X'
 import sys, os, numpy as np; from scipy import ndimage as nd   # solid sheets of two layers, fibres one way in the one and across in the other; `line`: with a faint dark line at the seam, `none`: with nothing that tells a seam from a joint once a box is turned and mirrored
 g = np.random.default_rng(1); n = 96; y = np.arange(n) + .5
@@ -69,5 +69,9 @@ for w in ("none", "line"):
     open(f"{sys.argv[1]}/ask/{w}.list", "w").writelines(L)
 X
 a=$(run ask-line "$T/ask/line.list" --ask seam); say "$a" .9 1 "seam or joint, a faint line at the seam:"; a=$(run ask-none "$T/ask/none.list" --ask seam); say "$a" .4 .6 "nothing there:"; ok "asked for seams, it finds a mark at them, and nothing where there is none"
+cp "$T/sheet/l/ph.f32" "$T/sheet/b/"; echo "grey 60 130" >> "$T/sheet/b/box.txt"; $C depth "$T/sheet/list" "$T/sheet/pieces" "$T/sheet/s.tsv" --ask seam --net "$T/ask-line/0/critic.net" --patch 48 --solid .2 > "$T/depth2.log"
+awk -F'\t' '$2 == "both" { b = $5; v[$3] = $5 - $6 } END { print "seam less joint", b, "; falls when the picture is evened round the seam by", v[9], ", round the joint by", v[10], ", all by", v[8]; exit !(b > 1 && v[9] > .8 * b && v[10] < .1 * b && v[8] > .8 * b) }' "$T/sheet/s.tsv"; ok "and the reading by depth says where that mark lies"
+for k in 2 3 4; do awk -v k=$k -v b="$T/ask/line0" 'BEGIN { printf "%s 48 %.2f 50 joint\n%s 40 %.2f 52 seam\n", b, 14.5 * k - .5, b, 14.5 * k + 6.75 }'; done > "$T/points"
+$C at "$T/ask/line.list" "$T/points" "$T/at.tsv" --net "$T/ask-line/0/critic.net" --patch 24 --batch 4 --grey box > "$T/at.log"; awk '{ v = $5 == "seam" ? $6 : -$6; if (v < 1) bad = 1; n++ } END { exit !(n == 6 && !bad) }' "$T/at.tsv"; ok "and it answers rightly at given places"
 sed 's/^um .*/&\nreal PHerc0332/' "$T/b/A_x_r1/box.txt" > "$T/x"; mkdir -p "$T/bad"; cp "$T/b/A_x_r1/ct.u8" "$T/bad/"; cp "$T/x" "$T/bad/box.txt"; printf '0\t0\tA_x\t%s\n' "$T/bad" > "$T/badlist"
 if $C view "$T/badlist" "$T/v" > "$T/no.log" 2>&1; then echo "FAIL: PHerc0332 was taken"; exit 1; fi; grep -q 'test scroll' "$T/no.log"; ok "PHerc0332 is refused"
