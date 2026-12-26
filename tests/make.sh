@@ -2,7 +2,7 @@
 # tests/make.sh: make.sh from seed to boxes on a tiny scroll, on the CPU: stopped in the middle of the crush and gone on with, run again without work, another seed refused. MCCDIR as for build.sh. NET, NWC and PYTHON: a painter.net, painted too
 set -e
 cd "$(dirname "$0")/.."; T=out/maketest; rm -rf out/maketest; mkdir -p out
-export MCUDA_BACKEND=cpu MCUDA_THREADS="${MCUDA_THREADS:-6}" ROLL="--turns 5 --mm-high 6 --thick .12 --pitch .17 --core 2" CRUSH="--loads side=.2:angle=30,shrink=.04:z=.3 --rest 40" UMS="9.6 2.4" BOXES=2 SIDE=64
+export MCUDA_BACKEND=cpu MCUDA_THREADS="${MCUDA_THREADS:-6}" ROLL="--turns 5 --mm-high 6 --thick .1 --pitch .17 --core 2" CRUSH="--loads side=.2:angle=30,shrink=.04:z=.3 --rest 40" PAD=1.2 RENDER= UMS="9.6 2.4" BOXES=2 SIDE=64
 [ -n "${NOBUILD:-}" ] || sh build.sh roll crush cross breakup boxes render; export NOBUILD=1
 fail() { echo "FAIL: $*"; exit 1; }
 sh make.sh $T/a 5 > $T.log 2>&1 || { cat $T.log; fail "make.sh"; }

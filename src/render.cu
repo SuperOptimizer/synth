@@ -1,6 +1,7 @@
 /* render: any box of a scroll (.scr) at any voxel size: the CT a scanner would give and the exact labels. docs/interfaces.md has the files, docs/style.md the look.
 
    render IN.scr OUTDIR --um 9.6|2.4 --org Z,Y,X --n NZ,NY,NX [--style FILE] [--seed N] [--labels 1] [--ct 1] [--list FILE] [--sub N] [--reach MM] [--tile N] [--cell 2|4|8]
+   --ask tight: see.u8 holds how firmly sheets are pressed on both sides instead, 0 .. 255, to check drawings by
    --list: more boxes in one run, a line each: OUTDIR Z,Y,X NZ,NY,NX (then OUTDIR, --org and --n are left out)
 
    How: the scroll's points carry a smooth surface (cubic patches through them). Each patch is cut into small triangles, each triangle swept along the surface's normals into a prism as thick as the sheet, and every
@@ -92,10 +93,13 @@ typedef struct {
     int K;                 /* small triangles: K x K x 2 a quad */
     float hand, step, thick, seg;   /* seg: prisms are cut to this height, mm */
     unsigned seed;
+    float fine;            /* mm: the distance of the samples of the picture */
+    int even;              /* the two lines at pressed places drawn alike */
+    int ask;               /* see: how firmly pressed on both sides, instead, for checks */
     int label;             /* 1: also the gaps and the places of missing papyrus */
     const f3 *vt;          /* the small triangles' corners, place and normal, (K+1)^2 a quad, of the quads near the block at work */
     const unsigned *slot;  /* where in vt a quad's are */
-    float fray, lift, crumble, dense, press, line;   /* the dials of fray.h */
+    float fray, lift, crumble, dense, press, line, bond, crooked;   /* the dials of fray.h */
     bends B;
     const float *lv;       /* [2 NLEAF a corner of a small triangle, as vt] where each leaf begins and ends, mm from the middle surface; between the corners straight on, so leaves keep their order */
     const float *by;       /* from where a place is to where it was before the scroll was bent, 3 a node; NULL: it was not */
@@ -119,7 +123,7 @@ HD int um64(int i, float a, float step) { return (int)((((double)i + a) * step *
 HD stack leaves_at(const geo *g, const quad *q, const side sd[2], float a, float b)
 {
     const float in = q->q & SQ_FLAKE ? 0 : sd[0].own, out = q->q & SQ_FLAKE ? 0 : sd[1].own;
-    return stack_of(g->fray, g->lift, sd[0].full, g->seed, bil(q->t, a, b), bil(q->ply, a, b), in, out, sd[0].ruin, sd[0].tight, g->line, um64(q->i, a, g->step), um64(q->j, b, g->step));
+    return stack_of(g->fray, g->lift, sd[0].full, g->seed, bil(q->t, a, b), bil(q->ply, a, b), in, out, sd[0].ruin, sd[0].tight, g->line, g->line * g->bond, g->even, um64(q->i, a, g->step), um64(q->j, b, g->step));
 }
 __global__ void k_unbend(geo g, double s, float *by)
 {
@@ -143,7 +147,7 @@ DEV stack stack_at(const geo *g, unsigned qi, int m, float l1, float l2, const q
         const int j = i + NLEAF;
         k.at[i] = v0[i] + l1 * (v1[i] - v0[i]) + l2 * (v2[i] - v0[i]), k.to[i] = v0[j] + l1 * (v1[j] - v0[j]) + l2 * (v2[j] - v0[j]), k.S += k.to[i] - k.at[i];
     }
-    k.tight[0] = shut_by(sd[0].tight, sd[0].own), k.tight[1] = shut_by(sd[0].tight, sd[1].own);
+    k.tight[0] = shut_by(sd[0].tight, sd[0].own, g->even), k.tight[1] = shut_by(sd[0].tight, sd[1].own, g->even);
     k.own[0] = minf(-h - sd[0].own, k.at[0]), k.own[1] = maxf(h + sd[1].own, k.to[NLEAF - 1]), k.u = um64(q->i, a, g->step), k.v = um64(q->j, b, g->step);
     return k;
 }
@@ -193,6 +197,17 @@ HD int present(const geo *g, const quad *q, float a, float b, float d)   /* is t
     const float bump = 16 * a * (1 - a) * b * (1 - b), own = q->q & SQ_MISSING ? -.25f : .25f;
     if (bil(q->occ, a, b) + own * bump + .68f * e + .3f * leaf < .5f) return 0;
     const float w = .010f + .03f * (e + .3f) + .02f * leaf;   /* half a crack, mm */
+    if (g->crooked > 0) {   /* a crack wanders, leans from leaf to leaf, and here and there it is bridged */
+        for (int k = 0; k < 2; k++) {
+            const int far = q->q & (k ? SQ_CUT_V : SQ_CUT_U) ? 1 : 0, near = q->q & (k ? Q_CUT_V0 : Q_CUT_U0) ? 1 : 0;
+            if (!(far | near)) continue;
+            const double l = k ? u : v;
+            const unsigned r = g->seed + 16 + 5u * (unsigned)k;
+            const float x = (k ? b : a) * g->step, at = g->crooked * (.20f * (noise2(l * 1.7, 3.5, r) - .5f) + .12f * (noise2(l * 6, 7.5, r + 1) - .5f) + 2.4f * d * (noise2(l * 1.1, 11.5, r + 2) - .5f) + .05f * leaf), wide = w + .05f * (noise2(l * 3.5, 15.5, r + 3) - .6f);
+            if ((far && fabsf(x - g->step - at) < wide) || (near && fabsf(x - at) < wide)) return 0;
+        }
+        return 1;
+    }
     if (q->q & SQ_CUT_U && (1 - a) * g->step < w) return 0;
     if (q->q & Q_CUT_U0 && a * g->step < w) return 0;
     if (q->q & SQ_CUT_V && (1 - b) * g->step < w) return 0;
@@ -205,7 +220,7 @@ HD float grow(const quad *q, const side *s, int w)   /* a fused face reaches int
 }
 
 #define CRUMBS .015f   /* mm */
-HD float crumbs(const geo *g, const side *s) { return s->tight > 0 && s->g > 0 ? shut_by(s->tight, s->own) * clampf(s->g - s->own, 0, CRUMBS) : 0; }   /* pressed: what lies this far beyond a sheet's own air and is nobody's is filled too, by the nearer sheet. Leaves cannot be told to go there, they might cross */
+HD float crumbs(const geo *g, const side *s) { if (!(s->tight > 0 && s->g > 0)) return 0; const float t = shut_by(s->tight, s->own, g->even); return g->even ? evenly(t) * clampf(s->g - s->own, 0, 2.5f * CRUMBS) : t * clampf(s->g - s->own, 0, CRUMBS); }   /* pressed: what lies this far beyond a sheet's own air and is nobody's is filled too, by the nearer sheet. Leaves cannot be told to go there, they might cross */
 /* ---- finding the prism of every sample ---- */
 /* a sample's key: 2 bits class (0 papyrus, 2 a missing sheet's place, 3 gap), 23 bits how far out in the prism, 28 bits quad, 11 bits triangle. The least wins */
 #define NOKEY (~0ull)
@@ -295,7 +310,7 @@ __global__ void k_items(geo g, lat L, const unsigned *list, unsigned n, item *ou
         for (int w = 0; w < 2; w++) { const side s = side_at(sd, a[c], b[c], w); if (s.g < 0) none[w] = 1; top[w] = maxf(top[w], hc + s.g), own[w] = maxf(own[w], hc + s.own); }
     }
     h += FUSE_FILL;
-    const float more = g.press > 0 ? CRUMBS : 0;
+    const float more = g.press > 0 ? g.even ? 2.5f * CRUMBS : CRUMBS : 0;
     float in = maxf(h, own[0]) + more, out_ = maxf(h, own[1]) + more;
     if (g.fray > 0 && !g.label && !(q->q & (SQ_FLAKE | SQ_FUSED_IN | SQ_FUSED_OUT))) {   /* nothing but papyrus is asked for */
         in = out_ = -1e30f;
@@ -362,9 +377,10 @@ __global__ void k_rast(geo g, lat L, const item *it, unsigned n, u64 *key)
                 side both[2];
                 both[w] = sa, both[!w] = side_at(sd, qa, qb, !w);
                 const stack k6 = stack_at(&g, e.q, (int)e.m, l1, l2, q, both, qa, qb);
-                const leaf f = leaf_in(&k6, g.fray, g.seed, sa.ruin, d);
+                const leaf f = leaf_in(&k6, g.fray, g.seed, sa.ruin, d, g.label ? .5f : .03f);
                 int st = f.st;
-                if (st == (w ? LF_OUT : LF_IN) && hx > h && welded(g.seed, k6.u, k6.v)) st = LF_ON;   /* fused: it fills its side */
+                if (!g.label && st != LF_ON && (st != LF_BETWEEN || d < k6.at[f.i]) && covered(&k6, d, g.fine) > .02f) st = LF_ON;   /* in part */
+                if (st == (w ? LF_OUT : LF_IN) && hx > h && welded(g.seed, k6.u, k6.v) > (g.label ? .5f : .03f)) st = LF_ON;   /* fused: it fills its side */
                 const int pr = present(&g, q, qa, qb, f.w * bil(q->t, qa, qb)) && sa.snap + both[!w].snap <= 0;
                 if ((st != LF_ON || !pr) && !g.label) continue;
                 kk = key_of(!pr ? (st == LF_ON || st == LF_BETWEEN ? 2 : 3) : st == LF_ON ? 0 : st == LF_BETWEEN ? 1 : 3, ad / maxf(end, 1e-6f) * (st == LF_IN || st == LF_OUT ? 1e-3f : .999f), e.q, e.m);
@@ -389,7 +405,7 @@ __global__ void k_rast(geo g, lat L, const item *it, unsigned n, u64 *key)
         atomicMin(&key[at], kk);
     }
 }
-typedef struct { const quad *q; const side *sd; float a, b, d, h; f3 n; stack k; leaf f; f3 by; } hit;   /* where a sample is */
+typedef struct { const quad *q; const side *sd; float a, b, d, h; f3 n; stack k; leaf f; f3 by; float part; } hit;   /* where a sample is */
 DEV int hit_of(const geo *g, const lat *L, u64 key, int z, int y, int x, hit *h)
 {
     if (key == NOKEY) return 0;
@@ -401,14 +417,21 @@ DEV int hit_of(const geo *g, const lat *L, u64 key, int z, int y, int x, hit *h)
     float l1 = 0, l2 = 0, d = 0;
     if (!solve(&t, p, &l1, &l2, &d)) { if (!(l1 > -.1f && l2 > -.1f && l1 + l2 < 1.1f)) return 0; }
     const float l0 = 1 - l1 - l2;
-    h->q = q, h->sd = g->sd + (size_t)qi * 2 * KV2, h->a = clampf(l0 * t.a0 + l1 * t.a1 + l2 * t.a2, 0, 1), h->b = clampf(l0 * t.b0 + l1 * t.b1 + l2 * t.b2, 0, 1), h->d = d;
+    h->part = 1, h->q = q, h->sd = g->sd + (size_t)qi * 2 * KV2, h->a = clampf(l0 * t.a0 + l1 * t.a1 + l2 * t.a2, 0, 1), h->b = clampf(l0 * t.b0 + l1 * t.b1 + l2 * t.b2, 0, 1), h->d = d;
     h->h = .5f * (bil(q->t, h->a, h->b) + bil(q->ply, h->a, h->b));
     const f3 n = mad(mad(t.n0, t.m1, l1), t.m2, l2);
     const float l = dot(n, n);
     h->n = l > 1e-12f ? mul(n, 1 / sqrtf(l)) : t.nc;
     if (g->fray > 0 && !(q->q & SQ_FLAKE)) {
         const side both[2] = {side_at(h->sd, h->a, h->b, 0), side_at(h->sd, h->a, h->b, 1)};
-        h->k = stack_at(g, qi, (int)m, l1, l2, q, both, h->a, h->b), h->f = leaf_in(&h->k, g->fray, g->seed, both[0].ruin, d);
+        h->k = stack_at(g, qi, (int)m, l1, l2, q, both, h->a, h->b), h->f = leaf_in(&h->k, g->fray, g->seed, both[0].ruin, d, g->label ? .5f : .03f);
+        if (!g->label && key >> 62 == 0) {   /* the share of the sample that is papyrus; where it lies in a gap that something fills (a bridge, a weld, crumbs), all of it */
+            const int i = h->f.i;
+            const float in = d < h->k.at[i] || d > h->k.to[i] ? h->f.st == LF_ON ? h->f.part : 0 : 0, c = covered(&h->k, d, g->fine);
+            const float weld = (h->f.st == LF_IN || h->f.st == LF_OUT) && q->q & (h->f.st == LF_OUT ? SQ_FUSED_OUT : SQ_FUSED_IN) ? welded(g->seed, h->k.u, h->k.v) : 0;
+            h->part = d < h->k.own[0] || d > h->k.own[1] ? 1 : c + (1 - c) * maxf(in, weld);
+            if (!(h->part > .02f)) h->part = 1;   /* crumbs */
+        }
         if (key >> 62 == 0 && both[0].tight > 0 && (h->f.st == LF_IN || h->f.st == LF_OUT)) h->f.w = h->f.st == LF_IN ? -.47f : .47f, h->f.st = LF_ON;   /* crumbs in the last of the gap */
         if (g->label && (key >> 62 == 0 || key >> 62 == 1)) {   /* a leaf leans from its sheet as its distance to the middle changes: the normal of its own small triangle */
             const stack k0 = stack_at(g, qi, (int)m, 0, 0, q, both, h->a, h->b), k1 = stack_at(g, qi, (int)m, 1, 0, q, both, h->a, h->b), k2 = stack_at(g, qi, (int)m, 0, 1, q, both, h->a, h->b);
@@ -527,11 +550,11 @@ __global__ void k_rays(geo g, grid G, const f3 *pt, int nq, float reach, float T
         const float D = e.t + .5f * h, hf = e.h / maxf(e.cos, .3f);   /* a leaning neighbour's face is met earlier */
         if (g.fray > 0) {
             const f3 at = add(pt[k], o);
-            r[w].ruin = ruin_at(g.crumble, g.seed, at), r[w].full = g.dense > 0 ? dense_at(g.dense, g.seed, at) : 0, r[w].tight = pressed_at(g.press, g.seed, at);
+            r[w].ruin = ruin_at(g.crumble, g.seed, at), r[w].full = g.dense > 0 ? dense_at(g.dense, g.seed, at) : 0, r[w].tight = pressed_at(g.press, g.even, g.seed, at);
             if (r[w].tight > 0 && g.label) {
                 const f3 du = quad_mean(q->U, a, b), dv = quad_mean(q->V, a, b);
                 const float lu = dot(du, du), lv = dot(dv, dv);
-                if (lu > 1e-12f && lv > 1e-12f) r[w].exit = way_out(g.press, g.seed, at, mul(du, 1 / sqrtf(lu)), mul(dv, 1 / sqrtf(lv)));
+                if (lu > 1e-12f && lv > 1e-12f) r[w].exit = way_out(g.press, g.even, g.seed, at, mul(du, 1 / sqrtf(lu)), mul(dv, 1 / sqrtf(lv)));
             }
             /* its share of the air: the least that five rays see, not past where its own normals meet */
             float room = e.found ? (D - h) * maxf(e.cos, .3f) - e.h : .6f * reach, loose = e.flake + .5f * h - h;
@@ -634,7 +657,7 @@ __global__ void k_settle(const float *own, int n, side *sd) { const int k = bloc
 enum { L_NONE, L_SHEET, L_GAP, L_VOID, L_WIDE };   /* nothing known; papyrus or its place; a gap with a turn; no turn here; a gap wider than the rays reach */
 typedef struct { float *T, *ph, *uv, *w; int8_t *n; uint8_t *m, *see, *st; float *g; } lab;   /* g: how much the turn should change from here to the next cell along the normal */
 typedef struct { const float *T, *ph, *in, *core; int o[3], n[3]; double cell; } crude;   /* the coarse picture of the whole scroll, a cut of it; ph: the material's angle 0 .. 1 */
-HD float tell(const side *s, const quad *q, int w, float um, float h, float gone_, int shut, float tight)   /* tight: 0 .. 1, pressed on it without air; shut: grown together, if fused at all;  what contrast the face on this side has to the next sheet, 0 .. 1 */
+HD float tell(const side *s, const quad *q, int w, float um, float h, float gone_, int shut, float tight, int even)   /* tight: 0 .. 1, pressed on it without air; shut: grown together, if fused at all;  what contrast the face on this side has to the next sheet, 0 .. 1 */
 {
     if (s->g < 0) return 1;
     const int fused = q->q & (w ? SQ_FUSED_OUT : SQ_FUSED_IN) && s->g < 2 * FUSE_FILL;
@@ -642,7 +665,7 @@ HD float tell(const side *s, const quad *q, int w, float um, float h, float gone
     const float v = um * 1e-3f, air = maxf(s->g - maxf(gone_, 0), 0), gap = air / (air + .5f * v), D = 1 / maxf(s->q, 1e-3f);
     const float layers = (.2f + .3f * tight) * clampf(h / (6 * v), 0, 1);   /* pressed together, the two layers' different grain still tells a little; where nothing is broken, more */
     /* pressed, the hair of air left there hardly shows. But the turn is known, and it can be told by the fibres' directions and from where the sheets part again: it is asked for there too */
-    const float line = gap * (1 - tight * clampf(1 - air / .012f, 0, 1)), out = .8f * tight * s->exit;
+    const float line = gap * (1 - tight * (even ? 1 : clampf(1 - air / .012f, 0, 1))), out = .8f * tight * s->exit;
     return clampf(1 - (1 - line) * (1 - layers) * (1 - out), 0, 1) * clampf((D / v - 2) / 5, 0, 1);
 }
 /* how far from its middle to the next sheet's a face lies, in turns: half its thickness over the distance; where it has swollen until they touch, the border itself */
@@ -666,7 +689,7 @@ __global__ void k_label(geo g, lat L, const u64 *key, lab o, float um, float Ten
         const side other = side_at(h.sd, h.a, h.b, !w);
         const float own = fr6 ? h.h + (w ? h.k.own[1] - h.h : -h.k.own[0] - h.h) : h.h, gone_ = fr6 ? (w ? h.f.hi : -h.f.lo) - h.h : 0;   /* gone_: how far its last leaf lies out in the gap */
         n = h.n;
-        const int shut = !fr6 || welded(g.seed, h.k.u, h.k.v);
+        const int shut = !fr6 || welded(g.seed, h.k.u, h.k.v) > .5f;
         float squeeze = 1;
         if (g.by) unbend(&g.B, F3((float)((L.o[0] + z + .5) * L.s), (float)((L.o[1] + y + .5) * L.s), (float)((L.o[2] + x + .5) * L.s)), &n, &squeeze);
         dT = s.q * (float)L.s * squeeze;
@@ -681,7 +704,7 @@ __global__ void k_label(geo g, lat L, const u64 *key, lab o, float um, float Ten
                 if (fi >= 1) fi -= 1, k1 += 1;
                 if (fi < 0) fi += 1, k1 -= 1;
                 /* T = ph + angle: the angle goes over from this sheet's to the next one's */
-                T = Tm + up, ph = T - fi, st = L_GAP, se = tell(&s, q, w, um, h.h, gone_, shut, fr6 ? h.k.tight[w] : 0) * (1 - s.ruin * clampf(1 - s.g / .06f, 0, 1));
+                T = Tm + up, ph = T - fi, st = L_GAP, se = tell(&s, q, w, um, h.h, gone_, shut, fr6 ? alike(&h.k, w) : 0, g.even) * (1 - s.ruin * clampf(1 - s.g / .06f, 0, 1));
                 (void)k1;
                 /* where a sheet is lost nothing says how far on the turn is: only close to the one that is left */
                 const float on = present(&g, q, h.a, h.b, w ? h.h : -h.h) && s.snap + other.snap <= 0 ? 1.f : 0.f, off = fabsf(h.d) - h.h;
@@ -703,11 +726,12 @@ __global__ void k_label(geo g, lat L, const u64 *key, lab o, float um, float Ten
                 if (!air && ou->g >= 0 && go < TOUCH && (!fr6 || h.f.i > 2)) m |= LM_TOUCH_OUT;
                 if (!air && ((q->q & SQ_FUSED_IN && in->g >= 0 && in->g <= 2 * FUSE_FILL) || (q->q & SQ_FUSED_OUT && ou->g >= 0 && ou->g <= 2 * FUSE_FILL))) m |= LM_FUSED;
                 if (q->q & SQ_CRUSHED) m |= LM_CRUSHED;
-                const float a = tell(&s, q, w, um, h.h, gone_, shut, fr6 ? h.k.tight[w] : 0), b = tell(&s2, q, !w, um, h.h, fr6 ? (w ? -h.f.lo : h.f.hi) - h.h : 0, shut, fr6 ? h.k.tight[!w] : 0);
+                const float a = tell(&s, q, w, um, h.h, gone_, shut, fr6 ? alike(&h.k, w) : 0, g.even), b = tell(&s2, q, !w, um, h.h, fr6 ? (w ? -h.f.lo : h.f.hi) - h.h : 0, shut, fr6 ? alike(&h.k, !w) : 0, g.even);
                 se = (a * (1 + lean) + b * (1 - lean)) * .5f * (1 - .4f * clampf((fr6 ? 0 : ply) / .05f, 0, 1));
                 if (fr6) se *= 1 - s.ruin * clampf(1 - minf(s.g < 0 ? 1 : s.g, s2.g < 0 ? 1 : s2.g) / .06f, 0, 1);
             }
         }
+        if (g.ask) se = st == L_SHEET || st == L_GAP ? minf(shut_by(s.tight, s.own, g.even), shut_by(other.tight, other.own, g.even)) : 0;
     }
     o.g[k] = dT, o.T[k] = T, o.ph[k] = ph, o.uv[2 * k] = U, o.uv[2 * k + 1] = V, o.w[k] = W, o.m[k] = (uint8_t)m, o.see[k] = (uint8_t)(clampf(se, 0, 1) * 255 + .5f), o.st[k] = (uint8_t)st;
     o.n[3 * k] = (int8_t)floorf(n.z * 127 + .5f), o.n[3 * k + 1] = (int8_t)floorf(n.y * 127 + .5f), o.n[3 * k + 2] = (int8_t)floorf(n.x * 127 + .5f);
@@ -821,11 +845,11 @@ __global__ void k_cut(lat L, int pad, int nz, int ny, int nx, lab a, lab b)   /*
 /* ---- the material: density at a place of the sheet, 1: solid papyrus ---- */
 #define FRAYED opt.frayed   /* render --fray 1 */
 #define STYLE(X) /* the defaults at 9.6 um and at 2.4 um: the middles of the fitted styles of docs/style-measured.md, none of a scroll of the ladder */ \
-    X(um, 0, 0) X(cell_long, 100, 85) X(cell_wide, 30, 25) X(cell_high, 15, 16) X(wall, 3.5, 3.5) X(hollow, .56, .6) X(fuzz, .32, .32) X(streak, 0, 1.7 - .8 * FRAYED) X(bundle, FRAYED, FRAYED) X(bundle_pitch, 230, 230) X(perish, .55, .55) X(relief, .3, .3) X(pith, .8, .8) X(specks, .15, .15) X(plies, .8, .8) X(lines, 1.7, 1.7) X(fibre_pitch, 260, 260) X(fibre_radius, 34, 34) X(fibre_dense, 1.04, 1) \
+    X(um, 0, 0) X(cell_long, 100, 85) X(cell_wide, 30, 25) X(cell_high, 15, 16) X(wall, 3.5, 3.5) X(hollow, .56, .6) X(fuzz, .32, .32) X(streak, 0, 1.7 - .8 * FRAYED) X(bundle, FRAYED, FRAYED) X(bundle_pitch, 230, 230) X(perish, .55, .55) X(relief, .3, .3) X(pith, .8, .8) X(specks, .15, .15) X(plies, .8, .8) X(lines, 1.7, 1.7) X(broken, 0, 0) X(mottle, 0, 0) X(stand, 1, 1) X(tube, 0, 0) X(sizes, 0, 0) X(solid, 0, 0) X(cloud, 1, 1) X(fibre_pitch, 260, 260) X(fibre_radius, 34, 34) X(fibre_dense, 1.04, 1) \
     X(strip_wide, 14000, 14000) X(slit, .6, .6) X(slit_open, 30, 30) X(rough, 12, 12.8) X(uneven, .12, .12) X(grain_rate, 73, 20) X(grain_size, 14, 14) X(grain_dense, 3, 3) \
     X(blur, .88, 1.84) X(fringe, .9, .46) X(fringe_wide, 1.45, 2.25) X(noise, 1.6, 3.8) X(noise_sheet, 5.3, 11.6) X(noise_wide, 2, 2.46) X(noise_fine, 0, .75) X(noise_fine_wide, 1.3, 1.27) X(ring, .7, .7) X(drift, 3, 3) X(drift_mm, 8, 8) \
     X(air, 58, 42) X(sheet, 170, 172) X(mask_mm, 1.5, 1.5) \
-    X(fray, FRAYED, FRAYED) X(lift, 1, 1) X(bend, FRAYED, FRAYED) X(bend_mm, .55, .55) X(crumble, .5 * FRAYED, .5 * FRAYED) X(dense, .5, .5) X(press, 0, 0) X(press_line, 12, 12)
+    X(fray, FRAYED, FRAYED) X(lift, 1, 1) X(bend, .65 * FRAYED, .65 * FRAYED) X(bend_mm, 1.4, 1.4) X(crumble, .5 * FRAYED, .5 * FRAYED) X(dense, .5, .5) X(press, 0, 0) X(press_line, 12, 12) X(press_bond, 1, 1) X(press_even, 0, 0) X(press_way, 1, 1) X(crooked, 0, 0)
 #define X(k, d, e) float k;
 typedef struct { STYLE(X) } style;
 #undef X
@@ -854,7 +878,7 @@ DEV float material(const geo *g, const style *y, const hit *h, float fine)   /* 
     const float ply = fr6 ? 0 : bil(q->ply, h->a, h->b) * 1000, t = maxf((fr6 ? h->f.S : bil(q->t, h->a, h->b)) * 1000, 1), dm = fr6 ? h->f.w * t : h->d * 1000, ad = fabsf(dm), half = .5f * t, rest = g->thick * 500;
     const int w = dm > 0;
     if (ad < .5f * ply) return 0;
-    const float tight = fr6 ? h->k.tight[w] : 0, dep = ad - .5f * ply, press = clampf(t / (g->thick * 1000), .2f, 1.3f);   /* um from the middle, as pressed */
+    const float tight = fr6 ? alike(&h->k, w) : 0, dep = ad - .5f * ply, press = clampf(t / (g->thick * 1000), .2f, 1.3f);   /* um from the middle, as pressed */
     const int u = um64(q->i, h->a, g->step), v = um64(q->j, h->b, g->step);
     const unsigned s = g->seed + (w ? 1000u : 0u);
     const int fused = q->q & (w ? SQ_FUSED_OUT : SQ_FUSED_IN) ? 1 : 0;
@@ -868,10 +892,11 @@ DEV float material(const geo *g, const style *y, const hit *h, float fine)   /* 
     b += (int)(FX * (60 * wave1(a, 3000, s + 31) + 25 * wave2(a, 900, b, 700, s + 32)));
     const float z = minf(dep / half, 1) * rest, sq = half / rest;   /* depth in the unpressed layer, um */
     /* leaves: the layer splits at two depths */
+    float whole = 1;
     if (y->slit > 0) for (int l = 0; l < 2; l++) {
         const float at = (l ? .70f : .36f) + .2f * (wave2(a, 2500, b, 800, s + 41 + l) - .5f) + .14f * (wave2(a, 420, b, 260, s + 47 + l) - .5f), f = .65f * wave2(a, 1400, b, 330, s + 43 + l) + .35f * wave2(a, 420, b, 120, s + 45 + l);
         const float open = (f - (.72f - .5f * y->slit)) * 5;
-        if (open > 0 && fabsf(dep - at * half) < .5f * minf(y->slit_open, .25f * half) * minf(open, 1) * clampf(2.2f * press - 1.0f, .1f, 1) * (1 - tight)) return 0;
+        if (open > 0) { const float g2 = .5f * minf(y->slit_open, .25f * half) * minf(open, 1) * clampf(2.2f * press - 1.0f, .1f, 1) * (1 - .65f * tight), x = fabsf(dep - at * half); whole *= 1 - maxf(minf(x + .5f * fine, g2) - maxf(x - .5f * fine, -g2), 0) / fine; if (whole <= .02f) return 0; }
     }
     /* strips: a groove where one ends, denser where the next overlaps it */
     int sf, ca, cb2, bk;
@@ -897,24 +922,36 @@ DEV float material(const geo *g, const style *y, const hit *h, float fine)   /* 
             const unsigned e = hash3(bk + k, seg, 7, c);
             const float e1 = unit(mix(e + 1)), e2 = unit(mix(e + 2)), e3 = unit(mix(e + 3)), end = minf(fe, 30000 * (.55f + .45f * unit(mix(e + 6))) - fe);   /* um to where it ends, cut off square */
             if (unit(e) > many) continue;
-            const float hw = P * (.15f + .42f * e2 * sqrtf(e2) + .05f * e1) * (.75f + .5f * wave1(ar, 3500, e + 9)), top = rest * (1 - .12f * (1 - tight) * unit(mix(e + 5))), bot0 = minf(top - rest * (.45f + .4f * e3), high - .3f * rest), bot = tight > 0 ? bot0 + (.12f * e3 * rest - bot0) * tight : bot0, rv = .5f * (top - bot), cb = (f0 - k - .5f - .3f * (unit(mix(e + 4)) - .5f)) * P, cz = z - .5f * (top + bot);   /* rooted in the ground, rounded, standing out of it */
+            const float hw = P * (.15f + .42f * e2 * sqrtf(e2) + .05f * e1) * (.75f + .5f * wave1(ar, 3500, e + 9)) * expf(y->sizes * (2 * unit(mix(e + 7)) - 1)), top = rest * (1 - .12f * (1 - tight) * unit(mix(e + 5))), bot0 = minf(top - rest * (.45f + .4f * e3), high - .3f * rest), bot = tight > 0 ? bot0 + ((y->press_even > 0 ? 0 : .12f) * e3 * rest - bot0) * tight : bot0, rv = .5f * (top - bot), cb = (f0 - k - .5f - .3f * (unit(mix(e + 4)) - .5f)) * P, cz = z - .5f * (top + bot);   /* rooted in the ground, rounded, standing out of it */
             if (end > 0) beside = minf(beside, maxf(fabsf(cb) - hw * .9f, 0));
             const float x = cb / hw, zz = cz / rv, x4 = x * x * x * x, z2 = zz * zz, rr = sqrtf(x4 + z2), in = minf(clampf((1 - rr) * rv / maxf(fine, 2) + .5f, 0, 1), clampf(end / 8, 0, 1));
-            if (in > strap) strap = in, dens = .78f + .34f * e1 * e1 + .12f * minf(x4, 1);   /* denser at its edges */
+            if (in > strap) {   /* denser at its edges, and some all but empty inside; `stand`: how far its grey stands off the ground's */
+                strap = in, dens = .78f + .34f * e1 * e1 + .12f * minf(x4, 1);
+                if (y->tube > 0) dens *= 1 - y->tube * minf(1.6f * unit(mix(e + 8)), 1) * clampf(3 * wave1(ar, 380, e + 11) - 1.1f, 0, 1) * clampf(((1 - rr) * rv - 5) / 9, 0, 1);
+                dens = .62f + (dens - .62f) * y->stand;
+            }
         }
-        const float there = clampf(((high - .2f * rest * (1 - fused) * (1 - tight) * clampf(1 - beside / 16, 0, 1)) * (1 - gone * (1 - tight)) - z) / maxf(fine, 2) + .5f, 0, 1);
+        const float there = clampf(((high - .2f * rest * (1 - fused) * (1 - tight) * clampf(1 - beside / 16, 0, 1)) * (1 - gone * (1 - tight)) - z) / maxf(fine, 2) + .5f + (y->press_even > 0 ? .5f * tight : 0), 0, 1);   /* even: as firm at the face as at the bond */
         int cu, cv;
         const float fu = cell_of(u, 46, &cu), fv = cell_of(v, 40, &cv);
-        float pith = there <= 0 ? 0 : y->pith * there * cells(cu, fu, cv, fv, z / (1.3f * y->cell_high), 46, 40, 1.3f * y->cell_high * sq, hollow, y->wall, fine, s + 61) * (.35f + .8f * low + .5f * wave2(u, 210, v, 210, s + 68));
+        float pith = there <= 0 ? 0 : y->pith * there * cells(cu, fu, cv, fv, z / (1.3f * y->cell_high), 46, 40, 1.3f * y->cell_high * sq, hollow, y->wall, fine, s + 61) * (1 + y->cloud * (.8f * low + .5f * wave2(u, 210, v, 210, s + 68) - .65f));
         /* thin plies through the depth, long along the fibres and narrow across them: long fine lines in a cut along, lumps in a cut across, hardly to be seen from the face; and a denser skin on the face */
-        const float ply1 = .6f * wave3(ar, 2200, br, 150, z / 11, s + 66) + .4f * wave3(ar, 900, br, 70, z / 5.5f, s + 67) - .5f, skin = clampf(1 - (high - z) / 7, 0, 1) * (z <= high);
+        const float ply0 = .6f * wave3(ar, 2200, br, 150, z / 11, s + 66) + .4f * wave3(ar, 900, br, 70, z / 5.5f, s + 67) - .5f,
+            /* real ones break up within some tens of micrometres */
+            ply1 = y->broken > 0 ? ply0 * (1 - y->broken) + y->broken * (.5f * wave3(ar, 130, br, 70, z / 13, s + 98) + .5f * wave3(ar, 60, br, 34, z / 8, s + 99) - .5f) : ply0, skin = clampf(1 - (high - z) / 7, 0, 1) * (z <= high);
+        const float way = 1 - tight * (1 - y->press_way);
         pith *= maxf(1 + plies * 2 * ply1, .1f) * (1 + .35f * skin * (1 - tight));
         if (strap > 0) {
             dens *= maxf(1 + .5f * plies * 2 * ply1, .2f);
-            dens *= maxf(1 + y->lines * (.55f * wave3(ar, 9000, br, 26, z / 22, s + 73) + .45f * wave3(ar, 5000, br, 12, z / 12, s + 74) - .5f), .05f);
-            if (y->streak > 0) dens *= maxf(1 + y->streak * (.5f * wave3(ar, 220, br, 13, z / 11, s + 87) + .5f * wave3(ar, 140, br, 8, z / 7, s + 88) - .5f), 0);
+            const float bead = y->broken > 0 ? 1 - y->broken + y->broken * 2 * wave3(ar, 110, br, 60, z / 30, s + 100) : 1;
+                dens *= maxf(1 + y->lines * way * bead * (.55f * wave3(ar, 9000, br, 26, z / 22, s + 73) + .45f * wave3(ar, 5000, br, 12, z / 12, s + 74) - .5f), .05f);
+            if (y->streak > 0) dens *= maxf(1 + y->streak * way * (.5f * wave3(ar, 220, br, 13, z / 11, s + 87) + .5f * wave3(ar, 140, br, 8, z / 7, s + 88) - .5f), 0);
         }
         d = pith * (1 - strap) + dens * strap;
+        if (y->solid > 0 && tight > 0) {   /* pressed: thin plies as dense as wood here and there, a millimetre or two long, at any depth. Loose sheets have their bright lines from the scanner, at their edges */
+            const float on = clampf(7 * (.45f * wave2(ar, 2400, br, 420, s + 103) + .55f * wave2(ar, 700, br, 150, s + 104) - .53f), 0, 1) * (.4f + .9f * wave2(ar, 3000, br, 1500, s + 106));
+            if (on > 0) d += y->solid * tight * on * clampf(1.5f - fabsf(z - rest * clampf(2 * wave2(ar, 6000, br, 700, s + 105) - .5f, 0, 1)) / 5, 0, 1);
+        }
         if (d <= 0) return 0;
     } else {   /* as they were */
     const float bf = cell_of(b, y->fibre_pitch, &bk) * y->fibre_pitch;
@@ -934,6 +971,7 @@ DEV float material(const geo *g, const style *y, const hit *h, float fine)   /* 
         d = d * (1 - in) + f * in;
     }
     }
+    d *= whole;
     if (se < 900) d *= 1.08f;
     d *= 1 + y->fuzz * (wave3(a, 22, b, 9, z / 6, s + 85) + wave3(a, 9, b, 4, z / 3.5f, s + 86) - 1);   /* ash is not smooth */
     if (y->streak > 0 && !(y->bundle > 0)) d *= maxf(1 + y->streak * (.5f * wave3(a, 90, b, 13, z / 11, s + 87) + .5f * wave3(a, 60, b, 8, z / 7, s + 88) - .5f), 0);   /* cell walls run along the fibres */
@@ -947,6 +985,7 @@ DEV float material(const geo *g, const style *y, const hit *h, float fine)   /* 
             if (fabsf(c - .5f) < .03f && c2 > .4f) return 0;
         }
     }
+    if (y->mottle > 0) d *= maxf(1 + y->mottle * (wave3(u, 24, v, 22, dm / 17, s + 101) + wave3(u, 13, v, 12, dm / 10, s + 102) - 1), .1f);   /* collapsed cells and ash in lumps, no way before another */
     d *= 1 + y->uneven * (2 * (.6f * wave2(u, 2600, v, 2600, s + 91) + .4f * wave2(u, 500, v, 500, s + 92)) - 1);
     if (y->bundle > 0 && y->specks > 0) {   /* fine bright specks, 3 to 8 um */
         int su, sv;
@@ -999,7 +1038,7 @@ __global__ void k_dens(geo g, lat F, const u64 *key, style y, int sub, float fin
     for (int c = 0; c < sub * sub * sub; c++) {
         const int fz = z * sub + c / (sub * sub), fy = y0 * sub + c / sub % sub, fx = x * sub + c % sub;
         hit h;
-        if (hit_of(&g, &F, key[((size_t)fz * F.n[1] + fy) * F.n[2] + fx], F.o[0] + fz, F.o[1] + fy, F.o[2] + fx, &h)) s += material(&g, &y, &h, fine);
+        if (hit_of(&g, &F, key[((size_t)fz * F.n[1] + fy) * F.n[2] + fx], F.o[0] + fz, F.o[1] + fy, F.o[2] + fx, &h)) s += h.part * material(&g, &y, &h, fine);
     }
     out[((size_t)(z + oz) * C.n[1] + y0 + oy) * C.n[2] + x + ox] = s / (sub * sub * sub);
 }
@@ -1341,7 +1380,7 @@ static void grid_make(const quads *Q, grid *G, unsigned **start, unsigned **idx,
 /* ---- one piece of a box ---- */
 static struct {
     double um;
-    int sub, tile, labels, ct, times, frayed, cell;   /* cell: voxels to a label, along each side */
+    int sub, tile, labels, ct, times, frayed, cell, ask;   /* cell: voxels to a label, along each side */
     double reach;
     style y;
     unsigned seed;
@@ -1513,7 +1552,7 @@ static void piece(const int o[3], const int n[3], out H, const int at[2], const 
         }
         const double r_near = opt.reach + tmax + .06 + (bn.on > 0 ? bend_reach(&bn) : 0);
         gather(&Q, lo, hi, r_near, r_near + 6 * S.h.step + opt.reach + tmax);
-        geo g = {.K = 8, .hand = S.h.hand < 0 ? -1.f : 1.f, .step = (float)S.h.step, .thick = (float)S.h.thick, .seed = sd, .fray = minf(maxf(opt.y.fray, 0), 1.5f), .lift = clampf(opt.y.lift, 0, 1.5f), .crumble = maxf(opt.y.crumble, 0), .press = clampf(opt.y.press, 0, 1), .line = clampf(opt.y.press_line, 0, 60) * 1e-3f, .dense = maxf(opt.y.dense, 0), .B = bn};
+        geo g = {.K = 8, .hand = S.h.hand < 0 ? -1.f : 1.f, .step = (float)S.h.step, .thick = (float)S.h.thick, .seed = sd, .fray = minf(maxf(opt.y.fray, 0), 1.5f), .lift = clampf(opt.y.lift, 0, 1.5f), .crumble = maxf(opt.y.crumble, 0), .press = clampf(opt.y.press, 0, 1), .line = clampf(opt.y.press_line, 0, 60) * 1e-3f, .bond = clampf(opt.y.press_bond, 0, 5), .even = opt.y.press_even > 0, .ask = opt.ask, .crooked = clampf(opt.y.crooked, 0, 1.5f), .dense = maxf(opt.y.dense, 0), .B = bn};
         grid G;
         unsigned *gs, *gi;
         size_t nc, ni;
@@ -1602,7 +1641,7 @@ static void piece(const int o[3], const int n[3], out H, const int at[2], const 
     if (opt.ct) {
         const size_t m = (size_t)C.n[0] * C.n[1] * C.n[2];
         const float fine = (float)(opt.um / opt.sub);
-        g.label = 0, g.seg = 8 * fine * 1e-3f;
+        g.label = 0, g.seg = 8 * fine * 1e-3f, g.fine = fine * 1e-3f;
         g.K = small;
         float *dn = room(&B[B_D0], 4 * m), *wd = room(&B[B_D1], 4 * m), *no = room(&B[B_D2], 4 * m), *tmp = room(&B[B_D3], 4 * m);
         const int bl = 256 / opt.sub;
@@ -1728,6 +1767,7 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--labels")) opt.labels = atoi(v);
         else if (!strcmp(a, "--fray")) opt.frayed = atoi(v) != 0;
         else if (!strcmp(a, "--ct")) opt.ct = atoi(v);
+        else if (!strcmp(a, "--ask")) { if (strcmp(v, "tight")) die("--ask tight"); opt.ask = 1; }
         else if (!strcmp(a, "--list")) list = v;
         else if (!strcmp(a, "--sub")) opt.sub = atoi(v);
         else if (!strcmp(a, "--reach")) opt.reach = atof(v);

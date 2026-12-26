@@ -20,11 +20,18 @@ The defaults are the middles of the fitted styles, none of a scroll of the ladde
 | `lines` | 1.7 | the fine lines along a ribbon, 12 and 26 um wide: relative unevenness |
 | `pith` `relief` `perish` | .8 .3 .55 | the ground between the ribbons: its density over a cell wall's; how much lower than the ribbons it lies, share of the layer; how much of it has holes |
 | `plies` | .8 | thin plies through the depth of a layer, long along the fibres, narrow across them: relative unevenness |
+| `stand` | 1 | how far a ribbon's grey stands off the ground's: 1 as solid as its walls, 0 not at all |
+| `tube` | 0 | some ribbons are empty inside, over some .2 mm at a time: how empty the emptiest are |
+| `sizes` | 0 | the ribbons' widths are spread by a factor of up to e^sizes either way |
+| `broken` | 0 | lines and plies chopped into pieces of some .1 mm |
+| `cloud` | 1 | slow changes of the ground's density, .1 to .4 mm wide |
+| `mottle` | 0 | fine lumps everywhere in the papyrus, 13 and 24 um, no way before another: collapsed cells and ash. Together with `fringe` this is how strong the grain is, and it differs from scan to scan |
+| `solid` | 0 | pressed places only: thin plies all but as dense as wood here and there, a millimetre or two long, at any depth. Real pressed papyrus has such a bright tail of greys |
 | `specks` | .15 | fine bright specks, 3 to 8 um: share of the places, 40 um apart, that have one |
 | `fibre_dense` | 1.04; 1 | their density; 1: solid papyrus |
 | `strip_wide` | 14000 | the strips each layer is laid from |
 | `slit` | .6 | share of the sheet's area where a layer has split into leaves inside |
-| `slit_open` | 30 | how far such a split opens at most, never more than an eighth of the sheet |
+| `slit_open` | 30 | how far such a split opens at most, never more than an eighth of the sheet; a third of it where sheets are pressed on each other |
 | `rough` | 12; 12.8 | height of the faces' pits and bumps |
 | `uneven` | .12 | slow changes of density along the sheet, relative |
 | `grain_rate` | 73; 20 | bright mineral grains per cubic mm of papyrus |
@@ -50,9 +57,13 @@ The defaults are the middles of the fitted styles, none of a scroll of the ladde
 | `lift` | 1 | how often a strand of a layer lifts off and hangs in the sheet's own air, 0 .. 1.5 |
 | `dense` | .5 | how much of the scroll is dense masses with short openings; 0: none is closed |
 | `press` | 0 | how much of the box is pressed, 0 .. 1: masses of some millimetres where the sheets swell until they touch (.4: a third of the room, .7: five sixths). `tools/presslist.py` gives each box of a list its own |
-| `press_line` | 12 | um: how wide the line between two layers stays there at most, a sheet's own bond and the next sheet alike; in places it is not there at all |
-| `bend` | 1 | strength of the fine bends, 0 .. 1.2 |
-| `bend_mm` | .55 | their size, mm; a second set is .42 times as large |
+| `press_line` | 12 | um: how wide the line between two layers stays there, a sheet's own bond and the next sheet alike; in places it is not there at all, for a tenth of a millimetre or for several, and seldom it opens to a lens three times as wide |
+| `press_bond` | 1 | the line inside a sheet, over `press_line` |
+| `press_even` | 0 | 1: at pressed places nothing in one spot says which line is inside a sheet and which lies between two: both come from the same draw, one line each, as wide and as broken, the papyrus as firm beside both. A place is then pressed or not, with an edge of some .1 mm between: half pressed, the line to the next sheet would still be the wider one |
+| `press_way` | 1 | how strong the fibres' fine lines are at pressed places: 0 leaves the ribbons and plies alone to show which way a layer runs |
+| `crooked` | 0 | cracks through a sheet: 0 straight slots, 1 they wander, lean from leaf to leaf and are bridged here and there |
+| `bend` | .65 | strength of the fine bends, 0 .. 1.2, crumbled places included. 1 with `bend_mm` .55, the defaults until 26 December 2026, gave sheets a wave of .5 to .9 mm that real ones have not (docs/design.md) |
+| `bend_mm` | 1.4 | their size, mm; a second set is .42 times as large |
 | `crumble` | .5 | how much of the scroll is crumbled and pressed together beyond telling, 0 .. 1.5 |
 
 Papyrus of the default style is about .6 dense on average, its walls and fibres 1 and more, so a sheet's own mean grey is well below `sheet`.

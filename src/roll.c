@@ -1,7 +1,7 @@
 /* roll: a flat sheet of papyrus, wound in 3D round a core: the scroll before anything has pressed it.
 
      roll OUT.scr --seed N [--like KIND] [--mm-high H] [--radius R | --turns N | --length L] [--step S]
-          [--thick T] [--pitch P] [--core R] [--oval E] [--bend B] [--slip S] [--loose L] [--ragged MM] [--hand 1|-1] [--name NAME]
+          [--thick T] [--pad F] [--pitch P] [--core R] [--oval E] [--bend B] [--slip S] [--loose L] [--ragged MM] [--hand 1|-1] [--name NAME]
 
    What is not given is drawn from the seed. KIND: any, plain (straight, even, whole edges), tight, loose, hollow, oval, bent. Prints its dials and what it measured on the points, one `key value` a line.
 
@@ -63,7 +63,7 @@ static double smooth(double x) { x = x < 0 ? 0 : x > 1 ? 1 : x; return x * x * (
 enum { K_THICK = 1, K_JOIN, K_CORE, K_BEND, K_SLIP, K_BAND, K_LOOSE, K_AIR, K_SIDE, K_EDGE, K_PHI, K_DIAL = 100 };
 typedef struct {
     uint64_t seed;
-    double high, radius, turns, length, step, thick, pitch, core, oval, bend, slip, loose, ragged, hand, phi0;
+    double high, radius, turns, length, step, thick, pad, pitch, core, oval, bend, slip, loose, ragged, hand, phi0;
     const char *name, *like;
 } dials;
 
@@ -263,9 +263,9 @@ static void make_row(void *c, int64_t j)
 
 int main(int argc, char **argv)
 {
-    if (argc < 2 || argv[1][0] == '-') die("usage: roll OUT.scr --seed N [--like any|plain|tight|loose|hollow|oval|bent] [--mm-high H] [--radius R | --turns N | --length L] [--step S] [--thick T] [--pitch P] "
+    if (argc < 2 || argv[1][0] == '-') die("usage: roll OUT.scr --seed N [--like any|plain|tight|loose|hollow|oval|bent] [--mm-high H] [--radius R | --turns N | --length L] [--step S] [--thick T] [--pad F] [--pitch P] "
         "[--core R] [--oval E] [--bend B] [--slip S] [--loose L] [--ragged MM] [--hand 1|-1] [--name NAME]", "");
-    D = (dials){.seed = 1, .step = .3, .like = "any", .high = -1, .thick = -1, .pitch = -1, .core = -1, .oval = -1, .bend = -1, .slip = -1, .loose = -1, .ragged = -1};
+    D = (dials){.seed = 1, .step = .3, .like = "any", .high = -1, .thick = -1, .pad = 1, .pitch = -1, .core = -1, .oval = -1, .bend = -1, .slip = -1, .loose = -1, .ragged = -1};
     for (int i = 2; i < argc; i += 2) {
         const char *k = argv[i];
         if (i + 1 >= argc) die("no value for ", k);
@@ -276,7 +276,7 @@ int main(int argc, char **argv)
         const double v = strtod(argv[i + 1], &e);
         if (*e || !isfinite(v)) die("not a number: ", argv[i + 1]);
         double *to = !strcmp(k, "--mm-high") ? &D.high : !strcmp(k, "--radius") ? &D.radius : !strcmp(k, "--turns") ? &D.turns : !strcmp(k, "--length") ? &D.length : !strcmp(k, "--step") ? &D.step
-            : !strcmp(k, "--thick") ? &D.thick : !strcmp(k, "--pitch") ? &D.pitch : !strcmp(k, "--core") ? &D.core : !strcmp(k, "--oval") ? &D.oval : !strcmp(k, "--bend") ? &D.bend
+            : !strcmp(k, "--thick") ? &D.thick : !strcmp(k, "--pad") ? &D.pad : !strcmp(k, "--pitch") ? &D.pitch : !strcmp(k, "--core") ? &D.core : !strcmp(k, "--oval") ? &D.oval : !strcmp(k, "--bend") ? &D.bend
             : !strcmp(k, "--slip") ? &D.slip : !strcmp(k, "--loose") ? &D.loose : !strcmp(k, "--ragged") ? &D.ragged : !strcmp(k, "--hand") ? &D.hand : nullptr;
         if (!to) die("unknown: ", k);
         *to = v;
@@ -291,8 +291,10 @@ int main(int argc, char **argv)
 #define DRAW(f, n, lo, hi, p) if (D.f < 0) D.f = plain ? (p) : between(D.seed, K_DIAL + (n), lo, hi)
     DRAW(high, 0, 60, 200, 80);
     if (D.radius <= 0 && D.turns <= 0 && D.length <= 0) D.radius = plain ? 18 : between(D.seed, K_DIAL + 1, 13, 28);
-    DRAW(thick, 2, .09, .15, .12);   /* measured whole sheets: .107 in the middle, turns .13 - .20 apart (docs/style-measured.md) */
-    if (D.pitch < 0) D.pitch = D.thick * (plain ? 1.4 : kind == 2 ? between(D.seed, K_DIAL + 3, 1.12, 1.25) : kind == 3 ? between(D.seed, K_DIAL + 3, 1.6, 2.3) : between(D.seed, K_DIAL + 3, 1.18, 1.7));
+    const double airy = D.pad > 1 ? .35 : 1;   /* --pad F, for crush --pad F: the sheets take up F times the room of their papyrus, and there is less air beside */
+    DRAW(thick, 2, D.pad > 1 ? .085 : .09, D.pad > 1 ? .125 : .15, .12);   /* measured whole sheets: .107 in the middle, turns .13 - .20 apart (docs/style-measured.md) */
+    D.thick *= D.pad;
+    if (D.pitch < 0) D.pitch = D.thick * (1 - airy) + airy * D.thick * (plain ? 1.4 : kind == 2 ? between(D.seed, K_DIAL + 3, 1.12, 1.25) : kind == 3 ? between(D.seed, K_DIAL + 3, 1.6, 2.3) : between(D.seed, K_DIAL + 3, 1.18, 1.7));
     DRAW(core, 4, kind == 4 ? 4.5 : 1.8, kind == 4 ? 8 : 4, 3);
     DRAW(oval, 5, kind == 5 ? .15 : .02, kind == 5 ? .28 : .14, 0);
     DRAW(bend, 6, kind == 6 ? .03 : .004, kind == 6 ? .04 : .025, 0);
@@ -301,7 +303,7 @@ int main(int argc, char **argv)
     DRAW(ragged, 9, .3, 3, 0);
     if (D.hand == 0) D.hand = plain || uni(D.seed, K_DIAL + 10, 0) < .5 ? 1 : -1;
     D.hand = D.hand > 0 ? 1 : -1, D.phi0 = plain ? 0 : TAU * uni(D.seed, K_PHI, 0);
-    if (!(D.step > 0) || !(D.high >= 2 * D.step) || D.high > 600 || !(D.thick >= .02) || D.thick > .5 || !(D.pitch > D.thick) || !(D.core > .3) || D.oval > .3 || D.bend > .06 || D.slip > .04 || D.loose > 1.5
+    if (!(D.step > 0) || !(D.high >= 2 * D.step) || D.high > 600 || !(D.pad >= 1) || !(D.thick >= .02) || D.thick > .5 || !(D.pitch > D.thick) || !(D.core > .3) || D.oval > .3 || D.bend > .06 || D.slip > .04 || D.loose > 1.5
         || (D.radius > 0 && D.radius < D.core + 2 * D.pitch) || D.radius > 100 || D.turns > 400 || (D.turns > 0 && D.turns < 1.5)) die("a dial is out of its range", "");
     if (D.step * D.step / (8 * D.core) > .35 * D.pitch) fprintf(stderr, "roll: warning: a step of %g mm is too coarse for a core of %g mm: the first turns' straight pieces may touch\n", D.step, D.core);
 

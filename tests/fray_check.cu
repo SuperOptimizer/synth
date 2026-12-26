@@ -26,21 +26,28 @@ int main(void)
     }
     printf("bends: back within %.2e mm, %.3f mm beyond the promised reach, moved by %.3f mm, tilted by %.1f degrees on average, least volume %.4f, most squeeze %.2f, turned over %d\n", worst, most, sum, tilt, least, slopes, bad);
     int fail = worst > 1e-3 || most > 1e-4 || bad;
-    int order = 0, out = 0, lost = 0, hist[4] = {0};
+    int order = 0, out = 0, lost = 0, parts = 0, hist[4] = {0};
     double thick = 0, away = 0;
     for (int k = 0; k < 200000; k++) {
         const float t = .06f + .1f * rnd(), ply = rnd() < .2f ? .05f * rnd() : 0, in = rnd() < .2f ? -.4f * t * rnd() : maxf(.25f * rnd() - .05f, 0), ou = rnd() < .2f ? -.4f * t * rnd() : maxf(.25f * rnd() - .05f, 0), ruin = rnd() < .3f ? rnd() : 0, fray = 1.5f * rnd();
         const int u = (int)(2e8 * rnd()), v = (int)(2e8 * rnd());
-        const stack s = stack_of(fray, 1.5f * rnd(), rnd(), 5, t, ply, in, ou, ruin, rnd(), .03f * rnd(), u, v);
+        const stack s = stack_of(fray, 1.5f * rnd(), rnd(), 5, t, ply, in, ou, ruin, rnd(), .03f * rnd(), .05f * rnd(), k & 1, u, v);
         float z = 0;
         const float h = .5f * (t + ply), eps = 2e-6f;
         for (int i = 0; i < NLEAF; i++) { order += s.to[i] < s.at[i] - eps || (i && s.at[i] < s.to[i - 1] - eps), z += s.to[i] - s.at[i]; }
         out += s.at[0] < -h - in - eps || s.to[NLEAF - 1] > h + ou + eps, lost += fabsf(z - s.S) > 1e-5f, thick += s.S / t / 200000;
-        const leaf f = leaf_in(&s, fray, 5, ruin, (rnd() - .5f) * 2 * h);
+        float all = 0;   /* samples side by side miss no papyrus and count none twice */
+        const float wide = .0024f + .008f * rnd();
+        for (float d = s.at[0] - .5f * wide; d < s.to[NLEAF - 1] + wide; d += wide) all += wide * covered(&s, d, wide);
+        if (!s.even) lost += fabsf(all - s.S) > 2e-4f;   /* (else what lies beyond its own air counts as the next sheet's) */
+        parts += !(covered(&s, s.own[1] - .3f * wide, wide) >= 0 && covered(&s, s.own[1] - .3f * wide, wide) <= 1.001f);
+        const leaf f = leaf_in(&s, fray, 5, ruin, (rnd() - .5f) * 2 * h, .5f);
+        parts += !(f.part >= 0 && f.part <= 1) || (f.st == LF_ON && !(f.part > .5f));
         hist[f.st]++, away += f.away > .01f;
     }
     printf("leaves: out of order %d, out of their own air %d, not adding up %d; papyrus left %.2f of the sheet; inside the sheet: papyrus %.3f, air between %.3f, before %.3f, behind %.3f; away from their sheet %.3f\n", order, out, lost, thick, hist[0] / 2e5, hist[1] / 2e5, hist[2] / 2e5, hist[3] / 2e5, away / 2e5);
-    fail |= order || out || lost;
+    if (parts) printf("a place is papyrus in part, but not between 0 and 1, or is taken for papyrus below a half: %d\n", parts);
+    fail |= order || out || lost || parts;
     printf(fail ? "fray: FAILED\n" : "fray: ok\n");
     return fail;
 }

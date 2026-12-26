@@ -54,7 +54,17 @@ Two parts, both unable to make a crossing:
    A sheet's own air grows by at most .45 mm a mm along it, slots are at most some hundredths of a millimetre wide, and what is left is shifted by smooth noise given in millimetres: else leaves climb steeper than they lie apart and fold over each other. Where two sheets are closer than they are thick, and inside sharp folds, the air is less than nothing and the leaves are pressed thinner; where even that is not enough the sheet has snapped and is missing. Every point asks with five rays, both sheets must agree, and flakes look back at the sheet.
    Finer than the leaves: loose fibres bridge narrow openings and shallow pits open the faces that touch, both by one noise of some .05 mm. They only add or take papyrus inside the sheet's own air, so they cannot cross either.
    Leaves are worked out at the corners of the small triangles the renderer draws, and run straight between them; so they are surfaces, `render --leaves` writes them out, and `cross` judges them (`tests/leaves_check.py`): **no crossing at 20 places**, two in each of ten crushed scrolls, 160 voxels of 9.6 um wide.
-2. **Bends.** Space itself is put through six smooth shears, cells of about half and a quarter of a millimetre. Each moves points along one direction by a function whose slope along it stays under 1, so the map is one to one. Neighbours bend alike but not the same, and come nearer to each other and part. Every sample is taken back through the map first; all else is worked out in the scroll as crushed.
+2. **Bends.** Space itself is put through six smooth shears, cells of 1.4 and .6 mm. Each moves points along one direction by a function whose slope along it stays under 1, so the map is one to one. Neighbours bend alike but not the same, and come nearer to each other and part. Every sample is taken back through the map first; all else is worked out in the scroll as crushed.
+   *Longer and weaker since 26 December 2026.* Until then the cells were .55 and .23 mm at full strength, set to bring `tools/measure.py`'s bending up to the real 2.0 per mm. That figure compares two normals .12 mm apart and so counts their noise in crumbly papyrus as bending. Followed along the sheets instead (`tools/waves.py`, ways of 1.8 mm), 91 real boxes of 31 scans bend .92 per mm in the middle, and the power of their direction (degrees squared) falls off evenly towards short waves; ours had a hump at .5 to .9 mm, whole packs of sheets swinging together:
+
+   | wavelength, mm | .28 | .35 | .45 | .56 | .89 | 1.78 | bending, 1/mm | neighbours .15 mm apart bend alike |
+   |---|---|---|---|---|---|---|---|---|
+   | real, 91 boxes | 5 | 6 | 10 | 16 | 30 | 39 | .92 | .35 |
+   | before: `bend 1`, `bend_mm .55`, 6 boxes | 12 | 18 | 31 | 50 | 84 | 56 | 1.47 | .64 |
+   | no bends, the crush alone, 6 boxes | 3 | 3 | 5 | 9 | 14 | 14 | .57 | .43 |
+   | now: `bend .65`, `bend_mm 1.4`, 6 boxes | 4 | 3 | 6 | 12 | 31 | 35 | .72 | .61 |
+
+   Still wrong: too smooth under .6 mm, and neighbours bend too much alike. `bend 1` with `bend_mm .55` gives the old drawing. Boxes of the sets `frayed` and `pressed` have the old waves.
    **`cross` does not judge the bends**: the leaves above are those before them. That a sample falls in one leaf only rests on the map being one to one, which `tests/fray_check.cu` tests on random places (back within .0001 mm, least volume .18, never turned over). As a check on top, `render --leaves-bent` writes the corners after the bends: in three boxes of 128 voxels, 1,234 quads reach into them and none cross there. More than .6 mm outside a box some do: neighbours have not all been gathered there, and nothing is drawn.
 
 Labels: a leaf keeps T, u, v and w of its sheet, w counted through papyrus alone. T runs on without a step inside a sheet and through its own air, and in the gap goes on to the next sheet's; where a strand lies against the next sheet T has a true step. There `see` stays what the contrast is, and the mask says so: `PARTED` on papyrus is a leaf come away from its sheet, with a touch bit one that lies against the neighbour. In crumbled places, where sheets are pressed together beyond telling, `see` goes to 0.
@@ -120,7 +130,7 @@ One box a real scroll, so its spread within a scroll is not known. Still differe
 - the same thin broken line is left at the bond of the layers and between two sheets; slits, relief and holes at the faces fade. What still tells the two apart is what tells them apart in real papyrus: the order of the fibres' directions, the thickness, and where the sheets come out of the mass;
 - labels: a swollen sheet's `ph` runs to the border itself, so the turn goes on evenly through a mass; `see` does not fall because the line is gone, only deep inside a mass.
 
-The scroll file has to give way too: crushed sheets end up 93 to 102 um from sheet to sheet where they are pressed, real pressed ones 132 to 165. `tools/spread.py` moves every point outwards along its radius, up to 1.7 times where the sheets are dense and not at all where they are loose. Along a radius the order of all points stays; `cross` found 0 crossings on ten widened scrolls. Loose sheets keep their thickness, and u is stretched with the sheet (half of it under 1.3 times in the densest scrolls, 1.9 at most).
+The scroll file has to give way too: crushed sheets end up 93 to 102 um from sheet to sheet where they are pressed, real pressed ones 132 to 165. `tools/spread.py` moves every point outwards along its radius, up to 1.7 times where the sheets are dense and not at all where they are loose. Along a radius the order of all points stays; `cross` found 0 crossings on ten widened scrolls. (New scrolls do not need it: "Pressed as loosened papyrus" below.) Loose sheets keep their thickness, and u is stretched with the sheet (half of it under 1.3 times in the densest scrolls, 1.9 at most).
 
 Measured at 9.6 um (voxels 10/50/90 %; "line": how far from papyrus to air the grey falls between two layers of papyrus that touch, in the middle of the places):
 
@@ -132,6 +142,27 @@ Measured at 9.6 um (voxels 10/50/90 %; "line": how far from papyrus to air the g
 | crossings, ten widened scrolls | 0 | |
 
 What misses: 17 to 19 of 100 pressed places are still under 10 voxels from sheet to sheet, so the sheets there are too close. Loose places are a little wide at the far end (33.7 to 35.8 voxels at 90 % against 31.0 on the frayed boxes). Real pressed scrolls have large open pockets right beside the masses, with loose leaves curled in them; ours hardly have any. All of this was measured at 9.6 um only; the pressed places were not yet judged at 2.4 um.
+
+### Pressed as loosened papyrus
+
+Real sheets that touch lie 132 to 165 um from middle to middle, though whole ones are about 107 um thick: their loosened faces keep them apart. The crush knew only the bare thickness, and gave under pressure to .38 of it. Now a scroll is rolled and crushed as sheets `--pad` times as thick (1.6; with it they give to .9 at most), and the `.scr` is written with the papyrus' own thickness: what the pad leaves over is the room the renderer lets the leaves part and swell in. Swelling a finished scroll instead cannot work: papyrus does not stretch, so a pile that grows thicker has to buckle; the thickness has to be there from the rolling on.
+
+The last load opens **pockets**: spots of the sheet, some millimetres long, longer along the fibres of the verso, ask for .25 to .8 mm of room in small steps and push the turns on both sides away; 3 to 12 % of the sheet, drawn by the seed. When it is over they are simply air: wide openings right beside packed sheets, as in PHercMANB, which no pressing from outside gives.
+
+Rolls of radius 14 mm, 40 mm high, 50 to 63 turns, 1.3 to 1.5 million points, um from middle to middle at 10/50/90 % of the places (`tools/pitch.py`):
+
+| seed, how thick the rolled sheets | all turns apart | where they touch | papyrus | crossings |
+|---|---|---|---|---|
+| 101, bare (.145 with --pad 1.35, --floor .8) | 99/134/228 | 90/115/144 | 63/82/108 | 0 |
+| 101, .170 | 130/165/257 | 121/150/214 | 71/90/120 | 0 |
+| 103, .170 | 137/174/270 | 128/162/230 | 75/97/130 | 0 |
+| 111, .153 | 121/152/241 | 110/137/200 | 67/82/117 | 0 |
+| 112, .158 | 127/159/231 | 117/145/211 | 74/88/122 | 0 |
+| 113 | 156/193/289 | 143/164/240 | 90/101/144 | 0 |
+| 120, radius 16 mm, 80 mm high, 3.0 million points | 146/179/249 | 128/161/218 | 84/98/133 | 0 |
+| real, five scans, the middle | 157 | 132 to 165 | about 107 for whole sheets | |
+
+The first row is a first try, with less pad. 101 and 103 had their thickness and pitch given by hand and the pocket too (.55 mm, 8 %); 111 to 113 are `--pad 1.6` and nothing else. The pockets pull at the sheet: in 111 and 112 single edges were 5.6 and 7.5 % longer than they came, over the 5 % allowed. Since then the pockets let go when they are open and the sheet goes back a little: 2.8 % in 112, drawn again, which is the row above; the other rows are from before. Such a roll takes some 5 to 13 minutes of an RTX 5060 Ti, the longer times with other work on the card; the large one took 14 minutes, also with other work beside it, and its longest edge is 2.9 % longer than it came. Not tried yet: more than 3 million points.
 
 ### Where real unrolls fail, measured
 

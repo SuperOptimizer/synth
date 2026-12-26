@@ -81,6 +81,7 @@ typedef struct {
     float *work;                     /* for the lines: SEG x KEEP a line */
     float *lt;                       /* [3][NT]: the leaning map */
     unsigned *cnt;                   /* counters */
+    int own;                         /* t0 holds the papyrus' own thickness: t is swollen by pockets and gives no more */
     loads L;                         /* what presses now */
 } dev;
 enum { C_SAT, C_MAX, C_HD, C_MEET, C_WARP, C_STRETCH, C_CONTACT, C_NEAR, C_BOX, C_HE = C_BOX + 6, NCNT = 16 };
@@ -630,7 +631,16 @@ __global__ void k_yield(dev D, unsigned seed, float crinkle, float wave, float f
     const float q = (float)D.f[10 * (long long)i + 9] / FIX * .25f / D.p0, t0 = D.t0[i];
     if (q > D.press[i]) D.press[i] = q;
     const float want = t0 * (D.floor + (1 - D.floor) / (1 + (q > .5f ? q - .5f : 0)));   /* gives only above half of p0 */
-    if (want < D.t[i]) D.t[i] += .3f * (want - D.t[i]);
+    if (!D.own && want < D.t[i]) D.t[i] += .3f * (want - D.t[i]);
+}
+/* pockets: spots of the sheet that ask for much more room than they fill push the turns on either side away, and stay open when it is over. Some long, some short, longer along the fibres of the verso */
+HD float pocket(float u, float v, unsigned s) { return .55f * noise(u / .8f, v / 2.f, s) + .45f * noise(u / 2.3f, v / 5.f, s ^ 0x51u) + .25f * noise(u / 14, v / 14, s ^ 0xa3u); }
+__global__ void k_pocket(dev D, unsigned seed, float high, float from, float at)
+{
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= D.n) return;
+    const float u = (float)(i / D.nv) * D.h, v = (float)(i % D.nv) * D.h, f = (pocket(u, v, seed ^ 0x9090u) - from) * 3.5f;
+    D.t[i] = D.t0[i] + high * at * (f < 0 ? 0 : f > 1 ? 1 : f) * (.75f + .25f * noise(u / 3, v / 3, seed ^ 0x77u));
 }
 
 /* ---- the smooth map that goes with a load ---- */
@@ -741,8 +751,8 @@ static unsigned cnt(int k) { unsigned c[NCNT]; down(c, D.cnt, NCNT); return c[k]
 static void zero(int k, unsigned v) { up(D.cnt + k, &v, 1); }
 
 /* ---- what a run is ---- */
-enum { SIDE, END, LEAN, SHRINK, SQUEEZE, SETTLE, NKIND };   /* up to SHRINK: with a map */
-static const char *const kname[NKIND] = {"side", "end", "lean", "shrink", "squeeze", "settle"};
+enum { SIDE, END, LEAN, SHRINK, SQUEEZE, SETTLE, POCKET, NKIND };   /* up to SHRINK: with a map */
+static const char *const kname[NKIND] = {"side", "end", "lean", "shrink", "squeeze", "settle", "pocket"};
 typedef struct {
     int kind, steps;
     double angle, amount;      /* degrees; side, end: part of the width or height; shrink: part of the width, z x that of the height; lean: degrees; squeeze, settle: force */
@@ -750,8 +760,9 @@ typedef struct {
     double z;                  /* where along the height, 0..1 */
     double crinkle;
 } event;
-typedef struct { double ks, kv, kg, kb, ktw, kd, mu, p0, yield, floor, tau, push, wave, fine, fold, hard, crinkle; int iters, rest; } options;
-static options opt = {15, 12, 1, .09, .03, .002, .4, .005, .15, .38, .5, .15, 1.8, 1, 3, 8, 3, 8, 150};   /* bending soft: how short the wrinkles are depends on it (docs/style-measured.md, bending) */
+/* pad: the sheets are rolled and pressed this many times as thick as their papyrus: so far apart do their loosened faces keep them */
+typedef struct { double ks, kv, kg, kb, ktw, kd, mu, p0, yield, floor, tau, push, wave, fine, fold, hard, crinkle, pad; int iters, rest; } options;
+static options opt = {15, 12, 1, .09, .03, .002, .4, .005, .15, -1, .5, .15, 1.8, 1, 3, 8, 3, 1, 8, 150};   /* bending soft: how short the wrinkles are depends on it (docs/style-measured.md, bending) */
 typedef struct {   /* all that changes and is not a point; saved with the points */
     int64_t version, level, ev, step, done, nev, total;
     uint64_t seed;
@@ -829,9 +840,17 @@ static void put_grid(const grid *g)
 static void get_grid(grid *g)
 {
     const size_t n = (size_t)g->nu * g->nv;
-    down(g->x, D.x, 3 * n), down(g->t, D.t, n), down(g->kap, D.kap, 2 * n), down(g->press, D.press, n);
+    down(g->x, D.x, 3 * n), down(g->t, D.t, n), down(g->t0, D.t0, n), down(g->kap, D.kap, 2 * n), down(g->press, D.press, n);
 }
 static int lines_n(int a, int c) { return ((a ? D.nu : D.nv) - c + 2) / 3 * (((a ? D.nv : D.nu) + SEG) / (2 * SEG) + 1); }
+static void middle(const grid *g)
+{
+    const size_t n = (size_t)g->nu * g->nv;
+    double tm = 0;
+    float least = 1e9f;
+    for (size_t i = 0; i < n; i++) tm += g->t0[i], least = fmin2(least, g->t0[i]);
+    D.tmid = (float)(tm / (double)n), D.rmin = reach(&D, D.floor * least);
+}
 static void device_for(const grid *g)
 {
     drop(&D.x), drop(&D.xp), drop(&D.x0), drop(&D.xs), drop(&D.work), drop(&D.nn), drop(&D.b), drop(&D.t), drop(&D.t0), drop(&D.kap), drop(&D.press), drop(&D.f), drop(&D.vf), drop(&D.ee), drop(&D.fl), drop(&D.sc), drop(&D.key);
@@ -848,10 +867,7 @@ static void device_for(const grid *g)
     const float s = (float)(g->h * g->h / .09);
     D.kc = s, D.kp = 2 * s, D.kd = (float)opt.kd * s, D.p0 = (float)opt.p0 * s, D.ks = (float)opt.ks, D.kv = (float)opt.kv, D.kg = (float)opt.kg, D.kb = (float)opt.kb / s, D.ktw = (float)opt.ktw / s;
     D.mu = (float)opt.mu, D.yield = (float)opt.yield, D.floor = (float)opt.floor, D.tau = (float)opt.tau, D.fold = (float)fmin(opt.fold, .9 / g->h), D.hard = (float)(opt.hard * g->h / .3);
-    double tm = 0;
-    float least = 1e9f;
-    for (size_t i = 0; i < n; i++) tm += g->t0[i], least = fmin2(least, g->t0[i]);
-    D.tmid = (float)(tm / (double)n), D.rmin = reach(&D, D.floor * least);
+    middle(g);
     put_grid(g);
 }
 
@@ -973,6 +989,7 @@ static void program(state *s, const char *list)
         if (rnd() < .6) { event b = ev(SIDE, between(.05, .25)); b.angle = s->e[0].angle + between(-40, 40); s->e[s->nev++] = b; }
         if (rnd() < .5) { event b = ev(LEAN, between(15, 75)); b.angle = s->e[0].angle; s->e[s->nev++] = b; }
         s->e[s->nev++] = ev(SETTLE, between(.0002, .001));
+        if (opt.pad > 1) { event b = ev(POCKET, between(.25, .8)); b.z = between(.03, .12); s->e[s->nev++] = b; }
         return;
     }
     char b[1024], *save = 0;   /* side=.4:angle=30:rb=200,lean=60,settle=.0005 */
@@ -982,7 +999,7 @@ static void program(state *s, const char *list)
         int k = 0;
         if (eq) *eq = 0;
         while (k < NKIND && strcmp(a, kname[k])) k++;
-        if (k == NKIND || !eq) { fprintf(stderr, "crush: no load '%s' (side, end, lean, shrink, squeeze, settle: NAME=AMOUNT)\n", a); exit(2); }
+        if (k == NKIND || !eq) { fprintf(stderr, "crush: no load '%s' (side, end, lean, shrink, squeeze, settle, pocket: NAME=AMOUNT)\n", a); exit(2); }
         event e = ev(k, atof(eq + 1));
         while ((a = strtok_r(0, ":", &in))) {
             eq = strchr(a, '=');
@@ -1085,7 +1102,7 @@ static void save(state *s, grid *g)
     FILE *f = fopen(p, "wb");
     const size_t n = (size_t)g->nu * g->nv;
     const int64_t dim[2] = {g->nu, g->nv};
-    int ok = f && fwrite("crushck4", 8, 1, f) == 1 && fwrite(s, sizeof *s, 1, f) == 1 && fwrite(dim, 16, 1, f) == 1 && fwrite(&g->h, 8, 1, f) == 1 && fwrite(g->x, 12, n, f) == n && fwrite(g->t, 4, n, f) == n
+    int ok = f && fwrite("crushck5", 8, 1, f) == 1 && fwrite(s, sizeof *s, 1, f) == 1 && fwrite(dim, 16, 1, f) == 1 && fwrite(&g->h, 8, 1, f) == 1 && fwrite(g->x, 12, n, f) == n && fwrite(g->t, 4, n, f) == n
         && fwrite(g->t0, 4, n, f) == n && fwrite(g->kap, 8, n, f) == n && fwrite(g->press, 4, n, f) == n && fwrite(g->fl, 1, n, f) == n;
     if (f) ok &= !fclose(f);
     remove(ckpt);
@@ -1097,7 +1114,7 @@ static int load(const char *path, state *s, grid *g)
     char m[8];
     int64_t dim[2];
     double h;
-    if (!f || fread(m, 8, 1, f) != 1 || memcmp(m, "crushck4", 8) || fread(s, sizeof *s, 1, f) != 1 || s->version != 1 || fread(dim, 16, 1, f) != 1 || fread(&h, 8, 1, f) != 1) return 1;
+    if (!f || fread(m, 8, 1, f) != 1 || memcmp(m, "crushck5", 8) || fread(s, sizeof *s, 1, f) != 1 || s->version != 1 || fread(dim, 16, 1, f) != 1 || fread(&h, 8, 1, f) != 1) return 1;
     galloc(g, (int)dim[0], (int)dim[1], h);
     const size_t n = (size_t)g->nu * g->nv;
     const int ok = fread(g->x, 12, n, f) == n && fread(g->t, 4, n, f) == n && fread(g->t0, 4, n, f) == n && fread(g->kap, 8, n, f) == n && fread(g->press, 4, n, f) == n && fread(g->fl, 1, n, f) == n;
@@ -1107,6 +1124,7 @@ static int load(const char *path, state *s, grid *g)
 static void times(void) { for (int i = 0; i < 32 && spent[i].k; i++) printf("  %-9s %6ld x %8.3f ms, least %8.3f\n", spent[i].k, spent[i].n, 1e3 * spent[i].t / (double)spent[i].n, 1e3 * spent[i].least); }
 static void fit(void)
 {
+    if (D.own) RUN(k_copy, D.n, D.t, D.t0, D.n);
     find(0);
     for (int k = 0; k < 2; k++) { RUN(k_fit, D.n, D); RUN(k_copy, D.n, D.t, D.x0, D.n); }
 }
@@ -1116,20 +1134,26 @@ static int put_out(const char *path, scr *s, grid *g, const state *S)   /* the f
     for (int64_t i = 0; i < s->h.nu; i++) for (int64_t j = 0; j < s->h.nv; j++) {
         const int64_t k = i * s->h.nv + j, o = i * g->nv + j;
         for (int d = 0; d < 3; d++) s->x[3 * k + d] = g->x[3 * o + d] + S->shift[d];
-        s->t[k] = g->t[o], s->press[k] = g->press[o];
+        s->t[k] = (float)(g->t[o] / opt.pad), s->press[k] = g->press[o];
     }
-    if (!scr_save(path, s)) return 0;
+    const double thick = s->h.thick;
+    s->h.thick = thick / opt.pad;
+    const int r = scr_save(path, s);
+    s->h.thick = thick;
+    if (!r) return 0;
     fprintf(stderr, "crush: cannot write %s\n", path);
     return 1;
 }
 static int usage(void)
 {
-    fprintf(stderr, "usage: crush IN.scr OUT.scr --seed N [--loads side=.4:angle=30:rb=200,lean=60,shrink=.05:z=.8,end=.03,squeeze=.001,settle=.0005] [--levels 1..3: start at 1, 2, 4 x the point distance]\n"
+    fprintf(stderr, "usage: crush IN.scr OUT.scr --seed N [--loads side=.4:angle=30:rb=200,lean=60,shrink=.05:z=.8,end=.03,squeeze=.001,settle=.0005,pocket=.5:z=.08] [--levels 1..3: start at 1, 2, 4 x the point distance]\n"
         "  [--ckpt FILE --every STEPS] [--resume FILE] [--stop STEPS | --seconds S: save, stop, write what there is, exit 3] [--iters N a step] [--rest N at the end] [--push MM a step] [--check: look for crossings after every step]\n"
         "  [--soft S: 1 as papyrus, less is softer] [--floor F: thickness left at most pressure] [--yield K 1/mm] [--mu M] [--wave MM: of the crinkles]\n"
+        "  [--pad F: the sheets come in F times as thick as their papyrus (roll --pad F), so far apart do their loosened faces keep them; written is the papyrus. Pockets are drawn too, and --floor is .9]\n"
         "  [--crinkle K: times the crinkles' strength] [--fine F: share of a second, finer crinkle] [--fold 1/mm: the sharpest rest shape kept] [--hard H: the sheet stiffens where it is bent over .5/mm]\n");
     return 2;
 }
+static int up4(const void *a, const void *b) { const float x = *(const float *)a, y = *(const float *)b; return (x > y) - (x < y); }
 int main(int argc, char **argv)
 {
     const char *in = 0, *out = 0, *list = 0, *resume = 0;
@@ -1148,10 +1172,11 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--seconds")) seconds = atof(v);
         else if (!strcmp(a, "--iters")) opt.iters = atoi(v); else if (!strcmp(a, "--rest")) opt.rest = atoi(v); else if (!strcmp(a, "--push")) opt.push = atof(v); else if (!strcmp(a, "--soft")) soft = atof(v);
         else if (!strcmp(a, "--floor")) opt.floor = atof(v); else if (!strcmp(a, "--yield")) opt.yield = atof(v); else if (!strcmp(a, "--wave")) opt.wave = atof(v); else if (!strcmp(a, "--mu")) opt.mu = atof(v);
-        else if (!strcmp(a, "--fine")) opt.fine = atof(v); else if (!strcmp(a, "--fold")) opt.fold = atof(v); else if (!strcmp(a, "--hard")) opt.hard = atof(v); else if (!strcmp(a, "--crinkle")) opt.crinkle = atof(v);
+        else if (!strcmp(a, "--fine")) opt.fine = atof(v); else if (!strcmp(a, "--fold")) opt.fold = atof(v); else if (!strcmp(a, "--hard")) opt.hard = atof(v); else if (!strcmp(a, "--crinkle")) opt.crinkle = atof(v); else if (!strcmp(a, "--pad")) opt.pad = atof(v);
         else return usage();
     }
-    if (!in || !out || levels < 1 || levels > 4) return usage();
+    if (!in || !out || levels < 1 || levels > 4 || !(opt.pad >= 1)) return usage();
+    if (opt.floor < 0) opt.floor = opt.pad > 1 ? .9 : .38;   /* loosened papyrus is not pressed thinner than so; bare sheets are */
     opt.kb *= soft, opt.ktw *= soft, opt.p0 *= soft;
     static scr s;
     if (scr_load(in, &s)) { fprintf(stderr, "crush: cannot read %s\n", in); return 1; }
@@ -1168,6 +1193,7 @@ int main(int argc, char **argv)
     if (resume) {
         if (load(resume, &S, &g)) { fprintf(stderr, "crush: cannot read %s\n", resume); return 1; }
         opt = S.o, n_iter = S.rounds, device_for(&g);
+        for (int64_t i = 0; i < S.ev; i++) D.own |= S.e[i].kind == POCKET;
         printf("going on from step %lld\n", (long long)S.done);
     } else {
         for (int d = 0; d < 3; d++) S.shift[d] = (float)(.5 * (s.h.lo[d] + s.h.hi[d]));
@@ -1206,6 +1232,13 @@ int main(int argc, char **argv)
     for (; S.ev < S.nev; S.before += S.e[S.ev].steps, S.ev++, S.step = 0, S.at = 0) {
         event *e = &S.e[S.ev];
         if (!S.step) get_grid(&g), begin(&S, &g);
+        float from = 0;
+        if (e->kind == POCKET) {   /* z: the share of the sheet that has them */
+            if (!D.own) { D.own = 1; if (!S.step) { RUN(k_copy, D.n, D.t0, D.t, D.n); get_grid(&g), middle(&g); } }
+            static float q[20001];
+            for (int k = 0; k < 20001; k++) q[k] = pocket((float)(k % 141) * 1.37f, (float)(k / 141) * 2.11f, seed ^ 0x9090u);
+            qsort(q, 20001, sizeof *q, up4), from = q[(int)(20000 * (1 - fmin2(fmax2((float)e->z, 0), 1)))];
+        }
         while (S.at < 1 - 1e-9) {
             /* refine: two levels up at 0, one at 60 %, the finest from 80 % of the steps on */
             while (S.level > 0 && S.before + S.at * e->steps >= (double)S.total * (S.level == 1 ? .8 : S.level == 2 ? .6 : .4)) {
@@ -1227,6 +1260,7 @@ int main(int argc, char **argv)
             }
             if (e->kind == LEAN) lean_table(&S, e, e->amount * M_PI / 180 * S.at, e->amount * M_PI / 180 * (S.at + part), &L);
             if (e->kind == SHRINK) L.shz = (float)(e->amount * e->z * part), L.shr = (float)(e->amount * (1 - .5 * e->z) * part), L.shk = (float)(2 * M_PI / 40), L.shp = (float)(e->angle * M_PI / 90), L.shc = V(.5f * (float)(S.zlo + S.zhi), 0, 0);
+            if (e->kind == POCKET) RUN(k_pocket, D.n, D, seed, (float)e->amount, from, (float)(S.at + part));
             if (e->kind == SQUEEZE) L.squeeze = (float)(e->amount * g.h * g.h / .09);
             if (e->kind == SETTLE) L.g = mul(S.pl[0].n, (float)(-e->amount * g.h * g.h / .09));
             find(0);
@@ -1268,6 +1302,7 @@ int main(int argc, char **argv)
             if (ckpt && every && S.done % every == 0) save(&S, &g);
             if ((stop && S.done >= stop) || (seconds > 0 && now() - t00 > seconds)) { if (ckpt) save(&S, &g); if (!S.level) fit(), put_out(out, &s, &g, &S); times(); printf("stopped at step %lld\n", (long long)S.done); return 3; }
         }
+        if (e->kind == POCKET) RUN(k_copy, D.n, D.t, D.t0, D.n);   /* open: what held the turns apart is gone again, and the stretched sheet may go back a little */
     }
     while (S.level > 0) get_grid(&g), finer(&g), S.level--, mark(&g, cuts, &s, (int)S.level), device_for(&g);
     /* nothing presses any more: to rest */

@@ -2,8 +2,8 @@
 
 One file type for scrolls, `NAME.scr` (`include/scroll.h`), and one for boxes. Change either only by a commit of its own that says so.
 
-    roll   OUT.scr  --seed N [--like KIND] [--mm-high H --radius R ..]      a rolled scroll, not crushed
-    crush  IN.scr OUT.scr --seed N [--loads ..]                              pressed; points move, thickness gives, T stays
+    roll   OUT.scr  --seed N [--like KIND] [--mm-high H --radius R --pad F ..]   a rolled scroll, not crushed; --pad: for sheets F times as thick as their papyrus
+    crush  IN.scr OUT.scr --seed N [--loads ..] [--pad F]                    pressed; points move, thickness gives, T stays. --pad: takes one rolled so, writes the papyrus' thickness
     breakup IN.scr OUT.scr --seed N [--damage ..]                            cracks, holes, flakes, parted layers, fusing
     cross  IN.scr                                                            exact test: prints crossings, exit 1 if any
     render IN.scr OUTDIR --um 9.6|2.4 --org Z,Y,X --n NZ,NY,NX [--style FILE --seed N] [--labels 1]
@@ -28,6 +28,8 @@ One file type for scrolls, `NAME.scr` (`include/scroll.h`), and one for boxes. C
 | `see.u8` | u8 [n/2] | 0..255: how much contrast is left to tell this sheet from its neighbours at this resolution. 0: cannot be told: also in air over .1 mm from the last sheet present where the next one is lost, in wide hollows, and where the turn jumps between neighbours at a sharp fold |
 
 n / 2: every even voxel's 2^3 cell, value at the cell's middle.
+`render --ask tight` puts something else into `see.u8`, to check drawings by: how firmly the sheets are pressed on each other on both sides of the place, 0 .. 255 (docs/style.md, `press`). Everything else stays the same.
+
 `render --cell 4` or `8` makes the labels' cells 4 or 8 voxels wide (labels at 9.6 um beside a CT at 2.4): then `box.txt` has a line `cell C`, every [n/2] below reads [n/C], and origin and sides are multiples of C. No such line: 2.
 A box with `press` over 0 has a line `press P LINE`, the two dials it was drawn with.
 
