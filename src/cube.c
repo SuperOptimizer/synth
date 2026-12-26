@@ -1637,7 +1637,10 @@ int main(int argc, char **argv)
 {
     const char *c = argc > 1 ? argv[1] : "";
     setenv("NWC_PREC", "auto", 0);
-    if (!strcmp(c, "train")) return cmd_train(argc, argv);
+    if (!strcmp(c, "train")) {
+        setenv("NWC_NORM_BWD", "2", 0);   /* (the norms' gradients from two sums a channel: 4 % of the step; nwc's default is slower, for plans under tight memory) */
+        return cmd_train(argc, argv);
+    }
     if (!strcmp(c, "check")) return cmd_check(argc, argv);
     if (!strcmp(c, "field")) return cmd_field(argc, argv);
     if (!strcmp(c, "dump")) return cmd_dump(argc, argv);
