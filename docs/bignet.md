@@ -247,7 +247,7 @@ Without `--keep` every arm waited .34 to .45 s more for data, since each window 
 
 | stage | what | hours on one 5090 |
 |---|---|---|
-| 0 | 560 boxes of 1088^3: 35 rolls, 16 each, half with pressed places; 80 GB. Rolls 203, 216, 222, 226 and 239 only to be judged by, 40 strongly pressed boxes of 384^3 each | 1.6 |
+| 0 | 560 boxes of 1088^3: 35 rolls, 16 each, half with pressed places, 63 of 100 as a coarser scanner sees them; 80 GB. Rolls 203, 216, 222, 226 and 239 only to be judged by, 40 strongly pressed boxes of 384^3 each, in both kinds of look | 1.6 |
 | a | 256^3, batch 32, 6,000 steps from random weights; three arms: the net as it is, with `--way .5`, 1.5 times as wide | 1.3 |
 | **gate P** | the 200 pressed boxes, each roll a group, by equal turns: next sheets and pairs 32 voxels apart no worse than plain distance, error of the difference under .05 | .1 |
 | b | the arm that passed, 512^3, batch 8, to 18,000 steps | 1.5 (wide 2.0) |
@@ -258,20 +258,46 @@ Without `--keep` every arm waited .34 to .45 s more for data, since each window 
 | **sum** | | **8.8, or 9.9 wide: $7 or $7.50** at $.75 an hour; stop at $12 |
 
 - **Which arm goes on:** the net as it is, unless another beats it at gate P by more than twice the paired error. `--way` stays an arm: it brought nothing certain on boxes whose lines give the turn away, and mended boxes will not have those.
-- **Gate R (a proposal; the ladder's rule is not touched):** the 512^3 net sees 1.23 mm, which is all WSM v3 needs. So after b, and before the dear stage, the same question on real scrolls as in docs/next.md, "The view": one sheet over 1.15 mm on `r3` to `r5`, equal turns, for scoring only. v3 has 15 % wrong there, our 9.6 um nets 35 to 38. Up to 25 %: go on to c. Over 30 %: stop, a larger window will not mend it. Between: ask. It costs a look at real boxes, and the marks stand here before any net exists.
+- **Gate R (agreed on 26 December 2026; docs/ladder.md has it, the ladder's own rule is not touched):** the 512^3 net sees 1.23 mm, which is all WSM v3 needs. So after b, and before the dear stage, the same question on real scrolls as in docs/next.md, "The view": one sheet over 1.15 mm on `r3` to `r5`, equal turns, by fifths of the seam's grey too, for scoring only. v3 has 15 % wrong there, our 9.6 um nets 35 to 38. Up to 25 %: go on to c. Over 30 %: stop, a larger window will not mend it. Between: it is decided by hand. It costs a look at real boxes, and the marks stand here before any net exists.
 - **The machine:** 32 GB on the card, 48 cores, 128 GB of memory, 200 GB of disk. The one of last night ends on 26 December at 19:52 UTC and has 41 GB of disk free; it will not do.
 
 **What must be there first**
 
 1. The drawing past its gate.
 2. Rolls: 17 of the 40 were crushed by 07:53 UTC, all good by their own measure, not quite two an hour. So the 40 are there at about 20:00 UTC on 26 December. The crushing does not hang on the drawing and is no waste.
-3. **Not built yet: boxes in the looks of 8 to 9.4 um scans, enlarged to 2.4 um** as `tiles --um` does with a real scan. Tonight's boxes all have looks of 2.4 um scanners, and only 8 scrolls have such a look, while most scrolls were scanned at 8 to 9.4 um. Without it the run would answer for a few scans only. A third to a half of the boxes should be of this kind.
+3. Boxes in the looks of 8 to 9.4 um scans, enlarged to 2.4 um: **built on 26 December,** see below. 63 of 100 boxes are to be of this kind.
+4. A yes to the cost.
 
 **What would make me not start it, though all that is there:** the small 9.6 um net trained on the mended drawing (`drawnm-1`, docs/next.md) is no better in real solid places than those before it, by the 5 points set there. It asks the same question for a few dollars less, and v3 shows that 1.2 mm at 9.6 um is enough for the answer.
 
 **What may be trained now without waste:** only what does not hang on the drawing. One question of that kind is left: does a net get stuck from nothing at 512^3 because its windows are too large or because it sees too few different ones (512^3, batch 1, from random weights, many windows against few; a 5060 Ti will do)? If it is the number, stage a can go. The width and `--way` do hang on it and wait. So does every box and every stage above.
 
 **What the run cannot do.** One run an arm, so differences between arms rest on places, not on repeats. Its scores on drawn boxes say nothing about real scrolls; only gate R and the ladder do. Papyrus damaged in ways that nobody has drawn stays unseen. And the window earns its keep only in holes of 2 mm and more; how often real scrolls have those has not been counted.
+
+## Boxes as a coarser scanner sees them (26 December 2026)
+
+Every scan is brought to 2.4 um before a net of `--cell 4` sees it. Of the 46 scrolls on the server that day 17 had a scan of 2.2 to 2.4 um, 29 only coarser ones: 10 of 8.64 um, 9 of 9.362, 8 of 8.139, one each of 7.91 and 4.32. So 63 of 100 boxes of the full run are to look like an enlarged scan.
+
+    python tools/looks24.py LIST DIR1                  # a look for each box: 63 of 100 of a scan of 7.9 to 9.4 um, the rest of 2.2 to 2.4; every scroll alike within its kind
+    python tools/presslist.py DIR1/list.txt DIR2       # as ever
+    python tools/coarse.py SCROLL.scr DIR2/list.txt    # draws and packs them, two at a time
+
+`coarse.py` draws such a box twice: its labels at 2.4 um, and its picture at the scan's own voxel with that scan's look. `bignet enlarge` brings the picture to 2.4 um with the weights `bignet tiles --um` uses for a real scan (cubic, `src/up24.h`), rounded and with empty places as there. `see`, what can be told at a place, is the lower of the two voxels' (mean 215 of 255 instead of 239 on three pressed boxes).
+
+- **The same way as in use:** `bignet enlarge --check` lays it beside the net's own way, which runs as a program on the card: 11 of 2.1 million voxels differ, by one grey (ties in rounding).
+- **At the right place:** against the same boxes drawn straight at 2.4 um the enlarged picture is off by .07 of a 2.4 um voxel at most (4 boxes); the labels are the same bytes.
+- **Size and time:** a box of 1088^3 takes 98 MB instead of 205; drawn and packed in 26 s instead of 24 on a laptop's RTX 5080.
+
+**The present nets do not read them well.** 72 places of roll 203, half of them pressed, today's drawing, the same press; the 256^3 net trained with pressed boxes in looks of 2.4 um scans alone ("Pressed papyrus" above):
+
+| | looks of 2.4 um scans | of coarser ones, enlarged |
+|---|---|---|
+| next sheets wrong | .017 +- .008 | **.054 +- .019** (paired +.038 +- .014) |
+| pairs 32 voxels apart over half a turn off | .083 +- .013 | .096 +- .020 |
+| turns counted for one | 1.03 | .91 |
+| plain distance, next sheets wrong | .009 +- .005 | .009 +- .004 |
+
+So a net that has only seen fine scans loses there, as it has to be expected; whether training on both mends it, and what it costs on fine ones, stage a will show, since gate P is scored in both kinds. One net, one roll; and the two kinds take their papyrus from other scrolls too, not only their sharpness. The boxes of the check had looks of coarser scans drawn at 2.4 um without this step, much sharper than any such scan, so its figures say nothing about them either.
 
 ## Memory and time of a training step
 

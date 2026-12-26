@@ -77,4 +77,7 @@ out/bignet tiles $T/n/net.nwc $T/v/ct.u8 136 136 136 $T/vt --tile 64 --overlap 1
 "$P" tests/bigtiles.py $T/v $T/vt .95; "$P" tests/bigtiles.py $T/v $T/vt/t13 .95
 "$P" -c "import numpy as np; np.fromfile('$T/v/ct.u8', 'u1').reshape(68, 2, 68, 2, 68, 2).mean((1, 3, 5)).round().astype('u1').tofile('$T/v2.u8')"
 out/bignet tiles $T/n/net.nwc $T/v2.u8 68 68 68 $T/vu --tile 32 --overlap 8 --margin 4 --um 19.2 > $T/u.log 2>&1 || { tail -3 $T/u.log; fail "tiles of a coarser scan"; }; "$P" tests/bigtiles.py $T/v $T/vu .9; }
+# 7. a box of ours as a coarser scanner sees it: the way `tiles --um` brings a scan to the net's voxel, at the right place
+out/bignet enlarge --check || fail "enlarge: not the net's own way"
+"$P" tests/big24.py coarse $T/en; out/bignet enlarge $T/en/coarse $T/en/fine > /dev/null || fail enlarge; "$P" tests/big24.py enlarged $T/en
 echo "tests/bignet24.sh: ok"

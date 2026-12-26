@@ -3,6 +3,7 @@
    big24.py turns DUMP N KEEP          windows turned on the card (--keep): scan, turns, weights, normals' products, the mean normal and the wide look all by one turn
    big24.py way DUMP N KEEP            --way: in windows of an upright spiral, turned every way, f f' is one direction in the sheet: round the scroll on a sheet's inner side, along its axis on the outer
    big24.py near DUMP DUMP N USES      the same windows without and with --near 1: alike within the ball, nothing or another box beyond it, and no label counts there
+   big24.py coarse DIR | enlarged DIR   a coarse and a fine folder of one place, 8.64 and 2.4 um, origins that fit no common lattice; after `bignet enlarge` the picture is the same waves at the same mm, the empty corner empty, `see` the lower
    big24.py same DUMP DUMP           two dumps alike but for the turn's rounding to 1 / 512 in a packed box"""
 import sys, os, numpy as np
 from itertools import product
@@ -78,3 +79,16 @@ if c == "turns":
                 p, q = pm[a], pm[b]; v = T(l0[5 + QA.index((min(p, q), max(p, q)))]); s = fl[a] * fl[b]; assert (l[5 + j] == (v if s > 0 else 256 - np.maximum(v, 1))).all(), ("normals", i, k, j)
             e = np.array([d0[pm[a]] * fl[a] for a in range(3)]); al = e @ (.33, .56, .76); assert abs(e - d[:3]).max() < 1e-6 and (d[3] > 0) == (al < 0) and (d[4] > 0) == (al > 0), "the mean normal"
     print(f"{N * (U - 1)} turns on the card, {len(ways)} ways: scan, labels, normals and wide look alike"); assert len(ways) > 3
+if c in ("coarse", "enlarged"):
+    D = A[0]; NC, NF, UC, OC, OF = (60, 56, 64), (128, 112, 136), 8.64, (1.234567, -2.5, .1), (1.3, -2.431, .176); wave = lambda z, y, x: 128 + 40 * np.cos(z * 60) + 40 * np.sin(y * 50 + 1) + 40 * np.cos(x * 55 + 2)   # (mm; the shortest is 12 coarse voxels long)
+    mm = lambda n, u, o: np.meshgrid(*[o[a] + (np.arange(n[a]) + .5) * u / 1e3 for a in range(3)], indexing="ij", sparse=True); empty = lambda z, y, x: (z < 1.4) & (y < -2.35) & (x < .3)
+if c == "coarse":
+    for d, n, u, o, C in (("coarse", NC, UC, OC, 2), ("fine", NF, 2.4, OF, 4)):
+        os.makedirs(f"{D}/{d}", exist_ok=True); m = tuple(v // C for v in n); open(f"{D}/{d}/box.txt", "w", newline="\n").write(f"um {u}\norg {o[0]:.6f} {o[1]:.6f} {o[2]:.6f}\nn {n[0]} {n[1]} {n[2]}\nscroll t\nseed 1\n" + (f"cell {C}\n" if C != 2 else ""))
+        y = mm(m, u * C, o)[1]; (np.clip(120 + 1200 * (y + 2.3), 0, 255) if C == 2 else np.full((1, m[1], 1), 130.)).astype("u1").repeat(m[0], 0).repeat(m[2], 2).tofile(f"{D}/{d}/see.u8")
+    p = mm(NC, UC, OC); np.where(empty(*p), 0, np.rint(wave(*p))).astype("u1").tofile(f"{D}/coarse/ct.u8")
+if c == "enlarged":
+    v = np.fromfile(f"{D}/fine/ct.u8", "u1").reshape(NF).astype(float); p = mm(NF, 2.4, OF); w = wave(*p); far = lambda s: ~empty(p[0] - s, p[1] - s, p[2] - s); full = far(.03) & far(-.03); e = np.abs(v - w)[full]
+    y = mm(tuple(k // 4 for k in NF), 9.6, OF)[1][0, :, 0]; s = np.fromfile(f"{D}/fine/see.u8", "u1").reshape([k // 4 for k in NF]).astype(float); t = np.minimum(130, np.clip(120 + 1200 * (y + 2.3), 0, 255))
+    assert e.max() < 5 and e.mean() < 1.2, (e.max(), e.mean()); assert (v == 0).any() and abs((v == 0).mean() - empty(*p).mean()) < .01 and not (v[full] == 0).any(); assert np.abs(s - t[None, :, None]).max() < 12, np.abs(s - t[None, :, None]).max()
+    assert "scan 8.64\n" in open(f"{D}/fine/box.txt").read(); print(f"enlarged: the picture lies right, off by {e.mean():.2f} of 255, {e.max():.1f} at most")

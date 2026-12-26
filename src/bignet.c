@@ -25,6 +25,8 @@
      bignet tiles CKPT SRC NZ NY NX OUTDIR [--side 512] [--tile 192] [--margin 64] [--org Z,Y,X] [--overlap 38] [--shift Z,Y,X] [--tta LIST] [--minfg .001] [--zt A,B] [--only FILE] [--sure 0|1]
         [--um U]: the scan's voxel, for a net of --cell 4: brought to the net's own; [--cells C]: a tile's cells, in the scan's voxels (4 for a 2.4 um scan, 2 for one of 8 to 9.6)
         the grid and files of `cube tiles` at --side TILE; the net sees windows of SIDE that hold several tiles, margin voxels from the window's faces except at the box's; what lies outside the box is empty
+     bignet enlarge COARSE FINE     one place drawn twice: COARSE at a coarser scan's voxel (its picture and `see`), a little larger; FINE at 2.4 um, labels alone (`render --cell 4 --ct 0`). FINE gets COARSE's picture, brought to its
+        voxel as --um brings a real scan, and its `see` where that is lower. tools/coarse.py does all of it for a list. enlarge --check: the same bytes as on the net's own way
      bignet plan [train's options] [--infer 1]              the memory plan of a step (with MCUDA_DRY=1 no GPU is touched) */
 #define main cube_main
 #include "cube.c"
@@ -1225,6 +1227,133 @@ static int cmd_hard(int argc, char **argv)
     return 0;
 }
 
+/* ---- a coarser scan of ours, brought to 2.4 um as `tiles --um` brings a real one ---- */
+typedef struct { double um, og[3]; int64_t n[3], cell; char *txt; } bhead;
+static bhead bheadof(const char *dir)
+{
+    bhead h = {.cell = 2};
+    char p[1200], l[600];
+    long long n[3] = {0}, c = 2;
+    snprintf(p, sizeof p, "%s/box.txt", dir);
+    FILE *f = fopen(p, "rb");
+    if (!f) die("no box:", dir);
+    h.txt = calloc(1 << 16, 1);
+    while (fgets(l, sizeof l, f)) {
+        l[strcspn(l, "\r\n")] = 0;
+        sscanf(l, "um %lf", &h.um), sscanf(l, "org %lf %lf %lf", h.og, h.og + 1, h.og + 2), sscanf(l, "n %lld %lld %lld", n, n + 1, n + 2), sscanf(l, "cell %lld", &c);
+        if (strncmp(l, "scan ", 5) && strncmp(l, "look um", 7) && strlen(h.txt) + strlen(l) + 2 < 1 << 16) strcat(strcat(h.txt, l), "\n");
+    }
+    fclose(f);
+    for (int a = 0; a < 3; a++) h.n[a] = n[a];
+    if (h.um <= 0 || n[0] < 1 || c < 2 || n[0] % c || n[1] % c || n[2] % c) die("no sizes in", p);
+    return h.cell = c, h;
+}
+static uint8_t *bfile(const char *dir, const char *nm, int64_t n)
+{
+    char p[1200];
+    uint8_t *v = xm((size_t)n);
+    snprintf(p, sizeof p, "%s/%s", dir, nm);
+    FILE *f = fopen(p, "rb");
+    if (!f || fread(v, 1, (size_t)n, f) != (size_t)n || fgetc(f) != EOF) die("cannot read, or of another size:", p);
+    return fclose(f), v;
+}
+/* v [n] u8 -> o [p] u8: voxel i of the finer grid lies at at + st * i of the coarser one, an axis each. taps 4: the cubic and the mask of nearest voxels of answer(), rounded as there; 2: linear, for labels */
+typedef struct { const uint8_t *v; const int64_t *n, *p; float *w[3], *a; int *k[3], *q[3], taps; uint8_t *o; _Atomic int64_t next; int step; } blow;
+static void *blower(void *x_)
+{
+    blow *b = x_;
+    const int64_t *n = b->n, *p = b->p;
+    const int T = b->taps;
+    if (!b->step) {
+        for (int64_t z; (z = atomic_fetch_add(&b->next, 1)) < n[0];) for (int64_t y = 0; y < n[1]; y++) {
+            const uint8_t *s = b->v + (z * n[1] + y) * n[2];
+            float *d = b->a + (z * n[1] + y) * p[2];
+            for (int64_t x = 0; x < p[2]; x++) { float t = 0; for (int i = 0; i < T; i++) t += b->w[2][x * T + i] * (float)s[b->k[2][x * T + i]]; d[x] = t; }
+        }
+        return nullptr;
+    }
+    float *g = xm(4 * (size_t)(n[1] * p[2])), *h = xm(4 * (size_t)p[2]);
+    for (int64_t z; (z = atomic_fetch_add(&b->next, 1)) < p[0];) {
+        memset(g, 0, 4 * (size_t)(n[1] * p[2]));
+        for (int i = 0; i < T; i++) { const float w = b->w[0][z * T + i], *s = b->a + b->k[0][z * T + i] * n[1] * p[2]; for (int64_t j = 0; j < n[1] * p[2]; j++) g[j] += w * s[j]; }
+        for (int64_t y = 0; y < p[1]; y++) {
+            memset(h, 0, 4 * (size_t)p[2]);
+            for (int i = 0; i < T; i++) { const float w = b->w[1][y * T + i], *s = g + b->k[1][y * T + i] * p[2]; for (int64_t x = 0; x < p[2]; x++) h[x] += w * s[x]; }
+            uint8_t *d = b->o + (z * p[1] + y) * p[2];
+            const uint8_t *m = b->v + (b->q[0][z] * n[1] + b->q[1][y]) * n[2];
+            for (int64_t x = 0; x < p[2]; x++) d[x] = T == 4 && !m[b->q[2][x]] ? 0 : (uint8_t)fminf(fmaxf(h[x] + .5f, T == 4), 255);
+        }
+    }
+    return free(g), free(h), nullptr;
+}
+static void enlarge(const uint8_t *v, const int64_t n[3], uint8_t *o, const int64_t p[3], const double at[3], double st, int taps, int threads)
+{
+    blow b = {.v = v, .n = n, .p = p, .taps = taps, .o = o, .a = xm(4 * (size_t)(n[0] * n[1] * p[2]))};
+    for (int a = 0; a < 3; a++) {   /* up24_axis has a row for every voxel, nearly all of it nothing: only its taps are kept */
+        float *w = xm(4 * (size_t)(p[a] * n[a]));
+        b.w[a] = xm(4 * (size_t)(p[a] * taps)), b.k[a] = xm(4 * (size_t)(p[a] * taps)), b.q[a] = xm(4 * (size_t)p[a]);
+        up24_axis(w, (int)p[a], (int)n[a], at[a], st, 1);
+        for (int64_t i = 0; i < p[a]; i++) for (int64_t j = 0; j < n[a]; j++) if (w[i * n[a] + j] > .5f) b.q[a][i] = (int)j;
+        up24_axis(w, (int)p[a], (int)n[a], at[a], st, taps);
+        for (int64_t i = 0; i < p[a]; i++) {
+            int c = 0;
+            for (int64_t j = 0; j < n[a]; j++) if (w[i * n[a] + j] != 0) b.k[a][i * taps + c] = (int)j, b.w[a][i * taps + c++] = w[i * n[a] + j];
+            for (; c < taps; c++) b.k[a][i * taps + c] = 0, b.w[a][i * taps + c] = 0;
+        }
+        free(w);
+    }
+    pthread_t th[64];
+    for (b.step = 0; b.step < 2; b.step++) {
+        atomic_store(&b.next, 0);
+        for (int i = 0; i < threads; i++) if (pthread_create(&th[i], nullptr, blower, &b)) die("no thread", nullptr);
+        for (int i = 0; i < threads; i++) pthread_join(th[i], nullptr);
+    }
+    for (int a = 0; a < 3; a++) free(b.w[a]), free(b.k[a]), free(b.q[a]);
+    free(b.a);
+}
+static int cmd_enlarge(int argc, char **argv)
+{
+    const int check = argc > 2 && !strcmp(argv[2], "--check");
+    int th = 8;
+    if (argc < 4 && !check) return fprintf(stderr, "usage: bignet enlarge COARSE FINE [--threads 8]\n"), 2;
+    if (check) {   /* against answer()'s own way there: up24_apply */
+        const int64_t n[3] = {40, 40, 40}, p[3] = {128, 128, 128}, s5[5] = {1, 1, 128, 128, 128};
+        const double st = 2.4 / 8.64, at = ((double)39 - 127 * st) / 2 + .137;
+        uint8_t *v = xm(64000), *o = xm(1 << 21), *q = xm(1 << 21);
+        float *w = xm(4 * 128 * 40), *m = xm(4 * 128 * 40);
+        uint64_t r = 7;
+        for (int i = 0; i < 64000; i++) r = r * 6364136223846793005ull + 1442695040888963407ull, v[i] = (r >> 40) % 9 ? (uint8_t)(r >> 33) : 0;
+        up24_axis(w, 128, 40, at, st, 4), up24_axis(m, 128, 40, at, st, 1), enlarge(v, n, o, p, (double[]){at, at, at}, st, 4, 3), nt_step_begin();
+        nt W = nt_input_ref(NT_F32, 2, (int64_t[]){128, 40}, w), N = nt_input_ref(NT_F32, 2, (int64_t[]){128, 40}, m), raw = nt_cast(nt_input_ref(NT_U8, 3, n, v), NT_F32);
+        nt f = nt_reshape(up24_apply(nt_cast(nt_gt(raw, nt_const(0)), NT_F32), (nt[]){N, N, N}), 5, s5);
+        nt_out_u8(nt_cast(nt_mul(round8(nt_reshape(up24_apply(raw, (nt[]){W, W, W}), 5, s5)), f), NT_U8), q), nt_step_end();
+        int bad = 0, most = 0, none = 0;
+        for (int i = 0; i < 1 << 21; i++) { const int d = abs(o[i] - q[i]); bad += d > 0, most = d > most ? d : most, none += !o[i]; }
+        printf("of %d voxels %d differ from the net's own way there, by %d at most; %d are empty\n", 1 << 21, bad, most, none);
+        return bad > 40 || most > 1 || none < 1 << 16;
+    }
+    for (int i = 4; i + 1 < argc; i += 2) if (!strcmp(argv[i], "--threads")) th = atoi(argv[i + 1]); else die("no option", argv[i]);
+    if (th < 1 || th > 64) die("--threads: 1 to 64", nullptr);
+    const bhead c = bheadof(argv[2]), f = bheadof(argv[3]);
+    double at[3], as[3];
+    int64_t cs[3], fs[3], N = 1, M = 1;
+    if (c.um < f.um) die("the coarse box is the finer one:", argv[2]);
+    for (int a = 0; a < 3; a++) {   /* voxel i's middle lies at org + (i + 1/2) um in both */
+        const double d = (f.og[a] - c.og[a]) * 1e3, uc = c.um * (double)c.cell, uf = f.um * (double)f.cell;
+        at[a] = (d + .5 * f.um) / c.um - .5, as[a] = (d + .5 * uf) / uc - .5, cs[a] = c.n[a] / c.cell, fs[a] = f.n[a] / f.cell, N *= f.n[a], M *= fs[a];
+        if (at[a] < 1 || at[a] + (double)(f.n[a] - 1) * f.um / c.um > (double)c.n[a] - 3) die("the coarse box does not reach two voxels beyond the fine one:", argv[2]);
+    }
+    uint8_t *v = bfile(argv[2], "ct.u8", c.n[0] * c.n[1] * c.n[2]), *o = xm((size_t)N), *s = bfile(argv[2], "see.u8", cs[0] * cs[1] * cs[2]), *t = xm((size_t)M), *e = bfile(argv[3], "see.u8", M);
+    enlarge(v, c.n, o, f.n, at, f.um / c.um, 4, th), wr(argv[3], "ct.u8", o, (size_t)N);
+    enlarge(s, cs, t, fs, as, f.um * (double)f.cell / (c.um * (double)c.cell), 2, th);
+    double was = 0, is = 0;
+    for (int64_t i = 0; i < M; i++) was += e[i], e[i] = t[i] < e[i] ? t[i] : e[i], is += e[i];
+    wr(argv[3], "see.u8", e, (size_t)M);
+    char l[400];
+    snprintf(l, sizeof l, "scan %g\nlook um%g\n", c.um, c.um), strcat(f.txt, l), wr(argv[3], "box.txt", f.txt, strlen(f.txt));
+    printf("%s: from %g um; what can be told, mean of 255: %.0f, at %g um alone %.0f\n", argv[3], c.um, is / (double)M, f.um, was / (double)M);
+    return 0;
+}
 /* ---- tiles: cube.c's grid and files, from windows larger than a tile ---- */
 typedef struct { int64_t o; int a, b; } span;   /* a window's first voxel along an axis, the tiles a .. b - 1 in it */
 static int spans(const int64_t *og, int n, int64_t len, int64_t P, int64_t mg, int64_t S, int64_t C, span *s)   /* windows of S voxels, on whole cells of C */
@@ -1497,5 +1626,6 @@ int main(int argc, char **argv)
     if (!strcmp(c, "hard")) return cmd_hard(argc, argv);
     if (!strcmp(c, "dump")) return cmd_bdump(argc, argv);
     if (!strcmp(c, "tiles")) return cmd_btiles(argc, argv);
-    return fprintf(stderr, "usage: bignet train|plan|check|window|far|hard|dump|tiles ... (the head of src/bignet.c)\n"), 2;
+    if (!strcmp(c, "enlarge")) return cmd_enlarge(argc, argv);
+    return fprintf(stderr, "usage: bignet train|plan|check|window|far|hard|dump|tiles|enlarge ... (the head of src/bignet.c)\n"), 2;
 }
