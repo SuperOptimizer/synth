@@ -248,6 +248,20 @@ Order: `simple`, `frayed`, `old`, `painted`, each as soon as its boxes are there
     - **Yes:** at most 29.5 with equal turns on `r3` to `r5`, 5 points under `old-1`, and at most 13 on `r1` and `r2`. Then a second seed; the mean of the two decides. Beside it: the most solid fifth (42 and more in every arm so far, only `pressed-1` 38), and at most 5 points worse when smoothed by 14 um; without the latter the smoothing did not take hold.
     - **Between, 29.5 to 32:** a second seed, and the mean has to be under 29.5.
     - **Stop:** over 32, though it was learned and (1) to (4) held. Then no fifth drawing is made by figures of ours and no further small arm is trained: our figures would then agree with real scrolls and the net would not, so they measure the wrong things. The same if (1) to (4) cannot be met together: then the drawing is the work, and no arm starts.
+- **Where ours fail and v3 does not** (a look, no arm; 26 December 2026, 16:17 UTC). `r3` to `r5` smoothed by 14 um across the sheets and 56 um in their plane, 26,569 ways of 120 voxels along traced fibres, equal turns, wrong %, in fifths from low to high; ours is the mean of `redrawnm-1`, `blurm-1` and `pressedm-1`:
+
+    | | v3 | ours |
+    |---|---|---|
+    | grey of the fainter seam, open to solid | 19 18 16 17 20 | 28 32 34 36 42 |
+    | bend | 11 13 15 18 32 | 28 32 34 35 44 |
+    | sheets close to wide apart | 20 17 19 16 18 | 30 35 36 35 36 |
+    | broad shade across the sheets, weak to strong | 20 19 18 17 16 | 47 39 31 30 25 |
+
+    - The strength of the broad shade sorts the gap best: 27 points where it is weakest, 9 where it is strongest. Bends cost v3 about as much as ours; sheets pressed close make no difference.
+    - *By eye:* 40 places judged blind, 20 where ours leave the sheet and v3 holds, 20 where all hold. Beside open air or a long gap ours hold in 8 of 8, in folds and bends they fail in 6 of 7, in plain solid papyrus the eye cannot tell (8 and 8). 26 of 40 guessed right, chance 20 +- 3.
+    - *The layers themselves.* The picture's own sheet direction (structure tensor, smoothed by 100 um) followed for 1.15 mm along ways that stay in one sheet, by trace or by label, with no net. It leads off the sheet by more than half a spacing in 41 +- 1 % of the ways in solid places of real scrolls (seam over .47) and in 26 +- 1 % of the loose ones; on rolls 203 and 216, drawn for `allm-1`, in 9 +- 2 and 3 +- 1 %. Smoothed by 50 um: 36 and 21 % real, 24 +- 2 and 12 +- 1 drawn. So the broader layering runs along the sheet in our drawing and often askew to it in real papyrus. Wandering traces are not the main part of it: in 29 of the 41 points v3 agrees with the trace against the layers.
+    - *Ours go with the layers.* In solid places where v3 holds, two of our three nets leave in 54 % of the ways where the layers lead off and in 19 % where they do not. That would be about 10 of the 26 points in which ours leave and v3 holds; 16 it does not explain.
+    - Not shown: that the one causes the other. It is a correlation on three real boxes, and the errors count places in them, not scrolls. The test would be the same drawn boxes with and without layers that run askew, read by nets that are there. How far askew must be measured outside the ladder.
 - **painted:** the painter over the frayed boxes, or over the simple ones if there are none; it is to be compared with the arm it was painted from.
 - **Judged** by docs/ladder.md's rule on the volcomp copies it was frozen for. The same scores on the raw scan are given beside them and decide nothing.
 - **Compared:** every arm with `old`; `frayed` with `simple`; `painted` with its source. All checked on the simple boxes of 31 and 32.
