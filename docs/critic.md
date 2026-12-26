@@ -220,6 +220,27 @@ The 62 boxes of the first set drawn again: same rolls 1001 to 1004, same places,
 - **The starting weights know the old drawing, not the new one, and the reduced critic was still learning when it stopped** (part 1: loss .69 to .64, seen .65). So a low score may be a critic that is not done. Every critic of the new drawing therefore trains 3000 steps more. If its score on seen boxes rises by over .02, the longer-trained score is the one that counts. The old drawing's critics get no more steps (seen .98 and .96), which can only make the gain look smaller.
 - A gain counts if it is over two errors of the paired difference.
 
+### The drawing with faint seams (c1c1561): scored (13:30 UTC)
+
+Training longer raised the scores on seen boxes by far more than .02 (plain .906 to .960, reduced .680 to .810), so by the rule above the longer-trained critics count. The first figures flattered us.
+
+| | old drawing | new, 1500 steps | **new, 4500 steps** | gain, paired | its four parts |
+|---|---|---|---|---|---|
+| solid places, plain | .989 +- .008 | .824 +- .068 | **.895 +- .040** | -.089 +- .025 | .854 .834 .928 .966 |
+| solid places, reduced | .990 +- .008 | .519 +- .057 | **.580 +- .079** | -.407 +- .051 | .684 .497 .697 .442 |
+| all places, plain | .940 +- .023 | .797 +- .031 | **.895 +- .020** | -.039 +- .019 | .912 .906 .884 .879 |
+| all places, reduced | .931 +- .018 | .551 +- .064 | **.710 +- .043** | -.216 +- .029 | .765 .706 .730 .637 |
+
+Every gain is at or over two errors, all places in the plain view only just. No critic was stuck by the rule (lowest on seen boxes .612).
+
+**Does the reduced score stay near its floor (.48)? Over all places no: .71.** In solid places it is .58, and that is not settled: two parts lie at .69, two at .47, and the reduced critics were still learning when they stopped (loss falling to the last step, .81 on seen boxes against .96 of the old drawing's). It may still rise. So the mark for part B is not met. The next comparison gives both drawings the same 4500 steps.
+
+**What gives it away now.** In loose ground, both views: rows of thin sheets that keep an even distance over the whole window. In real papyrus of the same looseness one large black gap lies beside a packed stack; that is the crush, and it agrees with the open ground of whole sections (gathered in a tenth of the blocks .51, ours .28 to .35). In solid ground: a sheet can still be followed across the window, soft grey seams where real ones have few, small, black, sharp holes, and fibres that swirl where real ones cross straight. Shapes of solid places all together: .986 to .873; over all places nearly every shape now lies on the real figure, but for fibres one way (.097, real .137) and the brightest papyrus (1.11, real 1.00).
+
+How much is pressed solid, these 62 boxes: mean .54, over 80/90/95 % .18/.07/.03 (real .68 and .44/.22/.08). The rolls are those of the old crush.
+
+One real box is not what it is taken for: in PHercMANB_20260323_L2_r4 the solid places are a bright even body, not papyrus. It is one of 161 and lies on the real side of both drawings alike.
+
 ### Painted boxes (11:06 UTC)
 
 23 of our boxes (drawing of 25 December), unpainted and painted by three painters (docs/painter.md), critics trained afresh on each. The gain is paired, box by box; its error comes from drawing boxes and scans anew and leaves out what another start of the critic would change.
