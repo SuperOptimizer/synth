@@ -40,7 +40,7 @@ um = 19.2; N = 900; y, x = (np.mgrid[:N, :N].astype(np.float32) - N / 2) * um / 
 for k, d, L in (("round", r, 7), ("three", np.log(np.exp(e * 2.2).sum(0)) / 2.2, 4.5)):
     p = (d / .2 % 1 < .8) & (d < L) & (d > .4)
     if k == "round": p &= ~((abs(r - 5) < .2) & (abs(np.arctan2(y, x)) < .6))
-    v = np.stack([np.clip(np.where(p, 120, 60) + g.normal(0, 8, p.shape).astype(np.float32), 1, 255).astype(np.uint8) for _ in range(16)]); o = f"{sys.argv[1]}/sect/{k}"; os.makedirs(o); v.tofile(o + "/ct.u8"); open(o + "/box.txt", "w").write(f"um {um}\norg 0 0 0\nn 16 {N} {N}\n")
+    v = np.stack([np.clip(np.where(p, 120, 60) + g.normal(0, 8, p.shape).astype(np.float32), 1, 255).astype(np.uint8) for _ in range(16)]); o = f"{sys.argv[1]}/sect/{k}"; os.makedirs(o, exist_ok=True); v.tofile(o + "/ct.u8"); open(o + "/box.txt", "w").write(f"um {um}\norg 0 0 0\nn 16 {N} {N}\n")
 X
 $PY tools/ground.py made "$T/ground.tsv" round="$T/sect/round" three="$T/sect/three" --procs 1 > "$T/ground.log"
 awk -F'\t' '{ v[$1, $2, $3] = $5 } END { print "round: flanks", v["round", "flanks", "number"], "bend times radius", v["round", "round", "0.6"], "gap, mm", v["round", "along", 50], " three-cornered: flanks", v["three", "flanks", "number"]
