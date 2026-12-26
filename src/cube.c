@@ -1122,6 +1122,7 @@ static int cmd_train(int argc, char **argv)
             fflush(stdout);
             memset(av, 0, sizeof av), na = 0, tw = 0, tl = now();
         }
+        if (s + 1 == 200 && save > 200 && !end) dead(&opt, level, s + 1);   /* early: four arms ran to their end with a bridge that had stopped learning */
         const int check = VN && ((s + 1) % ve == 0 || s + 1 == STEPS);
         if ((s + 1) % save == 0 || end || check) {
             const double a = now();
@@ -1299,14 +1300,15 @@ static void NAME(const TYPE *u, int64_t N, TYPE *o, int64_t M)                  
 }
 RESAMPLE(resample_u8, uint8_t, .5f)
 RESAMPLE(resample_f, float, 0)
-enum { SLOTS = 4, MAXB = 16 };
+enum { WRITERS = 4, SLOTS = 2 * WRITERS, MAXB = 16 };   /* (a writer has slots of its own: SLOTS a multiple of WRITERS) */
 typedef struct { int64_t o[3], g[3], idx; int k; } tile;
 typedef struct { int st, n; tile t[MAXB]; uint8_t *u, *bd, *fg; float ms[2 * MAXB], *ph; } slot;   /* st: 0 free, 1 read, 2 run; n tiles, 0: the end */
 typedef struct {
     pthread_mutex_t mu;
     pthread_cond_t cv;
     slot s[SLOTS];
-    int fail, B, dry, sure;
+    int fail, end, B, dry, sure;   /* end: no batch comes after those that are run */
+    int64_t row;                   /* the batch whose rows are written next */
     int64_t P, Q, n[3], org[3], nt, nrun, nskip, nkeep;
     tile *t;
     nt_arr *arr;
@@ -1318,8 +1320,8 @@ typedef struct {
 static int wait_st(run *r, slot *s, int st)
 {
     pthread_mutex_lock(&r->mu);
-    while (s->st != st && !r->fail) pthread_cond_wait(&r->cv, &r->mu);
-    const int ok = !r->fail;
+    while (s->st != st && !r->fail && !(st == 2 && r->end)) pthread_cond_wait(&r->cv, &r->mu);
+    const int ok = !r->fail && s->st == st;
     pthread_mutex_unlock(&r->mu);
     return ok;
 }
@@ -1328,6 +1330,16 @@ static void set_st(run *r, slot *s, int st)
     pthread_mutex_lock(&r->mu);
     if (st < 0) r->fail = 1; else s->st = st;
     pthread_cond_broadcast(&r->cv), pthread_mutex_unlock(&r->mu);
+}
+/* wait until it is batch j's turn (0: something failed); done: the next one's */
+static int my_row(run *r, int64_t j, int done)
+{
+    pthread_mutex_lock(&r->mu);
+    if (done) r->row = j + 1, pthread_cond_broadcast(&r->cv);
+    else while (r->row != j && !r->fail) pthread_cond_wait(&r->cv, &r->mu);
+    const int ok = !r->fail;
+    pthread_mutex_unlock(&r->mu);
+    return ok;
 }
 static void tpath(const run *r, const tile *t, char *p, size_t n)
 {
@@ -1348,7 +1360,7 @@ static int kept(run *r, const tile *t)
     if (r->dry || stat(p, &sb) || sb.st_size != 4 * r->Q * r->Q * r->Q) return 0;
     return r->nkeep++, trow(r, t), 1;
 }
-static int put(run *r, const tile *t, const int16_t *q, const uint8_t *b, const uint8_t *f)
+static int put_file(run *r, const tile *t, const int16_t *q, const uint8_t *b, const uint8_t *f)
 {
     char p[1200], tmp[1210];
     const size_t n = (size_t)(r->Q * r->Q * r->Q);
@@ -1356,8 +1368,9 @@ static int put(run *r, const tile *t, const int16_t *q, const uint8_t *b, const 
     FILE *o = fopen(tmp, "wb");
     if (!o || fwrite(q, 2, n, o) != n || fwrite(b, 1, n, o) != n || fwrite(f, 1, n, o) != n || fclose(o)) return 1;
     remove(p);
-    return rename(tmp, p) ? 1 : (trow(r, t), 0);
+    return rename(tmp, p) != 0;
 }
+static int put(run *r, const tile *t, const int16_t *q, const uint8_t *b, const uint8_t *f) { return put_file(r, t, q, b, f) ? 1 : (trow(r, t), 0); }   /* (bignet's too) */
 static void *reader(void *v)
 {
     run *r = v;
@@ -1366,8 +1379,8 @@ static void *reader(void *v)
     int64_t have = -1;
     double fgs = 0;
     float ms[2] = {0, 0};
-    int k = 0, n = 0;
-    for (int64_t i = 0; i < r->nt && !(r->dry && r->nrun + n >= r->dry); i++) {
+    int k = 0, n = 0, sent = 0;
+    for (int64_t i = 0; i < r->nt && !(r->dry && sent >= r->dry); i++) {
         const tile *t = r->t + i;
         slot *s = &r->s[k];
         if (!n && !wait_st(r, s, 0)) goto out;
@@ -1381,7 +1394,7 @@ static void *reader(void *v)
         }
         if (fgs <= r->minfg) { r->nskip++; continue; }
         orient_u8(raw, s->u + n * S3, S, t->k, 0);
-        s->ms[2 * n] = ms[0], s->ms[2 * n + 1] = ms[1], s->t[n++] = *t;
+        s->ms[2 * n] = ms[0], s->ms[2 * n + 1] = ms[1], s->t[n++] = *t, sent++;
         if (n == r->B) s->n = n, set_st(r, s, 1), k = (k + 1) % SLOTS, n = 0;
     }
     if (n) r->s[k].n = n, set_st(r, &r->s[k], 1), k = (k + 1) % SLOTS;
@@ -1390,15 +1403,18 @@ out:
     if (own != raw) free(own);
     return free(raw), nullptr;
 }
+/* the batches w, w + WRITERS, ..: a tile is .03 s of sines on one core, and a net of .015 s waited for a single writer half its time. The
+   files are written as they come, the table's rows in the tiles' order */
+typedef struct { run *r; int w; } wjob;
 static void *writer(void *v)
 {
-    run *r = v;
+    run *r = ((wjob *)v)->r;
     const int64_t Q = r->Q, Q3 = Q * Q * Q;
     float *ph = xm(4 * (size_t)H3), *phq = xm(4 * (size_t)Q3);
     uint8_t *bq = xm((size_t)Q3), *fq = xm((size_t)Q3), *b = xm((size_t)H3), *f = xm((size_t)H3);
     int16_t *q = xm(2 * (size_t)H3);
-    for (int k = 0;; k = (k + 1) % SLOTS) {
-        slot *s = &r->s[k];
+    for (int64_t j = ((wjob *)v)->w;; j += WRITERS) {
+        slot *s = &r->s[j % SLOTS];
         if (!wait_st(r, s, 2) || !s->n) break;
         for (int i = 0; i < s->n; i++) {
             const tile *t = s->t + i;
@@ -1411,10 +1427,11 @@ static void *writer(void *v)
             const uint8_t *bo = b, *fo = f;
             if (Q != H) resample_f(ph, H, phq, Q), resample_u8(b, H, bq, Q), resample_u8(f, H, fq, Q), po = phq, bo = bq, fo = fq;   /* (the mask's 0 and 1: 1 where half the cell or more) */
             for (int64_t j = 0; j < Q3; j++) q[j] = (int16_t)lrintf(fminf(fmaxf(po[j] - c, -15.9f), 15.9f) * 2048);
-            r->nrun++;
-            if (!r->dry && put(r, t, q, bo, fo)) { fprintf(stderr, "cube: cannot write tile %lld\n", (long long)t->idx), set_st(r, s, -1); goto out; }
+            if (!r->dry && put_file(r, t, q, bo, fo)) { fprintf(stderr, "cube: cannot write tile %lld\n", (long long)t->idx), set_st(r, s, -1); goto out; }
         }
-        set_st(r, s, 0);
+        if (!my_row(r, j, 0)) break;
+        for (int i = 0; i < s->n; i++) r->nrun++, trow(r, s->t + i);
+        my_row(r, j, 1), set_st(r, s, 0);
     }
 out:
     free(ph), free(q), free(b), free(f), free(phq), free(bq), free(fq);
@@ -1587,8 +1604,10 @@ static int cmd_tiles(int argc, char **argv)
             s->u = nt_host_alloc((size_t)(r.B * S3)), s->ph = nt_host_alloc(4 * (size_t)(r.B * H3)), s->bd = nt_host_alloc((size_t)(r.B * H3)), s->fg = nt_host_alloc((size_t)(r.B * H3));
             memset(s->u, 0, (size_t)(r.B * S3));
         }
-        pthread_t rt, wt;
-        if (pthread_create(&rt, nullptr, reader, &r) || pthread_create(&wt, nullptr, writer, &r)) die("no thread", nullptr);
+        pthread_t rt, wt[WRITERS];
+        wjob wj[WRITERS];
+        if (pthread_create(&rt, nullptr, reader, &r)) die("no thread", nullptr);
+        for (int w = 0; w < WRITERS; w++) { wj[w] = (wjob){&r, w}; if (pthread_create(&wt[w], nullptr, writer, &wj[w])) die("no thread", nullptr); }
         double t1 = 0;
         int64_t steps = 0;
         slot *fly = nullptr;
@@ -1598,10 +1617,11 @@ static int cmd_tiles(int argc, char **argv)
             if (s->n) launch(&r, s); else nt_sync();
             if (fly) { nt_out_u8_done(fly->bd), nt_out_u8_done(fly->fg), set_st(&r, fly, 2); if (++steps == 1) t1 = now(); }   /* (the first step compiles) */
             fly = s->n ? s : nullptr;
-            if (!s->n) { set_st(&r, s, 2); break; }
+            if (!s->n) { pthread_mutex_lock(&r.mu), r.end = 1, pthread_cond_broadcast(&r.cv), pthread_mutex_unlock(&r.mu); break; }
         }
         const double t2 = now();
-        pthread_join(rt, nullptr), pthread_join(wt, nullptr);
+        pthread_join(rt, nullptr);
+        for (int w = 0; w < WRITERS; w++) pthread_join(wt[w], nullptr);
         if (r.fail) return 1;
         printf("cube tiles: %lld tiles run, %lld kept, %lld nearly empty; %.3f s a tile after the first step\n", (long long)r.nrun, (long long)r.nkeep, (long long)r.nskip, steps > 1 ? (t2 - t1) / (double)((steps - 1) * r.B) : 0);
     }

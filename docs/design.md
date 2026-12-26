@@ -62,9 +62,20 @@ Two parts, both unable to make a crossing:
    | real, 91 boxes | 5 | 6 | 10 | 16 | 30 | 39 | .92 | .35 |
    | before: `bend 1`, `bend_mm .55`, 6 boxes | 12 | 18 | 31 | 50 | 84 | 56 | 1.47 | .64 |
    | no bends, the crush alone, 6 boxes | 3 | 3 | 5 | 9 | 14 | 14 | .57 | .43 |
-   | now: `bend .65`, `bend_mm 1.4`, 6 boxes | 4 | 3 | 6 | 12 | 31 | 35 | .72 | .61 |
+   | `bend .65`, `bend_mm 1.4`, 6 boxes | 4 | 3 | 6 | 12 | 31 | 35 | .72 | .61 |
 
    Still wrong: too smooth under .6 mm, and neighbours bend too much alike. `bend 1` with `bend_mm .55` gives the old drawing. Boxes of the sets `frayed` and `pressed` have the old waves.
+   *Weaker again the same day.* On whole sections (`tools/ground.py`) our sheets turned every 1 to 2 mm, real ones run on for 3. Half of that was the bends' doing: neighbours bend alike, .61 against .35, so a pack swings as one. The crushed roll 214 drawn with other strengths:
+
+   | the way along a sheet until it has turned by 15 degrees, mm | middle | longest tenth | bend in the outer half, 1/mm | tighter than 2 mm |
+   |---|---|---|---|---|
+   | real, 28 scans: middle (a sixth below, above) | 3.0 (2.1, 4.1) | 7.9 (6.1, 11.8) | .17 (.15, .20) | .12 (.09, .14) |
+   | drawn plain, without leaves and press | 5.1 | 9.0 | .09 - .12 | .07 |
+   | `bend .65` | 1.8 | 3.8 | .23 - .24 | .17 |
+   | `bend .15` (kept) | 2.6 | 5.8 | .14 - .16 | .07 |
+   | `bend 0` | 2.7 | 6.0 | .14 - .15 | .07 |
+
+   So the fine bends of single sheets (the table above, under 1 mm) are too weak now. They can come back when neighbours bend each their own way.
    **`cross` does not judge the bends**: the leaves above are those before them. That a sample falls in one leaf only rests on the map being one to one, which `tests/fray_check.cu` tests on random places (back within .0001 mm, least volume .18, never turned over). As a check on top, `render --leaves-bent` writes the corners after the bends: in three boxes of 128 voxels, 1,234 quads reach into them and none cross there. More than .6 mm outside a box some do: neighbours have not all been gathered there, and nothing is drawn.
 
 Labels: a leaf keeps T, u, v and w of its sheet, w counted through papyrus alone. T runs on without a step inside a sheet and through its own air, and in the gap goes on to the next sheet's; where a strand lies against the next sheet T has a true step. There `see` stays what the contrast is, and the mask says so: `PARTED` on papyrus is a leaf come away from its sheet, with a touch bit one that lies against the neighbour. In crumbled places, where sheets are pressed together beyond telling, `see` goes to 0.
@@ -175,6 +186,13 @@ The first row is a first try, with less pad. 101 and 103 had their thickness and
 | real, five scans | .55/.94/1.54 | 1.21/1.74 |
 
 `tools/pitch.py` follows single lines and reads wider than `tools/evenness.py`, which takes the middle over a window: the kept row is .70/1.05/1.65 and 1.26/1.64 there. Two mends came with it. The papyrus is now thinned only where it does not fit at its own thickness; before, the thick contact layers were fitted and the papyrus shrank with them, by a fifth in places. And a stretched edge grows a hundred times as stiff past 3.5 %, ten times past 2 % as before: seed 115 had an edge 7.2 % longer than it came, now 3.8 %, with the same spacing; 116 to 119 end at 3.6 to 3.8 % too.
+
+**Pressed on between plates** (26 December 2026). Rolls crushed so were ovals, loose all over: .55 of the section papyrus where real scrolls have .69, and what is open lay spread evenly; real scrolls have straight packs of sheets with their open ground at the core and in the corners. So a crushed roll is pressed once more (`crush --again`), by flat plates, with other words. What each of them mends, seen on whole sections:
+
+- *Less push.* The plates first took a tenth to a fifth of the section away. The sheet keeps its length, so what was too long rippled, every one to two millimetres. Now `tools/rolls.py` measures the crushed roll: the sheets as thick as they shall lie fill at most .87 of the section, and the plates push to .95, taking a tenth of it at most (211, by .17: the longest tenth of straight runs from 7.2 to 4.5 mm).
+- *Sheets not under some 150 um* (`--least`, by roll): touching sheets had been squeezed to 100 to 120 um from middle to middle, real ones lie 130 to 165. They grow into the gaps beside them, slowly, and the papyrus is written thicker by as much; now 118 to 140 in the middle.
+- *The waves go out first* (`--iron`, `--rigid`, `--yield`). The first press leaves waves of 1 to 2 mm in every sheet, set there by the crinkles its loads add. Over 100 steps the sheet's rest shape goes over to its own mean over 3 to 4 mm to either side, the sheet is six times as stiff where it lies straight, and as soft as before where it has bent beyond .6 per mm: so it runs straight, and what is too long goes into few sharp creases that whole packs share. Over 40 steps, with 6 mm, edges came out 11 % longer.
+- *Pressed flatter, not rounder.* Plates that push the narrow way, as measured on the crushed roll, leave the flanks straight. Another way, or three of them at a time, they push the flanks together and those ripple (218, 56 degrees off: the longest tenth of straight runs from 7.8 to 3.3 mm; 213, 212, 206); so six in ten are pressed flatter, three in ten shrink evenly, and few get three plates.
 
 **Leaning.** In 94 real boxes 22 % of the papyrus leans over 45 degrees by its grey values' gradients, in 93 of ours 10 %. Four of five rolls now get a leaning load of 25 to 85 degrees, some a second one another way; before it was every second one, 15 to 75.
 

@@ -4,6 +4,7 @@ One file type for scrolls, `NAME.scr` (`include/scroll.h`), and one for boxes. C
 
     roll   OUT.scr  --seed N [--like KIND] [--mm-high H --radius R --pad F ..]   a rolled scroll, not crushed; --pad: for sheets F times as thick as their papyrus
     crush  IN.scr OUT.scr --seed N [--loads ..] [--pad F] [--uneven S]               pressed; points move, thickness gives, T stays. --pad: takes one rolled so, writes the papyrus' thickness
+    crush  IN.scr OUT.scr .. --again ROLLED.scr [--iron MM --rigid R --yield K --least MM --most R] --loads ..   IN, crushed from ROLLED with the same --seed, --pad and --uneven, pressed on
     breakup IN.scr OUT.scr --seed N [--damage ..]                            cracks, holes, flakes, parted layers, fusing
     cross  IN.scr                                                            exact test: prints crossings, exit 1 if any
     render IN.scr OUTDIR --um 9.6|2.4 --org Z,Y,X --n NZ,NY,NX [--style FILE --seed N] [--labels 1]

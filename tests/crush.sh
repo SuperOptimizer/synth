@@ -45,6 +45,17 @@ c "pressed as thick sheets, with pockets" $O/s.scr $P --rest 60 --pad 1.3; cp $O
 "${PYTHON:-python3}" tests/crushstat.py $O/s.scr $O/x.scr --pockets $O/b.scr 1.3 || { echo "FAILED: pockets"; exit 1; }
 out/crush $O/s.scr $O/x.scr --seed 1 --loads side=.4:angle=30:$F --rest 60 --pad 1.6 > /dev/null; out/crush $O/s.scr $O/y.scr --seed 1 --loads side=.4:angle=30:$F --rest 60 --pad 1.6 --uneven 0 > /dev/null
 "${PYTHON:-python3}" tests/crushstat.py $O/s.scr $O/x.scr --uneven $O/y.scr || { echo "FAILED: uneven sheets"; exit 1; }
+# pressed on (--again): taken up again as it was left; the bends it lies in are its rest shape now, so the four turns ease by a part of the .24 mm between them. And between three faces that are not parallel
+out/crush $O/x.scr $O/y.scr --seed 1 --pad 1.6 --again $O/s.scr --loads settle=1e-9:steps=1:$F --rest 10 > /dev/null
+"${PYTHON:-python3}" -c "
+import numpy as np, sys
+f = lambda p: np.fromfile(p, '<f4', 3 * int(np.prod(np.fromfile(p, '<i8', 2, offset=16))), offset=256).reshape(-1, 3)
+d = np.linalg.norm(f(sys.argv[1]) - f(sys.argv[2]), axis=1); assert np.median(d) < .06 and d.max() < .3, (np.median(d), d.max()); print(f'ok: pressed on by nothing it moves {1000 * np.median(d):.1f} um, {1000 * d.max():.0f} at most')" $O/x.scr $O/y.scr || { echo "FAILED: pressed on by nothing"; exit 1; }
+c "pressed on between three faces" $O/x.scr side=.2:angle=20:wedge=60:$F,side=.2:angle=140:wedge=60:$F,side=.2:angle=260:wedge=60:$F --again $O/s.scr --rest 60 --pad 1.6 --most 1
+A="--again $O/s.scr --rest 60 --pad 1.6 --most 1.1 --least .2 --iron 2 --rigid 6 --yield .5"; Q=settle=1e-9:steps=10:$F,side=.1:angle=30:$F
+c "pressed on, the waves taken out first" $O/x.scr $Q $A; cp $O/b.scr $O/ironed.scr
+out/crush $O/x.scr $O/b.scr --seed 1 --loads $Q $A --ckpt $O/ck --stop 4 > /dev/null || true; out/crush $O/x.scr $O/b.scr --seed 1 $A --resume $O/ck > /dev/null
+cmp $O/b.scr $O/ironed.scr; echo "ok: stopped while the waves go out and gone on: the same bytes"
 out/crush $O/s.scr $O/b.scr --seed 1 --loads $P --rest 60 --pad 1.3 --ckpt $O/ck --stop 14 > /dev/null || true; out/crush $O/s.scr $O/b.scr --resume $O/ck > /dev/null
 cmp $O/b.scr $O/once.scr; echo "ok: stopped among the pockets and gone on: the same bytes"
 c "crinkled, then leaning" $O/s.scr side=.3:angle=0:crinkle=.3,lean=50:angle=0:z=.5 --rest 60
