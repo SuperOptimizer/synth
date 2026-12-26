@@ -77,11 +77,12 @@ def tiles(d): return np.concatenate([np.loadtxt(f, comments=("i", "#"), dtype=fl
 def phase(d, i): b = np.fromfile(f"{d}/t{i:07d}.bin", np.uint8); h = round((len(b) / 4) ** (1 / 3)); return b[:2 * h ** 3].view("<i2").reshape(h, h, h).astype(np.float32) / 2048
 WALK = 64   # voxels: 3 - 5 turns
 MANY = {"PHerc1667": (13, 18, 23)}   # published segments that go round five times under one number: which turn a point is on is not known
-def judge(d, org, it, sp, dirs):   # one rung. d: fib.npz (and sheets.npz); org: the box's first voxel; it: (name, tiles); sp: the sheets' spacing, voxels; dirs(p): the CT's own normal at box voxels p
+SHEET = ("H60", "H120", "V60", "V120")
+def judge(d, org, it, sp, dirs, mul=None):   # one rung. mul: what each net's phase is multiplied by first. d: fib.npz (and sheets.npz); org: the box's first voxel; it: (name, tiles); sp: the sheets' spacing, voxels; dirs(p): the CT's own normal at box voxels p
     F = np.load(d + "/fib.npz"); P, O, fam = F["pts"] - org, F["off"], F["fam"]; fid = np.repeat(np.arange(len(O) - 1), np.diff(O)); G = np.load(d + "/sheets.npz") if os.path.exists(d + "/sheets.npz") else None; rng = np.random.default_rng(1); names = [n for n, _ in it] + ["distance"]; R = {}
     T = [t for t in tiles(it[0][1]) if all(os.path.exists(f"{p}/t{t[0]:07d}.bin") for _, p in it)]; miss = sum(len(tiles(p)) != len(T) for _, p in it); grad = [[] for _ in it]
     for t in T:
-        V = [phase(p, t[0]) for _, p in it]; h = V[0].shape[0]; o = t[4:7]; at = lambda q: [map_coordinates(x, ((q - o) / 2 - .25).T, order=1, mode="nearest") for x in V]; inn = lambda q: ((q >= o + 1) & (q < o + 2 * h - 2)).all(1); blk = (t[1], t[2] // 2, t[3] // 2)   # what is resampled for the errors: 2 x 2 neighbouring tiles
+        V = [phase(p, t[0]) * m for (_, p), m in zip(it, mul or [1] * len(it))]; h = V[0].shape[0]; o = t[4:7]; at = lambda q: [map_coordinates(x, ((q - o) / 2 - .25).T, order=1, mode="nearest") for x in V]; inn = lambda q: ((q >= o + 1) & (q < o + 2 * h - 2)).all(1); blk = (t[1], t[2] // 2, t[3] // 2)   # what is resampled for the errors: 2 x 2 neighbouring tiles
         j = np.flatnonzero(inn(P))
         for L in (10, 20):   # on one sheet: two points of one fibre, 60 and 120 voxels apart along it
             k = np.searchsorted(j, j + L); a = np.flatnonzero(k < len(j)); a = a[j[k[a]] == j[a] + L]; a = a[fid[j[a]] == fid[j[k[a]]]]
@@ -107,10 +108,15 @@ def judge(d, org, it, sp, dirs):   # one rung. d: fib.npz (and sheets.npz); org:
     for q, r in R.items():
         X = np.array([np.sum(v, 0) for v in r.values()], float); B = rng.integers(0, len(X), (1000, len(X))); s = X[B].sum(1); s = s[:, 1:] / np.maximum(s[:, :1], 1); m = X[:, 1:].sum(0) / X[:, 0].sum(); out[q] = {"pairs": int(X[:, 0].sum()), "blocks": len(X), "share": m.tolist(), "err": s.std(0).tolist(), "diff": (m - m[0]).tolist(), "differr": (s - s[:, :1]).std(0).tolist()}
     return out
+def equal(d, r, it, o):   # the second reading: every net's phase stretched until it counts one turn from a fibre to the next that runs the same way (tools/turns.py), then one sheet once more. A phase pressed flat gains nothing here
+    import turns
+    c = turns.count(d, r, it, False)["same"]; g = judge(d, np.array([int(r[c]) for c in "zyx"]), it, float(r["spacing"]), ctdirs(d, tuple(int(r[c]) for c in ("nz", "ny", "nx"))), [1 / max(t, .05) for t in c["turns"]]); o["next"] = {k: c[k] for k in ("pairs", "blocks", "turns", "err")}; o["equal"] = {q: g[q] for q in SHEET if q in g}
 def tell(nm, o):
     print(f"\n{nm}: {o['tiles']} tiles" + (f"; {o['missing']} of the nets have others too" if o["missing"] else ""))
+    if "next" in o: print("  turns from a fibre to the next its way, truly 1: " + "; ".join(f"{n} {k:.2f}+-{e:.2f}" for n, k, e in zip(o["names"], o["next"]["turns"], o["next"]["err"])))
     for q, t in (("H60", "one sheet, round, 60"), ("H120", "one sheet, round, 120"), ("V60", "one sheet, along, 60"), ("V120", "one sheet, along, 120"), ("turns", "two sheets, turns apart")):
-        if q in o: r = o[q]; print(f"  {t:26s}{r['pairs']:9d} pairs, {r['blocks']:2d} blocks: wrong " + "; ".join(f"{n} {a:.4f}+-{e:.4f}" + (f" ({d:+.4f}+-{f:.4f})" if i else "") for i, (n, a, e, d, f) in enumerate(zip(o["names"], r["share"], r["err"], r["diff"], r["differr"]))))
+        for t, r in ((t, o.get(q)), ("   with equal turns", o.get("equal", {}).get(q))):
+            if r: print(f"  {t:26s}{r['pairs']:9d} pairs, {r['blocks']:2d} blocks: wrong " + "; ".join(f"{n} {a:.4f}+-{e:.4f}" + (f" ({d:+.4f}+-{f:.4f})" if i else "") for i, (n, a, e, d, f) in enumerate(zip(o["names"], r["share"], r["err"], r["diff"], r["differr"]))))
     if "kept" in o: print("  turns kept" + ("" if "turns" in o else f", on {WALK} voxels along the normal") + ": " + "; ".join(f"{n} {k:.2f}" for n, k in zip(o["names"], o["kept"]["share"])))
     print("  phase's step x the CT's spacing: " + "; ".join(f"{n} {k:.2f}" for n, k in zip(o["names"], o["step"])))
 def rung(o, i):   # net i against the first, on one rung: +1 won, -1 lost, -2 lost by more than a quarter of the first's figure or by losing the turns, 0 neither
@@ -120,11 +126,14 @@ def rung(o, i):   # net i against the first, on one rung: +1 won, -1 lost, -2 lo
     if far and all(w) and not any(down): return 1
     if far and all(l) and not any(up): return -2 if any(o[q]["share"][i] > 1.25 * o[q]["share"][0] for q in far) else -1
     return 0
-def verdict(J, say=True):   # {net: +1 the ladder won, -1 lost, 0 neither}, against the first
+def verdict(J, say=True, eq=False):   # {net: +1 the ladder won, -1 lost, 0 neither}, against the first. eq: by the second reading, which decides nothing
+    if eq: J = {k: {**o, **o["equal"]} for k, o in J.items() if "equal" in o}
+    if not J: return {}
     V = {}; names = next(iter(J.values()))["names"]
     for n in names[1:]:
         r = {k: rung(o, o["names"].index(n)) for k, o in J.items() if n in o["names"] and o["names"][0] == names[0]}; w, l = sum(v > 0 for v in r.values()), sum(v < 0 for v in r.values()); V[n] = 1 if w > l and -2 not in r.values() else -1 if l > w else 0
-        if say: print(f"verdict: {n} against {names[0]}: " + ", ".join(f"{k} {({1: 'won', 0: 'even', -1: 'lost', -2: 'LOST'})[v]}" for k, v in r.items()) + f": the ladder is {({1: 'won', 0: 'not won', -1: 'lost'})[V[n]]}" + ("" if len(r) == len(rows()) else f" (only {len(r)} of {len(rows())} rungs)"))
+        if say: print(("with equal turns: " if eq else "verdict: ") + f"{n} against {names[0]}: " + ", ".join(f"{k} {({1: 'won', 0: 'even', -1: 'lost', -2: 'LOST'})[v]}" for k, v in r.items()) + f": the ladder is {({1: 'won', 0: 'not won', -1: 'lost'})[V[n]]}" + ("" if len(r) == len(rows()) else f" (only {len(r)} of {len(rows())} rungs)"))
+    if say and not eq: verdict(J, eq=True)
     return V
 def ctdirs(d, n):
     from measure import Dirs
@@ -149,7 +158,7 @@ def main():
             if only and r["name"] not in only.split(","): continue
             d = f"{A[1]}/{r['name']}"; have = [(n, f"{p}/{r['name']}") for n, p in it if os.path.isdir(f"{p}/{r['name']}")]
             if not have: continue
-            J[r["name"]] = o = judge(d, np.array([int(r[c]) for c in "zyx"]), have, float(r["spacing"]), ctdirs(d, tuple(int(r[c]) for c in ("nz", "ny", "nx")))); tell(r["name"], o)
+            J[r["name"]] = o = judge(d, np.array([int(r[c]) for c in "zyx"]), have, float(r["spacing"]), ctdirs(d, tuple(int(r[c]) for c in ("nz", "ny", "nx")))); equal(d, r, have, o); tell(r["name"], o)
         if J: print(); verdict(J)
         if js: json.dump(J, open(js, "w"), indent=1)
     elif A[:1] == ["verdict"] and len(A) == 2: verdict(json.load(open(A[1])))
@@ -162,6 +171,8 @@ def main():
         for nm, ph in (("true", x), ("turned", 7 - x), ("flat", 0 * x), ("slip", x + 1.2 * (zz > 96)), ("lost", x * .5), ("zigzag", .49 * np.abs((x / .7) % 2 - 1))):
             os.makedirs(f"{t}/{nm}"); open(f"{t}/{nm}/tiles.tsv", "w").write("idx gz gy gx oz oy ox\n0 0 0 0 0 0 0\n"); b = np.zeros(ph.size * 4, np.uint8); b[:2 * ph.size] = np.rint(ph * 2048).astype("<i2").ravel().view(np.uint8); b.tofile(f"{t}/{nm}/t0000000.bin")
         N = ("true", "turned", "flat", "slip", "lost", "zigzag"); o = judge(t, org, [(n, f"{t}/{n}") for n in N], sp, lambda p: np.tile([0., 0, 1], (len(p), 1))); tell("test", o); s = lambda k: np.array(o[k]["share"]); ok = s("V120")[[0, 1, 2, 5, 6]].max() == 0 and s("V120")[3] == 1 and abs(s("V60")[3] - 10 / 19) < 1e-6 and s("H120").max() == 0 and s("turns")[[0, 1, 6]].max() == 0 and s("turns")[2] == 1 and s("turns")[3] > .2 and s("turns")[4] > .7 and abs(s("kept")[[0, 1, 6]] - 1).max() < .01 and abs(s("kept")[4] - .5) < .01 and abs(s("kept")[2]) < .01
+        lean = lambda n: [(n, f"{t}/{n}")]; ph = x * .4 + .45 * (zz > 96); b = np.zeros(ph.size * 4, np.uint8); os.makedirs(f"{t}/squashed"); shutil.copy(f"{t}/true/tiles.tsv", f"{t}/squashed"); b[:2 * ph.size] = np.rint(ph * 2048).astype("<i2").ravel().view(np.uint8); b.tofile(f"{t}/squashed/t0000000.bin")   # a slip hidden by a phase pressed flat: seen once the turns are made equal
+        up = lambda p: np.tile([0., 0, 1], (len(p), 1)); ok &= judge(t, org, lean("squashed"), sp, up)["V120"]["share"][0] == 0 and judge(t, org, lean("squashed"), sp, up, [1 / .4])["V120"]["share"][0] == 1
         # without windings to go by (rungs 3 to 5): a phase that never counts a turn loses, though it is right on every fibre; and the rule itself, on figures made up for it
         os.remove(t + "/sheets.npz"); o2 = judge(t, org, [(n, f"{t}/{n}") for n in N], sp, lambda p: np.tile([0., 0, 1], (len(p), 1))); tell("no windings", o2); k = np.array(o2["kept"]["share"]); g = [rung(o2, i) for i in range(1, len(N))]
         ok &= abs(k[[0, 1, 6]] - 1).max() < .03 and k[2] < .01 and k[5] < .2 and abs(k[4] - .5) < .02 and g[0] == 0 and g[1] == g[3] == g[4] == -2
