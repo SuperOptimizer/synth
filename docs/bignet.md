@@ -30,6 +30,20 @@ Found on 25 December from Adam's own averages in the trial's files, after the in
 
 What the attention blocks add grows with nothing to hold it, and there was no norm between them and the last layer: in the stuck net 1/32 left the attention at a size (rms) of 14, came up to 1/16 at 27 with a mean of -14, and met a way down of size .7. A silu passes next to nothing on from so far below zero, the way down's own findings drown in the sum, and the gradients fade until eps holds them. (Last row: one or two windows of training scrolls.) The sum lay below zero in the small nets as well: they did not stand still, but what they found at 1/32 may have come up through its phase map alone. The net with plain blocks at the bottom had none of it, and was the least stuck of the three that began at 512^3.
 
+What that cost, by `bignet parts`: next sheets wrong with a part taken out (8 windows of the two unseen scrolls at 512^3, 16 at the smaller sides, every other one with unreadable blobs; the windows differ between the sides, so compare down a column, not across):
+
+| | 128^3 | 128^3, then 256^3 | 128^3, then 512^3 | 512^3 | 512^3 going on |
+|---|---|---|---|---|---|
+| nothing taken out | .02 | .04 | .09 | .57 | .54 |
+| the attention | .73 | .87 | .94 | .99 | 1.00 |
+| the coarsest phase map (`p4`) | .73 | .89 | .94 | 1.00 | 1.00 |
+| up to 1/16 | .16 | .23 | .17 | .57 | .54 |
+| the way down's part at 1/16 | .03 | .04 | .11 | .57 | .54 |
+| up to 1/8 | .34 | .18 | .21 | .57 | .54 |
+| up to 1/4 | .03 | .05 | .10 | .58 | .54 |
+
+In the two nets begun at 512^3 the whole way up was dead: all they said was the coarsest phase map. In the others it worked, but the way down's findings at 1/16 were drowned in every one. The attention was never the dead part. And in none did the turns need the levels at 1/4 and 1/2 (surfaces were not looked at).
+
 The mend, on for every new net:
 - **`--norms 5`:** each cell normalised by its own channels in front of every change of level on the way up (1), and behind the attention (4). A norm and a silu after the first layer (2) made no difference and costs 1.2 GB at 512^3. A net's `net.txt` says which it has; older files say nothing and have none.
 - **`--eps 1e-15`** for Adam.
@@ -45,7 +59,18 @@ Short runs from random weights at 2.4 um (512^3, batch 1, six boxes, 850 steps, 
 | `--norms 3` | .81, .90 | .18, .15 |
 | `--norms 5 --eps 1e-15` | .88, .83 | .17, .16 |
 
-So the norms help from the start; which of them is best cannot be told from this. No part of the mended net had a gradient under 1e-8, and every one moved. In 850 steps none of the old net's did either: in the trial that took longer.
+So the norms help from the start; which of them is best cannot be told from this. The fault itself takes longer to show. 3,000 steps, the same way, on an RTX 5060 Ti (6 boxes of 1152^3 from 3 rolls, 3 of them with pressed places):
+
+| at step 3,000 | seed 1, mended | as it was | seed 2, mended | as it was |
+|---|---|---|---|---|
+| the block at 1/32 (`d4`), under 1e-8 (under 1e-7), % | 0 (17) | 13 (75) | 0 (12) | 22 (91) |
+| the sum in front of it: size (mean) | 3.6 (.5) | 13 (-11) | 4.3 (.8) | 13 (-11) |
+| the turns' loss, of a constant answer's, last 500 steps | .57 | .79 | .62 | .65 |
+| the direction's loss | .15 | .20 | .15 | .24 |
+
+The old net's block goes from about step 1,700 on. In the mended net everything keeps moving; the weakest are the first weights of the attention's feed-forward layers, of which up to 20 % lay under 1e-8 at one time in seed 1, 6 % in seed 2 and 8 % in a third run on the first six boxes. That is what `--eps 1e-15` is for.
+
+**The trial's stuck arm once more** with the mend, the same 32 boxes, seed and settings, so far to step 729 (the laptop again): the turns' loss over steps 500 to 729 is 22.8 against 25.7 then, the direction's .30 against .45. It learns from nothing at 512^3; how far is not known yet.
 
 ## The trial (one RTX 5090, 32 training boxes of 8 crushed scrolls, not frayed; judged on 2 other scrolls)
 
