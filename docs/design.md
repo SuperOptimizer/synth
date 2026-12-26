@@ -296,6 +296,41 @@ Two aims pulled against each other: at 9.6 um solid places were too even (.98 fo
 
 At 2.4 um, twelve fully pressed places of four rolls: air under .08 in 12 of 12 (wanted 6), the pattern 120 um on .11 (.16 +- .05), 240 um on .02 (.03 +- .05), the fibres' change .45 (about .55, none over .7), grey steps 9.25 (8 +- 3). What still misses: seams are faint too often, since the dark dots that cut them are gone.
 
+**Layers that lead off the sheet** (`askew`, um per mm; 0 by default, in no list yet; 26 December 2026). In solid real papyrus the layers one sees often do not keep to the sheet: over 1.15 mm they lead off it by more than half a spacing in 4 of 10 places, in the drawing above in 1 of 10 (docs/next.md). Every fibre, lens and shade was a function of its own sheet's coordinates, so it could not be otherwise.
+
+- *One depth for the whole pack:* turn plus depth in the sheet. It runs on without a step where one sheet lies on the next. A slow wave of the place (cells of `askew_mm` in all three ways) is added to it, whose slope is `askew`, the root of the mean square; `askew_fine` adds a short one, `askew_spread` makes both steeper here and flatter there.
+- *What follows it:* broad shades of 35, 70 and 140 um, the short lenses and their swarms, the dense plies, all read by place and by that depth, so both sides of a seam read the same and a shade goes on into the next sheet. A fine fibre is still read in its sheet's coordinates, at the lifted depth, and ends where the ply does, for the next ply's fibres run the other way.
+- *What does not:* the seams, the gaps, the sheets, the fibres' ways and every label. They come from the geometry, before any grey is drawn. **The label follows the sheet, not the layers:** T, phase, depth, normals and `see` are the same bytes with and without it, in all 48 boxes tried and in tests/fray.sh; in `m` only the marks for holes move, with the lenses. At 0 the picture too is the same bytes as before.
+- *Only in pressed ground* drawn with `press_faint` over 0, fading out with the press.
+
+- *It is another noise too.* Any `askew` over 0 reads shades and lenses by place and not by sheet, and adds a factor for the broad shades. That alone, without a slope (`askew .01`), makes lines .1 mm on more alike (.253 to .286) and the greys wider (.91 to .97), and changes a voxel by 7 greys in the mean. So a drawing with a slope is to be set beside one with `askew .01`, not beside one with 0. The first reading here did the latter; it was put right with a control.
+
+48 boxes of 203 and 216, same seeds, waves of 2.5 mm, layers smoothed by 96 um, % of ways that lead off by over half a spacing (65 um per mm is just that):
+
+| `askew` | solid (seam over .47) | loose | seams over .47 |
+|---|---|---|---|
+| 0 | 9 +- 2 | 3 | 36 |
+| .01 | 6 | - | - |
+| 50 | 19 +- 3 | 12 +- 3 | 35 |
+| 100 | 38 +- 4 | 23 +- 4 | 36 |
+
+Against `askew .01`, paired by box: at 50 greys, lines and shades stay but for lines .4 mm on (-.007 +- .003 on .078). At 100 the greys stay, lines .1 and .4 mm on fall by .010 +- .003 and .021 +- .003 (on .286 and .078; the straight drawing has .253 and .058, real papyrus .27 and .050), and shades of 30, 60 and 120 um get 4 to 8 % weaker in the fullest places. Nets read them so (one sheet wrong in 1.15 mm, % of the solid ways, docs/next.md): ours 9 at .01, 23 at 50, 41 at 100; WSM v3 2, 4 and 9. By the rule written before, the test is open in name, as lines moved between .01 and 100.
+
+*How steep real layers are* was measured on 40 boxes of 20 scrolls outside the ladder along traced fibres (docs/next.md). They waver more over short ways than one wave of 2.5 mm does, and boxes differ little. `askew 60`, `askew_mm 1.5`, `askew_fine 100`, `askew_spread 1`, the same for every box, was found by calculation (waves smoothed as the ruler does, plus the straight drawing's own slopes) and then drawn (`tools/presslist.py --askew 60,1.5,100,1`). Slope without its sign, um per mm, same ruler:
+
+| | 10 | 25 | 50 | 75 | 90 | 95 % |
+|---|---|---|---|---|---|---|
+| solid, .29 mm on, real | 14 | 36 | 79 | 142 | 226 | 299 |
+| ours, 96 boxes of 8 rolls | 10 | 27 | 61 | 120 | 204 | 277 |
+| solid, 1.15 mm on, real | 8 | 21 | 47 | 93 | 162 | 221 |
+| ours | 7 | 17 | 39 | 74 | 125 | 164 |
+| loose, 1.15 mm on, real | 6 | 15 | 34 | 62 | 99 | 129 |
+| ours | 5 | 12 | 26 | 51 | 88 | 121 |
+
+- The long part of the real slopes is left out: real layers go on leading the same way for over 2 mm, ours do not. Whether that is papyrus or the traces is not known.
+- The traces wander too, so the real rows are too steep by an unknown share; where WSM v3 holds the trace's sheet they are 42 and 134 in solid and 30 and 81 in loose places (middle and 90th, 1.15 mm).
+- Lines, shades and seams of this setting against real papyrus are not measured yet.
+
 ### Where real unrolls fail, measured
 
 Faults a centimetre of sheet followed, against the average place; unrolls made with WSM v3 (24 December 2026). The judges lean on networks themselves, and this says where faults are, not why.
