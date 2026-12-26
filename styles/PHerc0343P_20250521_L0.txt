@@ -33,3 +33,4 @@ press_way .2
 crooked 1
 holes 1.69
 fibres 1.7
+plates 1

@@ -20,6 +20,8 @@ out/bignet dump $T/l $T/d0 12 $W --side 96 --hot 0 --cut 0 --grey 0 > /dev/null;
 X="--side 96 --serve 3 --look 32 --lookum 76.8 --hotr 100,250 --hot .3 --scale .9,1.2"
 out/bignet dump $T/l $T/d1 3 $W $X > /dev/null; out/bignet dump $T/l $T/d2 3 $W $X > /dev/null; diff -r $T/d1 $T/d2 || fail "not the same windows again"; "$P" tests/big24.py marks $T/d1 3 3
 out/bignet dump $T/l $T/dk 2 $W --side 96 --keep 7 --look 32 --lookum 76.8 > /dev/null; "$P" tests/big24.py turns $T/dk 2 7
+# (--way: the way the fibres run, turned with the window)
+out/bignet dump $T/l $T/dw 2 $W --side 96 --keep 7 --hot 0 --way .5 > /dev/null; "$P" tests/big24.py way $T/dw 2 7
 # (--near: all else as it was, and it turns on the card with the rest)
 Y="--side 96 --serve 4 --hot 0 --scale .9,1.2"; out/bignet dump $T/l $T/e0 3 $W $Y > /dev/null; out/bignet dump $T/l $T/e1 3 $W $Y --near 1 --nearr 200,0 > /dev/null; "$P" tests/big24.py near $T/e0 $T/e1 3 4
 out/bignet dump $T/l $T/ek 1 $W --side 96 --keep 5 --near 1 --nearr 200,0 > /dev/null; "$P" tests/big24.py turns $T/ek 1 5
@@ -47,6 +49,10 @@ awk -F'\t' '$9 > 1e4 { bad = 1 } END { exit bad || NR != 40 }' $T/r1/train.tsv |
 # (--inb: other weights at the start, in the first layer's biases; the same ones when asked for again)
 for k in 0 .1 .1b; do out/bignet train $T/lp $T/i$k $W $N --side 96 --steps 2 --inb "${k%b}" > $T/i$k.log 2>&1 || { tail -5 $T/i$k.log; fail "train --inb"; }; cut -f1-8 $T/i$k/train.tsv > $T/i$k.t; done
 cmp $T/i.1.t $T/i.1b.t || fail "train --inb: not the same run again"; if cmp -s $T/i0.t $T/i.1.t; then fail "train --inb: changes nothing"; fi
+# (--way: one head more, made last; the first step's other losses are those without it, and what it learns goes down)
+out/bignet train $T/lp $T/y $W $N --side 96 --steps 150 --way .5 --val $T/vl --val-n 2 --val-every 150 > $T/y.log 2>&1 || { tail -5 $T/y.log; fail "train --way"; }
+[ "$(head -1 $T/y/train.tsv | cut -f3-8)" = "$(head -1 $T/i0/train.tsv | cut -f3-8)" ] || fail "--way: another start"; grep -q "^way .5\|^way 0.5" $T/y/net.txt || fail "--way: not in net.txt"
+awk '/fibres. way: loss/ { for (i = 1; i < NF; i++) if ($i == "loss") { v = $(i + 1) + 0; if (!n++) a = v } } END { print "the way: loss", a, "to", v; exit !(n > 2 && v < .8 * a) }' $T/y.log || fail "--way: learns nothing"
 # 5. the wide look: trains, is checked; the test of the window runs here too
 out/bignet train $T/lp $T/w $W $N --side 96 --look 32 --lookum 76.8 --steps 400 --val $T/vl --val-n 2 --val-every 400 > $T/w.log 2>&1 || { tail -5 $T/w.log; fail "the wide look"; }
 awk '/^val 400 net / { print; for (i = 1; i <= NF; i++) if ($i == "right") { ok = $(i + 1) > .95; exit } } END { exit !ok }' $T/w.log || fail "the next sheet is not found with a wide look"
@@ -71,4 +77,7 @@ out/bignet tiles $T/n/net.nwc $T/v/ct.u8 136 136 136 $T/vt --tile 64 --overlap 1
 "$P" tests/bigtiles.py $T/v $T/vt .95; "$P" tests/bigtiles.py $T/v $T/vt/t13 .95
 "$P" -c "import numpy as np; np.fromfile('$T/v/ct.u8', 'u1').reshape(68, 2, 68, 2, 68, 2).mean((1, 3, 5)).round().astype('u1').tofile('$T/v2.u8')"
 out/bignet tiles $T/n/net.nwc $T/v2.u8 68 68 68 $T/vu --tile 32 --overlap 8 --margin 4 --um 19.2 > $T/u.log 2>&1 || { tail -3 $T/u.log; fail "tiles of a coarser scan"; }; "$P" tests/bigtiles.py $T/v $T/vu .9; }
+# 7. a box of ours as a coarser scanner sees it: the way `tiles --um` brings a scan to the net's voxel, at the right place
+out/bignet enlarge --check || fail "enlarge: not the net's own way"
+"$P" tests/big24.py coarse $T/en; out/bignet enlarge $T/en/coarse $T/en/fine > /dev/null || fail enlarge; "$P" tests/big24.py enlarged $T/en
 echo "tests/bignet24.sh: ok"

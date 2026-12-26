@@ -177,7 +177,7 @@ HD float pressed_at(float press, int even, unsigned seed, f3 p)   /* 0 .. 1: whe
 HD float touch_at(float touch, unsigned seed, f3 mid)   /* 0 .. 1: where two sheets that lie near each other touch, over some tenths of a millimetre; mid: the middle of the gap, the same place seen from both */
 {
     if (!(touch > 0)) return 0;
-    const float n = .6f * noise3(mid.z / 1.3f + 800, mid.y / .55f + 800, mid.x / .55f + 800, seed + 597) + .4f * noise3(mid.z / .5f + 800, mid.y / .24f + 800, mid.x / .24f + 800, seed + 598);
+    const float n = .6f * noise3(mid.z / 1.8f + 800, mid.y / .8f + 800, mid.x / .8f + 800, seed + 597) + .4f * noise3(mid.z / .7f + 800, mid.y / .34f + 800, mid.x / .34f + 800, seed + 598);
     return clampf((n - (.80f - .30f * minf(touch, 1.5f))) * 9 + .5f, 0, 1);
 }
 HD float way_out(float press, int even, unsigned seed, f3 p, f3 du, f3 dv)   /* 0 .. 1: do the sheets come out of the pressed mass on both sides, within 1 mm along the sheet (du, dv: unit steps along it)? .5 mm away counts whole, 1 mm .6 */
@@ -197,8 +197,13 @@ HD float line_at(float line, unsigned s, int u, int v)   /* here to be seen, the
     const float n = .35f * wave2(u, 3000, v, 3000, s + 2) + .35f * wave2(u, 700, v, 700, s) + .3f * wave2(u, 220, v, 220, s + 1), lens = .6f * wave2(u, 420, v, 420, s + 3) + .4f * wave2(u, 170, v, 170, s + 4);
     return line * (clampf(2.6f * (n - .5f) + .42f, 0, 1) + clampf(6 * (lens - .64f), 0, 2));
 }
+/* `press_break`: the lines of a pressed place waver, stop and go on: over half of the way there is none. The one between two sheets is drawn from the middle of their gap, so both sides know of it, and the one inside a sheet from
+   its own place: the same draw, so that neither is the darker one. In solid places of real scans the two are alike (docs/design.md) */
+HD float broken_line(float n) { return clampf((n - .50f) * 8, 0, 1.6f); }
+HD float seam_at(unsigned seed, f3 mid) { return broken_line(.45f * noise3(mid.z / .9f + 700, mid.y / .9f + 700, mid.x / .9f + 700, seed + 584) + .33f * noise3(mid.z / .3f + 700, mid.y / .3f + 700, mid.x / .3f + 700, seed + 585) + .22f * noise3(mid.z / .11f + 700, mid.y / .11f + 700, mid.x / .11f + 700, seed + 586)); }
+HD float bond_at(unsigned s, int u, int v) { return broken_line(.45f * wave2(u, 900, v, 900, s) + .33f * wave2(u, 300, v, 300, s + 1) + .22f * wave2(u, 110, v, 110, s + 2)); }
 #define SWOLLEN 1.5f   /* times as thick as the .scr says, at most */
-HD stack stack_of(float fray, float lift, float full, unsigned seed, float t, float ply, float in, float out, float ruin, float tight, float tight2, float line, float bond, float closes, int even, int u, int v)   /* line: between two sheets, bond: the one inside a sheet, mm; even: both are drawn alike, one apiece and as wide as the same draw makes them, so that a pressed place does not say which is which; ply: air between the layers that the .scr has already */
+HD stack stack_of(float fray, float lift, float full, unsigned seed, float t, float ply, float in, float out, float ruin, float tight, float tight2, float line, float bond, const float *seam, float closes, int even, int u, int v)   /* seam: 0, or how much of the line there is on either side (seam_at); line: between two sheets, bond: the one inside a sheet, mm; even: both are drawn alike, one apiece and as wide as the same draw makes them, so that a pressed place does not say which is which; ply: air between the layers that the .scr has already */
 {
     stack k;
     const unsigned s = seed + 600;
@@ -220,7 +225,8 @@ HD stack stack_of(float fray, float lift, float full, unsigned seed, float t, fl
     /* lens-shaped openings stay in a dense mass, closing over some .1 mm: faster, and they end in walls, slower, and sheets touch for too long */
     const float fill = full > 0 ? clampf(1.9f * full - 2.6f * (.35f * wave2(u, 560, v, 560, s + 60) + .4f * wave2(u, 230, v, 230, s + 61) + .25f * wave2(u, 120, v, 120, s + 62)) + .5f, 0, 1) : 0;
     S += minf(maxf(2 * h - S + in + out, 0) * fill, maxf(SWOLLEN * t - S, 0));
-    const float at_bond = .5f * line_at(bond, s + 80, u, v), at_next = even ? .5f * line_at(line, s + 84, u, v) : 0;
+    const int brk = seam != 0;
+    const float at_bond = brk ? .6f * bond * bond_at(s + 86, u, v) : .5f * line_at(bond, s + 80, u, v), at_next = even ? .5f * line_at(line, s + 84, u, v) : 0;
     const float e0 = even ? evenly(shut[0]) : 0;
     if (e0 > 0) S -= tight * clampf(S + at_bond + at_next - 2 * h - in - out, 0, .4f * S);   /* room for the two */
     const float air = maxf(2 * h - S + in + out, 0), base = air > 1e-6f ? (.5f * (2 * h - S) + in) / air : .5f;
@@ -240,7 +246,7 @@ HD stack stack_of(float fray, float lift, float full, unsigned seed, float t, fl
             const float f = a + b > left ? left / (a + b) : 1;
             a *= f, b *= f, more += maxf(left - a - b, 0), o[3] += e0 * a, left = (1 - e0) * a + b, from = left > 1e-6f ? (1 - e0) * a / left : .5f;
         } else {
-            const float m0 = shut[0] * maxf(l0 - .3f * line_at(line, s + 82, u, v), 0), m1 = shut[1] * maxf(l1 - .3f * line_at(line, s + 84, u, v), 0);
+            const float m0 = shut[0] * maxf(l0 - .3f * (brk ? line * seam[0] : line_at(line, s + 82, u, v)), 0), m1 = shut[1] * maxf(l1 - .3f * (brk ? line * seam[1] : line_at(line, s + 84, u, v)), 0);
             more += m0 + m1, left = maxf(left - m0 - m1, 0), from = left > 1e-6f ? (l0 - m0) / left : .5f;
         }
     }

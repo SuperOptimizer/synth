@@ -1,7 +1,9 @@
 """big24.py exact BOX.. DUMP N        windows of `bignet dump --cell 4 --grey 0 --cut 0 --hot 0` (no stretch): each a turned piece of one of the boxes, voxel for voxel, its turns those between the cells
    big24.py marks DUMP N USES        greyed, stretched, damaged windows: the scan against its own labels, the normals against the turns, the wide look against the window
    big24.py turns DUMP N KEEP          windows turned on the card (--keep): scan, turns, weights, normals' products, the mean normal and the wide look all by one turn
+   big24.py way DUMP N KEEP            --way: in windows of an upright spiral, turned every way, f f' is one direction in the sheet: round the scroll on a sheet's inner side, along its axis on the outer
    big24.py near DUMP DUMP N USES      the same windows without and with --near 1: alike within the ball, nothing or another box beyond it, and no label counts there
+   big24.py coarse DIR | enlarged DIR   a coarse and a fine folder of one place, 8.64 and 2.4 um, origins that fit no common lattice; after `bignet enlarge` the picture is the same waves at the same mm, the empty corner empty, `see` the lower
    big24.py same DUMP DUMP           two dumps alike but for the turn's rounding to 1 / 512 in a packed box"""
 import sys, os, numpy as np
 from itertools import product
@@ -37,6 +39,17 @@ if c == "marks":
             w = np.fromfile(f"{D}/w{i:02d}.wide{s or ''}.u8", "u1"); W = round(w.size ** (1 / 3)); w = w.reshape((W,) * 3).astype(float); x = (S - 1) / 2 + 8 * (np.arange(W) - (W - 1) / 2); j = [a for a in range(W) if x[a] >= 4 and x[a] + 5 <= S]; b = lambda a: slice(int(x[a] - 3.5), int(x[a] + 4.5)); o = np.array([[[u[b(a), b(d), b(e)].mean() for e in j] for d in j] for a in j]); v = w[np.ix_(j, j, j)]; m = (v > 0) & (o > 20) & (np.array([[[h[tuple(int(x[y] // 4) for y in (a, d, e))] for e in j] for d in j] for a in j]) == 0); r = np.corrcoef(v[m], o[m])[0, 1]
         res.append((f(p & (h == 0)) - f(~p & (h == 0)), max(map(abs, hot), default=0), np.percentile(q, 98), r, len(hot)))
     R = np.array(res); print(f"{len(R)} windows: papyrus over gaps {R[:, 0].min():.0f} greys, {R[:, 1].max():.0f} at most in {int(R[:, 4].sum())} unreadable places; normals off by {R[:, 2].max():.2f}; the wide look follows the window: r {R[:, 3].min():.2f} at least"); assert R[:, 0].min() > 60 and R[:, 1].max() < 45 and R[:, 2].max() < .12 and R[:, 3].min() > .45 and R[:, 4].sum() > 5 and kinds == {0, 1, 2, 3}
+if c == "way":
+    D, N, U = A[0], int(A[1]), int(A[2]); QA = ((0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2)); ax = set()
+    def mat(x):
+        M = np.zeros((x.shape[1], 3, 3))
+        for j, (a, b) in enumerate(QA): M[:, a, b] = M[:, b, a] = (x[j] - 128) / 127
+        return M
+    for i in range(N):
+        for k in range(U):
+            t = np.fromfile(f"{D}/w{i:02d}.kt{k}.f32", "f4"); L = np.fromfile(f"{D}/w{i:02d}.klab{k}.f32", "f4").reshape(18, -1); s = L[11] > 200; assert s.mean() > .05, "nothing is asked"; Q, F = mat(L[5:11][:, s]), mat(L[12:18][:, s]); f = t[s] - np.floor(t[s] + .5)
+            z = int(np.argmin([Q[:, a, a].mean() for a in range(3)])); ax.add(z); Z = np.zeros((3, 3)); Z[z, z] = 1; W = np.where((f < 0)[:, None, None], np.eye(3) - Q - Z, Z); e = abs(F - W).max((1, 2)); assert np.percentile(e, 99) < .1, ("way", i, k, np.percentile(e, [50, 99])); assert .2 < (f < 0).mean() < .8 and abs(f).min() > .04
+    print(f"{N * U} windows, the axis along {len(ax)} of three: the fibres' way right"); assert len(ax) > 1
 if c == "near":
     D0, D1, N, U = A[0], A[1], int(A[2]), int(A[3]); kinds = set(); share = []
     for i, s in product(range(N), range(U)):
@@ -66,3 +79,16 @@ if c == "turns":
                 p, q = pm[a], pm[b]; v = T(l0[5 + QA.index((min(p, q), max(p, q)))]); s = fl[a] * fl[b]; assert (l[5 + j] == (v if s > 0 else 256 - np.maximum(v, 1))).all(), ("normals", i, k, j)
             e = np.array([d0[pm[a]] * fl[a] for a in range(3)]); al = e @ (.33, .56, .76); assert abs(e - d[:3]).max() < 1e-6 and (d[3] > 0) == (al < 0) and (d[4] > 0) == (al > 0), "the mean normal"
     print(f"{N * (U - 1)} turns on the card, {len(ways)} ways: scan, labels, normals and wide look alike"); assert len(ways) > 3
+if c in ("coarse", "enlarged"):
+    D = A[0]; NC, NF, UC, OC, OF = (60, 56, 64), (128, 112, 136), 8.64, (1.234567, -2.5, .1), (1.3, -2.431, .176); wave = lambda z, y, x: 128 + 40 * np.cos(z * 60) + 40 * np.sin(y * 50 + 1) + 40 * np.cos(x * 55 + 2)   # (mm; the shortest is 12 coarse voxels long)
+    mm = lambda n, u, o: np.meshgrid(*[o[a] + (np.arange(n[a]) + .5) * u / 1e3 for a in range(3)], indexing="ij", sparse=True); empty = lambda z, y, x: (z < 1.4) & (y < -2.35) & (x < .3)
+if c == "coarse":
+    for d, n, u, o, C in (("coarse", NC, UC, OC, 2), ("fine", NF, 2.4, OF, 4)):
+        os.makedirs(f"{D}/{d}", exist_ok=True); m = tuple(v // C for v in n); open(f"{D}/{d}/box.txt", "w", newline="\n").write(f"um {u}\norg {o[0]:.6f} {o[1]:.6f} {o[2]:.6f}\nn {n[0]} {n[1]} {n[2]}\nscroll t\nseed 1\n" + (f"cell {C}\n" if C != 2 else ""))
+        y = mm(m, u * C, o)[1]; (np.clip(120 + 1200 * (y + 2.3), 0, 255) if C == 2 else np.full((1, m[1], 1), 130.)).astype("u1").repeat(m[0], 0).repeat(m[2], 2).tofile(f"{D}/{d}/see.u8")
+    p = mm(NC, UC, OC); np.where(empty(*p), 0, np.rint(wave(*p))).astype("u1").tofile(f"{D}/coarse/ct.u8")
+if c == "enlarged":
+    v = np.fromfile(f"{D}/fine/ct.u8", "u1").reshape(NF).astype(float); p = mm(NF, 2.4, OF); w = wave(*p); far = lambda s: ~empty(p[0] - s, p[1] - s, p[2] - s); full = far(.03) & far(-.03); e = np.abs(v - w)[full]
+    y = mm(tuple(k // 4 for k in NF), 9.6, OF)[1][0, :, 0]; s = np.fromfile(f"{D}/fine/see.u8", "u1").reshape([k // 4 for k in NF]).astype(float); t = np.minimum(130, np.clip(120 + 1200 * (y + 2.3), 0, 255))
+    assert e.max() < 5 and e.mean() < 1.2, (e.max(), e.mean()); assert (v == 0).any() and abs((v == 0).mean() - empty(*p).mean()) < .01 and not (v[full] == 0).any(); assert np.abs(s - t[None, :, None]).max() < 12, np.abs(s - t[None, :, None]).max()
+    assert "scan 8.64\n" in open(f"{D}/fine/box.txt").read(); print(f"enlarged: the picture lies right, off by {e.mean():.2f} of 255, {e.max():.1f} at most")

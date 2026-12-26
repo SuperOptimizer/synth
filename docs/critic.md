@@ -1,7 +1,7 @@
 # The critic
 
 `src/critic.c`: a small 3D net that says of every place of a CT box whether it is real papyrus or one of our drawings. `tools/critic.py`: its lists, scores with errors, and the pictures of the worst places.
-`tools/shapes.py`: what the shapes at a place are like, measured without any net, real beside ours: **the quick check of a drawing.** `tools/solid.py`: how much of a scroll is pressed solid.
+`tools/shapes.py`: what the shapes at a place are like, measured without any net, real beside ours: **the quick check of a drawing.** `tools/pressed.py`: how much of a scroll is pressed solid.
 
 It is there for three things: a **map** of what looks false, so that the drawing's next fault can be picked by looking; a **score** to follow from version to version; later perhaps the painter's opponent.
 What decides whether a drawing is good stays the ladder (docs/ladder.md): a net trained on it and scored on real boxes. A critic that is fooled proves nothing about that.
@@ -60,7 +60,7 @@ The quick check, no net and no card, some 6 s a box; boxes of the same scans on 
     python tools/shapes.py boxes OUT.tsv --real REAL/*_r? --made OURS/* --at .95,1.01     # solid places; without --at: from 10 % papyrus on
     python tools/shapes.py weigh OUT.tsv                                                   # each measure: real, ours, how well it alone tells them apart; then all together
 
-How much is solid: `python tools/solid.py made OUT.tsv OURS/*`, to hold against the table below (`real` draws and measures the scans anew, some 20 minutes).
+How much is solid: `python tools/pressed.py made OUT.tsv OURS/*`, to hold against the table below (`real` draws and measures the scans anew, some 20 minutes).
 
 The critic:
 
@@ -147,7 +147,7 @@ The lines' length is mended. The bright lines came in with 4da5465 and are the c
 
 ### How much is pressed solid (09:05 UTC)
 
-`tools/solid.py`: 48 cubes of 1.2 mm a scan, drawn by seed anywhere inside the scroll's outline, 23 raw scans of 8.6 to 9.4 um; places of .43 mm; the holder's foam and slag left out by their evenness; reserved parts read at no level. Real figures as in boxes laid round points of the sheet, which is how `out/boxes` lays ours:
+`tools/pressed.py`: 48 cubes of 1.2 mm a scan, drawn by seed anywhere inside the scroll's outline, 23 raw scans of 8.6 to 9.4 um; places of .43 mm; the holder's foam and slag left out by their evenness; reserved parts read at no level. Real figures as in boxes laid round points of the sheet, which is how `out/boxes` lays ours:
 
 | share of places with .. papyrus | mean papyrus | over 80 % | over 90 % | over 95 % |
 |---|---|---|---|---|
