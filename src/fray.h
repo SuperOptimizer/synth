@@ -99,7 +99,7 @@ HD fg shear(const bends *B, int k, const f3 e[3], f3 p)   /* f and its slopes al
 {
     const float c = 1 / bend_cell(B, k), q[3] = {dot(p, e[0]) * c / STRETCH, dot(p, e[1]) * c, dot(p, e[2]) * c}, z[3] = {q[0] * (STRETCH / 9) + 7.3f, q[1] / 9 + 1.7f, q[2] / 9 + 4.1f}, big = c / 9;
     const fg v = value3(q, B->seed + 401 + 13u * (unsigned)k), m = value3(z, B->seed + 499 + (unsigned)(k / 3));   /* m: where it bends much and where little */
-    const float da0 = .5f * B->on + B->crumble, lo = .1f * B->on;
+    const float da0 = B->on * (.5f + B->crumble), lo = .1f * B->on;
     float a = .55f * B->on + da0 * m.f, da = da0;
     if (a > 1) a = 1, da = 0;
     if (a < lo) a = lo, da = 0;
@@ -107,9 +107,9 @@ HD fg shear(const bends *B, int k, const f3 e[3], f3 p)   /* f and its slopes al
     fg r;
     r.f = A * a * v.f;
     r.g[0] = A * (a * v.g[0] * c / STRETCH + v.f * da * m.g[0] * big), r.g[1] = A * (a * v.g[1] * c + v.f * da * m.g[1] * big), r.g[2] = A * (a * v.g[2] * c + v.f * da * m.g[2] * big);
-    return r;   /* |g[0]| <= PRESS (1 + 2 da / 9) < 1 while da0 <= 1.6 (on <= 1.2, crumble <= 1) */
+    return r;   /* |g[0]| <= PRESS (1 + 2 da / 9) < 1 while da0 <= 1.8 (on <= 1.2, crumble <= 1) */
 }
-HD float bend_reach(const bends *B) { float s = 0; if (B->on > 0) for (int k = 0; k < NBEND; k++) s += bend_most(B, k) * minf(1.05f * B->on + B->crumble, 1); return s; }   /* mm: no point moves further */
+HD float bend_reach(const bends *B) { float s = 0; if (B->on > 0) for (int k = 0; k < NBEND; k++) s += bend_most(B, k) * minf(B->on * (1.05f + B->crumble), 1); return s; }   /* mm: no point moves further */
 HD f3 bend(const bends *B, f3 p)   /* where the point of the crushed scroll goes */
 {
     if (B->on > 0) for (int k = 0; k < NBEND; k++) { f3 e[3]; frame(k, e); p = mad(p, e[0], shear(B, k, e, p).f); }

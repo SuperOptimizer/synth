@@ -62,8 +62,8 @@ The defaults are the middles of the fitted styles, none of a scroll of the ladde
 | `press_even` | 0 | 1: at pressed places nothing in one spot says which line is inside a sheet and which lies between two: both come from the same draw, one line each, as wide and as broken, the papyrus as firm beside both. A place is then pressed or not, with an edge of some .1 mm between: half pressed, the line to the next sheet would still be the wider one |
 | `press_way` | 1 | how strong the fibres' fine lines are at pressed places: 0 leaves the ribbons and plies alone to show which way a layer runs |
 | `crooked` | 0 | cracks through a sheet: 0 straight slots, 1 they wander, lean from leaf to leaf and are bridged here and there |
-| `bend` | 1 | strength of the fine bends, 0 .. 1.2 |
-| `bend_mm` | .55 | their size, mm; a second set is .42 times as large |
+| `bend` | .65 | strength of the fine bends, 0 .. 1.2, crumbled places included. 1 with `bend_mm` .55, the defaults until 26 December 2026, gave sheets a wave of .5 to .9 mm that real ones have not (docs/design.md) |
+| `bend_mm` | 1.4 | their size, mm; a second set is .42 times as large |
 | `crumble` | .5 | how much of the scroll is crumbled and pressed together beyond telling, 0 .. 1.5 |
 
 Papyrus of the default style is about .6 dense on average, its walls and fibres 1 and more, so a sheet's own mean grey is well below `sheet`.
