@@ -174,7 +174,7 @@ The first row is a first try, with less pad. 101 and 103 had their thickness and
 | .5, mostly with the place (kept) | .71/1.02/1.49 | 1.31/1.91 |
 | real, five scans | .55/.94/1.54 | 1.21/1.74 |
 
-`tools/pitch.py` follows single lines and reads wider than `tools/evenness.py`, which takes the middle over a window: the kept row is .70/1.05/1.65 and 1.26/1.64 there. Two mends came with it. The papyrus is now thinned only where it does not fit at its own thickness; before, the thick contact layers were fitted and the papyrus shrank with them, by a fifth in places. And a stretched edge grows a hundred times as stiff past 3.5 %, ten times past 2 % as before: seed 115 had an edge 7.2 % longer than it came, now 3.8 %, with the same spacing.
+`tools/pitch.py` follows single lines and reads wider than `tools/evenness.py`, which takes the middle over a window: the kept row is .70/1.05/1.65 and 1.26/1.64 there. Two mends came with it. The papyrus is now thinned only where it does not fit at its own thickness; before, the thick contact layers were fitted and the papyrus shrank with them, by a fifth in places. And a stretched edge grows a hundred times as stiff past 3.5 %, ten times past 2 % as before: seed 115 had an edge 7.2 % longer than it came, now 3.8 %, with the same spacing; 116 to 119 end at 3.6 to 3.8 % too.
 
 **Leaning.** In 94 real boxes 22 % of the papyrus leans over 45 degrees by its grey values' gradients, in 93 of ours 10 %. Four of five rolls now get a leaning load of 25 to 85 degrees, some a second one another way; before it was every second one, 15 to 75.
 
