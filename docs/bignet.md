@@ -139,6 +139,25 @@ Passed if: 1. after each growth the next sheets are as right as before within 50
   *Why:* six nets of this kind, trained that night to compare number formats (3,000 steps at 256^3 with batch 8, then 3,000 at 512^3 with batch 1; 16 boxes of 8 rolls, half of the boxes pressed), got .60 to .69 of the next sheets right on two rolls they had not seen. Distance got .87. Here a sees four times as many windows, from up to 176 boxes, but the same may happen. **So pass mark 4 is less likely than it was thought when it was written.** The marks stay as they are.
 - **Afterwards**, beside every score: the places where the local spacing is over 30 % off the window's own mean, for net and distance alike (`window --uneven .3`); and the inner .38 mm with everything beyond .25, .5 and .75 mm of the middle emptied (`--empty 1 --mid 40`). The [cube nets lay turns down like a ruler](nets.md): they take one rate from the whole window. A net that does this fails in both.
 
+## Pressed papyrus (26 December 2026)
+
+**What the nets do there.** Two rolls of the newer, uneven kind (203, held back, and 201), 19 boxes: where less than a twentieth is pressed the 512^3 net gets .995 of the next sheets right (distance .972), where over half is, .77 (distance .90). On 72 boxes of roll 203 pressed by .5 to 1 the 256^3 net gets .33 +- .06 of them wrong, distance .01. It counts too few: .26, .61 and .82 turns for one in the three worst boxes; the labels there are right to .01 turn. In pressed places the dark line between two sheets is nearly gone, and what is left to count by is that the fibres run round the scroll in one layer and along it in the next. Its training boxes had no pressed places at all.
+
+**`--way W`** (off by default; .5 to try): one head more, which only training uses, learns the way the fibres run in each cell, as a line in space (f f', six numbers): round the scroll on a sheet's inner side, along it on the outer. An answer that is not sure lies between the two, so no output more is needed for that. The truth is the scroll's axis laid into the sheet: against the drawing's own `uv` it is off by 5 to 7 degrees in the middle and by 14 to 20 in nine of ten places (three boxes of roll 203). No answer is asked within .06 of a sheet's middle, where the sheet lies across the axis, or at unreadable places. The log says in how many cells the answer lies nearer to the right layer's direction than to the other's: .5 is chance, .64 after 1,500 steps from random weights (256^3, batch 8, 9 boxes of one roll).
+
+**Is that sign there in real scans?** `tools/solid.py`, by the picture alone, at 2.4 um: ten places of Paris 4 and Paris 3 (chunks of 1.23 mm drawn by seed, those with under 8 % air at 9.6 um; two more of Paris 3 fell out, as their sheets lie across the axis) beside 8 pressed boxes of roll 203 with under 10 % air. Measured only; no net trains on them.
+
+| middle (least - most) | Paris 4, 6 | Paris 3, 4 | drawn, 8 |
+|---|---|---|---|
+| change of the fibres' direction from layer to layer, rms of log2 | .54 (.44 - .68) | .58 (.48 - .62) | .69 (.45 - 1.53) |
+| change of the grey across the pile, greys | 7.5 (7 - 9) | 9 (5 - 12) | **16 (11 - 23)** |
+| a pattern of lines goes on round the scroll for 120 um, over chance, 0 .. 1 | .17 (.06 - .22) | .14 (.02 - .21) | **.40 (.34 - .53)** |
+| the same, 240 um | .03 | .02 | .17 |
+
+So the sign is there, by a factor of about 1.7 (the drawn ones: 1.6 to 5). But **drawn solid papyrus is too easy:** its lines are twice as strong and run on through the whole box, while the real gaps are short lenses between leaves that wave and merge. One drawn roll and two real scrolls.
+
+**The gate before the full run's boxes are drawn:** on solid places the drawing has to come to the real figures: the pattern after 120 um at .16, after 240 um at .03, the grey's change at 8, the fibres' at about .55 with no box over .7; and a critic's look beside it.
+
 ## Memory and time of a training step
 
 Batch 1, 16-bit storage. GB needed with nothing recomputed; the step's computed floor on a laptop's RTX 5080. Measured there: 512^3 .57 s (recomputing, 14.2 GB), 384^3 .22 s, the present cube net .07 s at 192^3 and .67 s at 384^3.

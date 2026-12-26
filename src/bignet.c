@@ -10,6 +10,7 @@
         --cell 4: for scans at 2.4 um, labels and answers in cells of 9.6; windows made on the card (src/grid24.h), boxes as folders drawn with `render --cell 4` or packed (src/boxpack.c). Its defaults: --um 2.4 --w 8,16,64,128,192,320
         --enc 0,0,1,2,2,2 --dec 0,0,1,1,1 --scale 1,1; and [--slots 6] batches of crops at hand, each serving --serve steps, never twice alike; [--hotr 154,768] half axes of the unreadable places, um; [--look 256 --lookum 19.2] a wide look
         [--inb 0] the size (rms) of a new net's random biases in its first layer (with --near and no value: .1): with none, empty cells make the largest gradients of all
+        [--way 0] .5: it learns the way the layer's fibres run as well (f f', on papyrus), by a head that only training uses: in pressed papyrus, where the lines between sheets are gone, the layers' changing direction is what is left to count by
         [--near 0] a share of the windows whose scan is seen, and learnt from, only within a random distance, [--nearr 250,0] um (0: up to half the window), of a random place; beyond it another box or nothing: against a net that lays one rate of turns down everywhere
         To grow a net: copy its last.nwc into a new OUT and train on with a larger --side and --steps
      bignet check CKPT LIST [--side 512] [--val-n 4]        the figures of a net
@@ -111,11 +112,11 @@ static outs bnetf(fold in, fold look, int64_t B)
         x = look_(nt_add(gone(sk[l], "skip", l), up2(gone(look_(conv(x, s, EW[l], 1, 1, 0, .7), "up", l), "up", l))), "sum", l);
         x = look_(isoff("d", l) ? x : blocks(x, "d", l, DE[l]), "d", l);
     }
-    nt o = conv(nt_silu(cellnorm(x, "hn")), "out", 10, 3, 1, 1, .3);
+    nt hx = nt_silu(cellnorm(x, "hn")), o = conv(hx, "out", 10, 3, 1, 1, .3);
     outs r;
     look_(o, "out", -1);
     r.ph = nt_add(cut(o, 1, 0, 1), nt_upsample_linear(ph, (int64_t[]){H, H, H}, 0));
-    r.band = cut(o, 1, 1, 2), r.sheet = cut(o, 1, 2, 3), r.sure = cut(o, 1, 3, 4), r.q = cut(o, 1, 4, 10);
+    r.band = cut(o, 1, 1, 2), r.sheet = cut(o, 1, 2, 3), r.sure = cut(o, 1, 3, 4), r.q = cut(o, 1, 4, 10), r.way = WAY > 0 ? conv(hx, "way", 6, 3, 1, 1, .3) : r.q;   /* (made last: all other weights start as without it) */
     return r;
 }
 
@@ -443,7 +444,7 @@ static nt bhand(nt ph, nt t, nt w, nt sw, double hand, nt circ, nt *far)
     nt a = nt_muls(r, 2 * M_PI), c = nt_div(sm(nt_mul(nt_cos(a), w)), sw), s = nt_div(sm(nt_mul(nt_sin(a), w)), sw);
     return nt_add(nt_add(l, nt_muls(*far, FAR)), nt_mul(circ, nt_sub(nt_const(1), nt_sqrt(nt_adds(nt_add(nt_square(c), nt_square(s)), 1e-6)))));
 }
-typedef struct { nt all, turn, far, band, sheet, q, sure, flat; } blosses;   /* flat: the turns' loss of one number everywhere, on the same windows */
+typedef struct { nt all, turn, far, band, sheet, q, sure, flat, way, wayr; } blosses;   /* flat: the turns' loss of one number everywhere, on the same windows; wayr: how often `way` tells the layer's direction from the other layer's */
 static blosses blossl(const outs *o, const blab *y, const float *pen_, int64_t B, const float *circ)
 {
     nt t = y->t, ww = y->ww, wb = y->wb, wq = y->wq, ts = y->ts, q = y->q, sw = nt_adds(sm(ww), 1), nb = nt_adds(sm(wb), 1), cw = nt_input(NT_F32, 0, nullptr, circ);
@@ -464,6 +465,15 @@ static blosses blossl(const outs *o, const blab *y, const float *pen_, int64_t B
     nt no = nt_const(0);
     l.flat = nt_detach(nt_mean_all(bhand(nt_muls(nt_detach(o->ph), 0), t, ww, sw, 1, cw, &no)));
     l.all = nt_add(nt_add(l.turn, nt_muls(l.band, .5)), nt_add(nt_add(nt_muls(l.sheet, .3), nt_muls(l.q, .5)), nt_muls(l.sure, .1)));
+    l.way = l.wayr = nt_const(0);
+    if (WAY > 0) {   /* f f' by its squares: where it is not sure the answer lies between the two directions, so it needs no output more to say so */
+        const float d2[6] = {1, 1, 1, 2, 2, 2}, id[6] = {1, 1, 1};
+        const int64_t s6[5] = {1, 6, 1, 1, 1};
+        nt wf = y->wf, n = nt_adds(sm(wf), 1), D = nt_input(NT_F32, 5, s6, d2);
+        l.way = nt_mean_all(nt_div(sm(nt_mul(nt_square(nt_sub(o->way, y->f)), wf)), n)), l.all = nt_add(l.all, nt_muls(l.way, WAY));
+        nt side = nt_muls(nt_mean(nt_mul(nt_mul(nt_detach(o->way), D), nt_add(nt_sub(nt_muls(y->f, 2), nt_input(NT_F32, 5, s6, id)), q)), 2u, 1), 6);   /* nearer to f f' than to the sheet's other direction, I - n n' - f f' */
+        l.wayr = nt_mean_all(nt_div(sm(nt_mul(nt_cast(nt_gt(side, nt_const(0)), NT_F32), wf)), n));
+    }
     return l;
 }
 static blosses bloss(const outs *o, const bwin *w, int64_t B, const float *circ)
@@ -634,7 +644,7 @@ static void bopts(int argc, char **argv, int i0)
             {"--minutes", .d = &O.mins}, {"--warmup", .l = &O.warm}, {"--hard", .d = &HARD}, {"--touch", .d = &TOUCH}, {"--gap", .d = &GAP}, {"--circ", .d = &CIRC}, {"--perm", .i = &PERM}, {"--grey", .i = &GREY}, {"--val-n", .i = &VN},
             {"--val-every", .l = &O.ve}, {"--save", .l = &O.save}, {"--workers", .i = &O.nw}, {"--fixed", .i = &FIXED}, {"--serve", .i = &SERVE}, {"--pool", .i = &NPOOL}, {"--fresh", .i = &FRESH}, {"--round", .i = &ROUND}, {"--wd", .d = &O.wd}, {"--eps", .d = &O.eps}, {"--ema", .d = &O.ema},
             {"--keep", .i = &KEEP}, {"--watch", .i = &WATCH}, {"--flat", .d = &FLAT}, {"--flat-steps", .i = &FLATN}, {"--hot", .d = &HOT}, {"--hotw", .d = &HOTW}, {"--cut", .d = &CUT}, {"--far", .d = &FAR}, {"--infer", .i = &O.infer},
-            {"--um", .d = &GUM}, {"--look", .i = &LOOK}, {"--lookum", .d = &WUM}, {"--card", .i = &CARD}, {"--slots", .i = &NSLOT}, {"--near", .d = &GNEAR}, {"--inb", .d = &INB}};
+            {"--um", .d = &GUM}, {"--look", .i = &LOOK}, {"--lookum", .d = &WUM}, {"--card", .i = &CARD}, {"--slots", .i = &NSLOT}, {"--near", .d = &GNEAR}, {"--inb", .d = &INB}, {"--way", .d = &WAY}};
         size_t k = 0;
         for (; k < sizeof Q / sizeof *Q && strcmp(a, Q[k].n); k++) ;
         if (k < sizeof Q / sizeof *Q) { if (Q[k].d) *Q[k].d = atof(v); if (Q[k].l) *Q[k].l = atoll(v); if (Q[k].i) *Q[k].i = atoi(v); }
@@ -664,7 +674,7 @@ static void bconf(const char *ckpt, int write)
         fprintf(f, "enc "); for (int i = 0; i < LV; i++) fprintf(f, "%d%c", EN[i], i + 1 < LV ? ',' : '\n');
         fprintf(f, "dec "); for (int i = 0; i < LV; i++) fprintf(f, "%d%c", DE[i], i + 1 < LV ? ',' : '\n');
         fprintf(f, "cell %d\num %g\nlook %d\nlookum %g\n", CE, GUM, LOOK, WUM);
-        fprintf(f, "norms %d\n", NORMS);
+        fprintf(f, "norms %d\nway %g\n", NORMS, WAY);
         fprintf(f, "att %d\nattw %d\nrb %d\nside %lld\nbatch %lld\nsteps %lld\ntrained on %d synthetic boxes or scrolls\n", ATT, ATW, RB, (long long)S, (long long)BATCH, (long long)STEPS, NB[0]);
     } else {
         int big = 0;
@@ -674,7 +684,7 @@ static void bconf(const char *ckpt, int write)
             if (!strncmp(l, "w ", 2)) LV = ints(l + 2, EW, 8);
             if (!strncmp(l, "enc ", 4)) memset(EN, 0, sizeof EN), ints(l + 4, EN, LV);
             if (!strncmp(l, "dec ", 4)) memset(DE, 0, sizeof DE), ints(l + 4, DE, LV);
-            sscanf(l, "bignet %d", &big), sscanf(l, "att %d", &ATT), sscanf(l, "attw %d", &ATW), sscanf(l, "rb %d", &RB), sscanf(l, "norms %d", &NORMS), sscanf(l, "cell %d", &CE), sscanf(l, "um %lf", &GUM), sscanf(l, "look %d", &LOOK), sscanf(l, "lookum %lf", &WUM);
+            sscanf(l, "bignet %d", &big), sscanf(l, "att %d", &ATT), sscanf(l, "attw %d", &ATW), sscanf(l, "rb %d", &RB), sscanf(l, "norms %d", &NORMS), sscanf(l, "way %lf", &WAY), sscanf(l, "cell %d", &CE), sscanf(l, "um %lf", &GUM), sscanf(l, "look %d", &LOOK), sscanf(l, "lookum %lf", &WUM);
             if (sscanf(l, "side %lld", &sd) == 1) O.side = sd;
         }
         if (CE > 2) CARD = 1;
@@ -814,7 +824,7 @@ static int cmd_btrain(int argc, char **argv, int plan)
         if (plan) memset(GS[0].w.ct, 100, (size_t)(BATCH * GE * GE * GE)), memset(GS[0].w.mk, 1, (size_t)(BATCH * GC * GC * GC)), memset(GS[0].w.see, 255, (size_t)(BATCH * GC * GC * GC)), memset(GS[0].w.nv, 200, (size_t)(3 * BATCH * GC * GC * GC)), memset(GS[0].w.ph, 0, 4 * (size_t)(BATCH * GC * GC * GC));
         if (plan && LOOK) memset(GS[0].w.wd, 100, (size_t)(BATCH * GW * GW * GW));
     } else if (plan) memset(Q[0].w.u, 100, (size_t)(BATCH * S3)), memset(Q[0].w.lab, 100, (size_t)(NLAB * BATCH * H3)), memset(Q[0].w.t, 0, 4 * (size_t)(BATCH * H3));
-    float l[8];
+    float l[10];
     if (plan && O.infer) {
         float *sink = nt_host_alloc(4 * (size_t)(BATCH * H3));
         nt fg;
@@ -859,7 +869,7 @@ static int cmd_btrain(int argc, char **argv, int plan)
         snprintf(tmp, sizeof tmp, "%s/val.tsv", out), vf = fopen(tmp, "a");
         if (!lf || !vf) die("cannot write", tmp);
     }
-    double av[8] = {0}, tl = now(), tw = 0, tm = 0, f5[2] = {0};
+    double av[10] = {0}, tl = now(), tw = 0, tm = 0, f5[2] = {0};
     int na = 0, flat = 0, ahead = 0;   /* ahead: this step's window was made while the last one's losses came in */
     float *wv = calloc((size_t)(2 * NW + 4 * n), 4);
     FILE *wf = nullptr;
@@ -903,6 +913,7 @@ static int cmd_btrain(int argc, char **argv, int plan)
         nt ke = nt_input(NT_F32, 0, nullptr, &ek);
         for (int i = 0; i < n; i++) nt_assign(A[i], nt_add(A[i], nt_mul(nt_sub(P[i], A[i]), ke)));
         nt_out(L.all, l), nt_out(L.turn, l + 1), nt_out(L.far, l + 2), nt_out(L.band, l + 3), nt_out(L.sheet, l + 4), nt_out(L.q, l + 5), nt_out(L.sure, l + 6), nt_out(L.flat, l + 7), nt_out(s2, &gn2);
+        if (WAY > 0) nt_out(L.way, l + 8), nt_out(L.wayr, l + 9);
         nt_step_end_async();
         /* the next window, if its crop is at hand and nothing comes between: its bytes go to the card while the net's step runs there, and it is made when that is done (at 1024^3 they are 1.1 GB, for which the card would stand still) */
         const int64_t m1 = (s + 1) / KEEP;
@@ -914,7 +925,7 @@ static int cmd_btrain(int argc, char **argv, int plan)
         if (!isfinite(l[0] + gn2)) die("the loss is not a number", nullptr);
         fprintf(lf, "%lld", (long long)s + 1);
         for (int i = 0; i < 7; i++) fprintf(lf, "\t%.5f", (double)l[i]);
-        for (int i = 0; i < 8; i++) av[i] += l[i];
+        for (int i = 0; i < 8 + 2 * (WAY > 0); i++) av[i] += l[i];
         fprintf(lf, "\t%.3f\t%.3f\t%.5f\n", sqrt((double)gn2), now() - t0, (double)l[7]), na++;
         f5[0] += l[1], f5[1] += l[7];
         if (watch) {
@@ -931,7 +942,9 @@ static int cmd_btrain(int argc, char **argv, int plan)
         if (!CARD || (s + 1) % KEEP == 0) atomic_fetch_add(&DONE, 1);
         const int end = s + 1 == STEPS || s + 1 == UNTIL || flat || (O.mins > 0 && now() - t00 > 60 * O.mins), check = VN && ((s + 1) % O.ve == 0 || s + 1 == STEPS);
         if ((s + 1) % 50 == 0 || end) {
-            fflush(lf), printf("step %lld loss %.4f: turns %.4f (far %.4f; %.3f of a constant's) band %.4f sheet %.4f Q %.4f sure %.4f | %.3f s a step (waits %.3f, makes windows %.3f)\n", (long long)s + 1, av[0] / na, av[1] / na, av[2] / na, av[1] / fmax(av[7], 1e-9), av[3] / na, av[4] / na, av[5] / na, av[6] / na, (now() - tl) / na, tw / na, tm / na), fflush(stdout);
+            fflush(lf), printf("step %lld loss %.4f: turns %.4f (far %.4f; %.3f of a constant's) band %.4f sheet %.4f Q %.4f sure %.4f | %.3f s a step (waits %.3f, makes windows %.3f)\n", (long long)s + 1, av[0] / na, av[1] / na, av[2] / na, av[1] / fmax(av[7], 1e-9), av[3] / na, av[4] / na, av[5] / na, av[6] / na, (now() - tl) / na, tw / na, tm / na);
+            if (WAY > 0) printf("step %lld the fibres' way: loss %.4f, right in %.3f (.5: chance)\n", (long long)s + 1, av[8] / na, av[9] / na);
+            fflush(stdout);
             memset(av, 0, sizeof av), na = 0, tw = tm = 0, tl = now();
         }
         if ((s + 1) % O.save == 0 || end || check) {
@@ -1402,7 +1415,7 @@ static int gdump(char **argv)
     crop_ w = cropalloc(1), w2 = GNEAR > 0 ? cropalloc(1) : (crop_){0};
     const crop_ *o2 = GNEAR > 0 ? &w2 : nullptr;
     guse use = gusealloc();
-    float *t = xm(4 * (size_t)H3), *lab = xm(4 * NLAB * (size_t)H3), *pap = xm(4 * (size_t)H3), *hot = xm(4 * (size_t)H3), ms[2];
+    float *t = xm(4 * (size_t)H3), *lab = xm(4 * 18 * (size_t)H3), *pap = xm(4 * (size_t)H3), *hot = xm(4 * (size_t)H3), ms[2];
     uint8_t *u = xm((size_t)S3), *wd = LOOK ? xm((size_t)LOOK * (size_t)LOOK * (size_t)LOOK) : nullptr;
     for (int i = 0; i < atoi(argv[4]); i++) {
         uint64_t r = SEED * 1000003 + (uint64_t)i * 7919;
@@ -1439,7 +1452,7 @@ static int gdump(char **argv)
                 nt_step_end();
                 for (int a = 0; a < 3; a++) dir[a] = (float)GDIR[a];
                 dir[3] = use.pen[0], dir[4] = use.pen[1], snprintf(n, sizeof n, "%d", k), printf("window %d turn %d: %.3f s\n", i, k, t4 - t3);
-                GU("kct%s.u8", u, S3), GU("kt%s.f32", t, 4 * H3), GU("klab%s.f32", lab, 4 * NLAB * H3), GU("kdir%s.f32", dir, 20);
+                GU("kct%s.u8", u, S3), GU("kt%s.f32", t, 4 * H3), GU("klab%s.f32", lab, 4 * (WAY > 0 ? 18 : NLAB) * H3), GU("kdir%s.f32", dir, 20);
                 if (LOOK) GU("kwide%s.u8", wd, (int64_t)LOOK * LOOK * LOOK);
             }
         }

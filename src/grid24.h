@@ -2,7 +2,7 @@
    computed there turns, mirrors, stretches and shifts it, straight into the net's folded input [B][8][S / 2]^3. A voxel between two of the scan's takes one of them at random, by nearness: the mean is the linear
    interpolation's, the scan's noise keeps its strength. Greys, noise, what cannot be read and all labels are made there too. What differs between windows is data: one program serves every turn. */
 typedef struct { uint8_t *ct, *mk, *see, *nv, *wd; float *ph; double *dir, *lo; } crop_;   /* [B] crops of GE^3 voxels and GC^3 cells (n + 128; ph without NaN: NOPH), the wide look's GW^3; dir: the normals' mean, lo: the crop's middle from the box's, wide voxels */
-typedef struct { nt t, ww, wb, wq, ts, tb, q; } blab;
+typedef struct { nt t, ww, wb, wq, ts, tb, q, wf, f; } blab;   /* wf, f: only with --way: which way the layer's fibres run, as f f', and what a cell counts */
 typedef struct { nt x, fg, r, u, xw, fw, rw, ms, mw, pap, hot, crk, nn; blab l; } gwin;   /* x, fg, xw, fw folded, x standardised by ms = (mean, 1 / deviation) */
 enum { KB = 12, G_P = 0, G_D = 3, G_PW = 6, G_DW = 9, G_CP = 12, G_CD = 15, G_LO = 18, G_HI = 21, G_NS = 24, G_GM, G_BL, G_NC = G_BL + 10 * KB, G_NR = G_NC + 3, G_NO, NG };   /* G_NC, G_NR, G_NO: --near: a ball's middle and radius, voxels; 1: another box's scan lies beyond it, 0: nothing */
 #define NOPH (-1e6f)
@@ -335,6 +335,20 @@ static gwin gmake(const crop_ *w, const crop_ *w2, int64_t B, const float *par_,
     nt qq[6];
     for (int k = 0; k < 6; k++) qq[k] = nt_mul(nt_mul(nn[QA[k][0]], nn[QA[k][1]]), il);
     o.l.q = nt_reshape(nt_concat(6, qq, 1), 5, c6), o.l.wq = nt_mul(nt_mul(nt_mul(hs, L[1]), see), nt_cast(nt_gt(ll, nt_const(4000)), NT_F32));
+    if (WAY > 0) {   /* the fibres' way: round the scroll on a sheet's inner side, along the scroll on its outer one, both in the sheet. The scroll's axis is the box's z, which is good to a few degrees where the roll leans little;
+                         no answer where the sheet lies across the axis, nor within .06 of the sheet's middle, where the two layers meet, nor at what cannot be read */
+        float zx[3 * 64];
+        for (int64_t b = 0; b < B; b++) for (int a = 0; a < 3; a++) zx[3 * b + a] = (float)(str[6 * b + a] == (int32_t)(GE * GE));
+        nt Z = nt_input(NT_F32, 2, (int64_t[]){B, 3}, zx), z[3], c = nt_const(0), il2 = nt_sqrt(il), vv[3], in = nt_cast(nt_lt(fr, nt_const(0)), NT_F32), ff[6];
+        for (int a = 0; a < 3; a++) z[a] = nt_reshape(nt_slice(Z, (int64_t[]){0, a}, (int64_t[]){B, a + 1}), 5, b1), c = nt_add(c, nt_mul(nt_mul(nn[a], il2), z[a]));
+        nt up = nt_sub(nt_const(1), nt_square(c)), iu = nt_recip(nt_max(up, nt_const(.05)));
+        for (int a = 0; a < 3; a++) vv[a] = nt_sub(z[a], nt_mul(c, nt_mul(nn[a], il2)));
+        for (int k = 0; k < 6; k++) {
+            nt v2 = nt_mul(nt_mul(vv[QA[k][0]], vv[QA[k][1]]), iu), u2 = nt_sub(nt_sub(nt_const(k < 3), qq[k]), v2);
+            ff[k] = nt_add(nt_mul(in, u2), nt_mul(nt_sub(nt_const(1), in), v2));
+        }
+        o.l.f = nt_reshape(nt_concat(6, ff, 1), 5, c6), o.l.wf = nt_mul(o.l.wq, nt_mul(nt_cast(nt_gt(up, nt_const(.25)), NT_F32), nt_cast(nt_gt(nt_abs(fr), nt_const(.06)), NT_F32)));
+    }
     if (aug && HOT > 0) {   /* what cannot be read: 1 one grey and noise, 2 smeared, 3 the gaps filled to papyrus' grey */
         nt cu = firsts(x), np = nt_adds(sm(o.pap), 1e-3), gp = nt_div(sm(nt_mul(cu, o.pap)), np), gb = nt_div(sm(nt_mul(cu, seen)), nt_adds(sm(seen), 1e-3));
         nt mx = pooled(pooled(nt_mean(x, 2u, 1), 8, 8, 0), 3, 1, 1), mf = pooled(pooled(nt_mean(fg, 2u, 1), 8, 8, 0), 3, 1, 1), bl = nt_upsample_linear(nt_div(mx, nt_adds(mf, 1e-3)), (int64_t[]){h, h, h}, 0);
@@ -349,6 +363,7 @@ static gwin gmake(const crop_ *w, const crop_ *w2, int64_t B, const float *par_,
         }
         x = bytes(x, &fg, &o.u);
         o.l.ww = nt_mul(o.l.ww, nt_adds(nt_muls(hot, HOTW - 1), 1)), o.l.wb = nt_mul(o.l.wb, nt_adds(nt_muls(hot, -.75), 1)), o.l.wq = nt_mul(o.l.wq, nt_adds(nt_muls(hot, -.5), 1));
+        if (WAY > 0) o.l.wf = nt_mul(o.l.wf, nt_sub(nt_const(1), hot));
     }
     o.hot = nt_expand(kind, 5, cs), o.fg = fg, o.r = x, o.x = normed(x, fg, &o.ms);
     if (LOOK) {
@@ -373,7 +388,7 @@ static gkeep gkept(int64_t B)
     static int had;
     if (!had) {
         const int64_t h = S / 2, w = LOOK / 2;
-        had = 1, k.x = nt_state_dt("~x", NT_U8, 5, (int64_t[]){B, 8, h, h, h}), k.ms = nt_state("~ms", 2, (int64_t[]){B, 2}), k.t = nt_state("~t", 5, (int64_t[]){B, 1, H, H, H}), k.lab = nt_state_dt("~lab", NT_U8, 5, (int64_t[]){B, 11, H, H, H});
+        had = 1, k.x = nt_state_dt("~x", NT_U8, 5, (int64_t[]){B, 8, h, h, h}), k.ms = nt_state("~ms", 2, (int64_t[]){B, 2}), k.t = nt_state("~t", 5, (int64_t[]){B, 1, H, H, H}), k.lab = nt_state_dt("~lab", NT_U8, 5, (int64_t[]){B, WAY > 0 ? 18 : 11, H, H, H});
         if (LOOK) k.xw = nt_state_dt("~xw", NT_U8, 5, (int64_t[]){B, 8, w, w, w}), k.mw = nt_state("~mw", 2, (int64_t[]){B, 2});
     }
     return k;
@@ -385,7 +400,9 @@ static void gstep(const crop_ *w, const crop_ *w2, int64_t B, const float *p, co
     const gwin g = gmake(w, w2, B, p, str, gain, rnd, 1);
     nt_assign(k.x, g.u), nt_assign(k.ms, nt_reshape(g.ms, 2, (int64_t[]){B, 2})), nt_assign(k.t, g.l.t);
     nt by = nt_muls(nt_concat(4, (nt[]){g.l.wb, g.l.wq, g.l.ts, g.l.tb}, 1), 255);
-    nt_assign(k.lab, nt_cast(nt_adds(nt_min(nt_concat(3, (nt[]){nt_muls(g.l.ww, 40), by, nt_adds(nt_muls(g.l.q, 127), 128)}, 1), nt_const(255)), .5), NT_U8));
+    nt all[5] = {nt_muls(g.l.ww, 40), by, nt_adds(nt_muls(g.l.q, 127), 128)};
+    if (WAY > 0) all[3] = nt_muls(g.l.wf, 255), all[4] = nt_adds(nt_muls(g.l.f, 127), 128);
+    nt_assign(k.lab, nt_cast(nt_adds(nt_min(nt_concat(WAY > 0 ? 5 : 3, all, 1), nt_const(255)), .5), NT_U8));
     if (LOOK) nt_assign(k.xw, nt_cast(nt_adds(g.rw, .5), NT_U8)), nt_assign(k.mw, nt_reshape(g.mw, 2, (int64_t[]){B, 2}));
     nt_step_end_async();   /* (the host builds the net's step meanwhile, which waits for it; w lives until that one is done) */
 }
@@ -404,12 +421,13 @@ static void gturn(int64_t B, int op, double conv_, float *pen)
         nt_assign(x, nt_reshape(nt_flip(nt_permute(nt_reshape(x, 7, (int64_t[]){B, 2, 2, 2, h, h, h}), p), 1u << (1 + f) | 1u << (4 + f)), 5, (int64_t[]){B, 8, h, h, h}));
     }
     nt_assign(k.t, nt_flip(nt_permute(k.t, p5), 1u << (2 + f)));
-    nt l = nt_flip(nt_permute(k.lab, p5), 1u << (2 + f)), c[7] = {cut(l, 1, 0, 5)};
-    for (int i = 0; i < 6; i++) {
-        nt q = cut(l, 1, 5 + QS[op % 3][i], 6 + QS[op % 3][i]);
-        c[1 + i] = i > 2 && QF[f][i - 3] ? nt_cast(nt_sub(nt_const(256), nt_max(nt_cast(q, NT_F32), nt_const(1))), NT_U8) : q;
+    nt l = nt_flip(nt_permute(k.lab, p5), 1u << (2 + f)), c[14] = {cut(l, 1, 0, 5)};
+    if (WAY > 0) c[7] = cut(l, 1, 11, 12);
+    for (int w = 0; w < (WAY > 0 ? 2 : 1); w++) for (int i = 0; i < 6; i++) {   /* n n', f f' */
+        nt q = cut(l, 1, 5 + 7 * w + QS[op % 3][i], 6 + 7 * w + QS[op % 3][i]);
+        c[1 + 7 * w + i] = i > 2 && QF[f][i - 3] ? nt_cast(nt_sub(nt_const(256), nt_max(nt_cast(q, NT_F32), nt_const(1))), NT_U8) : q;
     }
-    nt_assign(k.lab, nt_concat(7, c, 1)), nt_step_end();
+    nt_assign(k.lab, nt_concat(WAY > 0 ? 14 : 7, c, 1)), nt_step_end();
     for (int64_t i = 0; i < B; i++) {
         double *d = GDIR + 3 * i;
         const double t = d[a];
@@ -427,5 +445,5 @@ static blab glab(int64_t B)
 {
     const gkeep k = gkept(B);
     nt l = nt_cast(k.lab, NT_F32);
-    return (blab){k.t, nt_muls(cut(l, 1, 0, 1), 1. / 40), nt_muls(cut(l, 1, 1, 2), 1. / 255), nt_muls(cut(l, 1, 2, 3), 1. / 255), nt_muls(cut(l, 1, 3, 4), 1. / 255), nt_muls(cut(l, 1, 4, 5), 1. / 255), nt_adds(nt_muls(cut(l, 1, 5, 11), 1. / 127), -128. / 127)};
+    return (blab){k.t, nt_muls(cut(l, 1, 0, 1), 1. / 40), nt_muls(cut(l, 1, 1, 2), 1. / 255), nt_muls(cut(l, 1, 2, 3), 1. / 255), nt_muls(cut(l, 1, 3, 4), 1. / 255), nt_muls(cut(l, 1, 4, 5), 1. / 255), nt_adds(nt_muls(cut(l, 1, 5, 11), 1. / 127), -128. / 127), WAY > 0 ? nt_muls(cut(l, 1, 11, 12), 1. / 255) : l, WAY > 0 ? nt_adds(nt_muls(cut(l, 1, 12, 18), 1. / 127), -128. / 127) : l};
 }
