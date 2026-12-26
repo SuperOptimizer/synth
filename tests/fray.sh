@@ -55,6 +55,20 @@ for d in sys.argv[1:]:
     m = np.fromfile(d + "/m.u8", "u1").reshape(8, 32, 32); T, see = np.fromfile(d + "/T.f32", "f4").reshape(m.shape), np.fromfile(d + "/see.u8", "u1").reshape(m.shape); st = max(np.nanpercentile(abs(np.diff(T, axis=k)), 99.5) for k in (0, 1, 2)); R.append((((m & 1) > 0).mean(), st, see[np.isfinite(T)].mean() / 255))
 (a, sa, ea), (p, sp, ep) = R; print(f"pressed: papyrus {a:.2f} -> {p:.2f} of the room, largest step of the turn between cells {sa:.2f} -> {sp:.2f}, see {ea:.2f} -> {ep:.2f}"); assert p > a + .1 and p > .85 and sp < sa + .05 and ep > .3, "press"
 P
+# single neighbours touch here and there: nothing crosses either, both sides of a gap agree, and it is less than pressing
+printf 'touch 1.2\npress_gap 120\n' > "$O/touch.txt"
+r "$O/s.scr" "$O/x" --um 9.6 --org 2,.4,1.6 --n 48,64,64 --fray 1 --style "$O/touch.txt" --leaves "$O/stl.scr"; "$PY" tests/leaves_check.py "$O/stl.scr" "out/cross$X"
+r "$O/f.scr" "$O/x" --um 9.6 --org 2,-1,-1 --n 32,96,96 --fray 1 --style "$O/touch.txt" --leaves "$O/ftl.scr"; "$PY" tests/leaves_check.py "$O/ftl.scr" "out/cross$X"
+r "$O/s.scr" "$O/t" --um 9.6 --org 2.0352,.4224,1.6128 --n 16,64,64 --labels 1 --fray 1 --style "$O/touch.txt"
+# lines along the fibres and holes in the papyrus: the picture alone changes, and a hole says so in m.u8 (128) and keeps its turn
+printf 'fibres 2\nholes 2.5\n' > "$O/holes.txt"; r "$O/s.scr" "$O/h" --um 9.6 --org 2.0352,.4224,1.6128 --n 16,64,64 --labels 1 --fray 1 --style "$O/holes.txt"
+for f in T.f32 ph.f32 uv.f32 w.f32 n.i8 see.u8; do cmp "$O/a/$f" "$O/h/$f"; done
+"$PY" - "$O/a" "$O/h" "$O/t" "$O/p" <<'P'
+import sys, numpy as np
+M = lambda d: np.fromfile(d + "/m.u8", "u1"); C = lambda d: np.fromfile(d + "/ct.u8", "u1").reshape(8, 2, 32, 2, 32, 2).mean((1, 3, 5)).ravel(); a, h, t, p = sys.argv[1:]; x, y = M(a), M(h); hole = ((y & 129) == 129) & ((x & 128) == 0)
+assert ((x & 127) == (y & 127)).all() and hole.mean() > .002 and (C(h) - C(a))[hole].mean() < -15, (hole.mean(), (C(h) - C(a))[hole].mean()); f = lambda d: ((M(d) & 1) > 0).mean(); assert f(a) + .01 < f(t) < f(p), (f(a), f(t), f(p))
+print(f"holes: {hole.mean():.3f} more of the room, {(C(h) - C(a))[hole].mean():.0f} greys there, turns as without them; touching: papyrus {f(a):.2f} -> {f(t):.2f}, pressed {f(p):.2f}: ok")
+P
 # press_gap: only narrow gaps close
 printf 'press 1\npress_line 12\npress_gap 1\n' > "$O/narrow.txt"; r "$O/s.scr" "$O/n" --um 9.6 --org 2.0352,.4224,1.6128 --n 16,64,64 --labels 1 --fray 1 --style "$O/narrow.txt"
 # what lies loose in the gaps: the picture fills, the labels keep their turns and say that it is no papyrus of the sheet; a cut box is the same bytes
