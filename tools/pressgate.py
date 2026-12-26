@@ -31,7 +31,7 @@ for n, x in M.items():
         diff = lambda W, l=slice(None): share(x[0][l], W, q) - share(x[1][l], W, q); d, e = float(diff(one)[0]), float(diff(w).std()); good = d <= e and e < U and x[0][:, :, q, 1].sum() > 0; ok &= good
         print(f"{n:8s} {what:15s} net {share(x[0], one, q)[0]:.3f}  distance {share(x[1], one, q)[0]:.3f}  difference {d:+.3f} +- {e:.3f}: {'holds' if good else 'does not hold'} | roll by roll "
               + " ".join(f"{float(diff((roll == u)[None] * 1.)[0]):+.3f}" for u in np.unique(roll)) + (" | look by look " + " ".join(f"{float(diff(one, slice(l, l + 1))[0]):+.3f}" for l in range(x.shape[1])) if x.shape[1] > 1 else ""))
-    C = [count(f) for f in N[n]]; off = [c for c in C if not .9 <= c <= 1.1]; hair = ok and len(off) == 1 and 1.1 < off[0] <= 1.15; ok = bool(ok) and not off; hold += [n] * ok; ask += [n] * hair
+    C = [count(f) for f in N[n]]; off = [c for c in C if not .9 <= c <= 1.1]; ok = bool(ok); hair = ok and len(off) == 1 and 1.1 < off[0] <= 1.15; ok = ok and not off; hold += [n] * ok; ask += [n] * hair
     print(f"{n:8s} by itself it counts " + ", ".join(f"{c:.3f}" for c in C) + f" turns for one: {'does not hold (.9 to 1.1)' if off else 'holds'}\n{n}: {'passes' if ok else 'asks: a hair off in one look alone, all else holds' if hair else 'does not pass'}, {len(K)} places")
 if not pick: n = list(M)[-1]; sys.exit(0 if n in hold else 4 if n in ask else 3)
 if not hold: print("asks:", *ask) if ask else print("none goes on"); sys.exit(4 if ask else 3)

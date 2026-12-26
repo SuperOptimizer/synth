@@ -1,3 +1,4 @@
 out/
 *.scr
 __pycache__/
+home.env

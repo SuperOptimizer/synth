@@ -15,6 +15,7 @@ One file type for scrolls, `NAME.scr` (`include/scroll.h`), and one for boxes. C
     python tools/blurbox.py LIST [K]                                         K smoothed copies of each box's CT beside it, for `cube train --blurred K`
     python tools/faint.py real='REAL/*_r?' ours='OURS/*'                     how faint the seams between sheets are over 1.15 mm, real beside ours, without a label or a net
     python tools/pressgate.py NAME=FILE.tsv,.. [--choose]                    do nets hold pressed boxes of unseen rolls as well as plain distance: gate P of docs/bignet.md, from `bignet window --turns 1`
+    fullrun/lists.sh ROLLS OUT                                              the full run's lists of boxes from any folder of rolls (needs no card); PRESSED: the share of strongly pressed boxes. docs/bignet.md
     python tools/hold.py prep|run|read ..                                    does a net hold one sheet over 1.15 mm on the ladder's hard boxes: gate R of docs/ladder.md, for scoring only
     python tools/coarse.py SCROLL.scr LIST                                   boxes at 2.4 um, each as its own scanner sees it: coarser looks drawn at their own voxel and enlarged (docs/bignet.md); LIST from tools/looks24.py and presslist.py
     cube   train|tiles ..                                                    the unrolling net; `tiles` writes max's `wsm tiles` files
