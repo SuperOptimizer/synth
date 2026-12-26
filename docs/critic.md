@@ -60,6 +60,8 @@ The quick check, no net and no card, some 6 s a box; boxes of the same scans on 
     python tools/shapes.py boxes OUT.tsv --real REAL/*_r? --made OURS/* --at .95,1.01     # solid places; without --at: from 10 % papyrus on
     python tools/shapes.py weigh OUT.tsv                                                   # each measure: real, ours, how well it alone tells them apart; then all together
 
+Where the open ground lies and how flat the sheets run, on whole sections: `python tools/ground.py made OUT.tsv NAME=BOX --pics DIR`, a box of 128 layers at 19.2 um that holds the whole cross-section; `say` prints it beside the real ones of `data/ground-real.tsv`.
+
 How much is solid: `python tools/pressed.py made OUT.tsv OURS/*`, to hold against the table below (`real` draws and measures the scans anew, some 20 minutes).
 
 The critic:
@@ -159,6 +161,36 @@ The lines' length is mended. The bright lines came in with 4da5465 and are the c
 | ours, f5df962, roll 1013 | .50 | .11 | .039 | .016 |
 
 Whole scrolls lie between .07 (1447) and .35 (0846B), their mean papyrus between .61 and .77. The scores above match shares of papyrus and so do not show this: it has to be watched by itself. The real boxes of `data/painter.tsv` were laid where papyrus is all round and hold more (28 % over 90 %).
+
+### Where the open ground lies, and how flat the sheets run (11:00 UTC)
+
+`tools/ground.py`, on whole cross-sections at 19 um: one slab of 2.4 mm a scan at a height drawn by seed, 30 raw scans (`data/ground-real.tsv`), against two sections each of roll 1002 (old crush) and 1014 (new crush), drawn by f5df962 in the looks of 0125 / 0490B. The sheet shows them all at one scale: gaps blue from 80 um, green 160, orange 320, red 640.
+
+![all sections at one scale](ground-sections.jpg)
+
+**Real scrolls gather their open ground in a few places and are tight elsewhere; ours were loose evenly.**
+
+| | real, median (a sixth of the scans below, above) | 1014 | 1002 |
+|---|---|---|---|
+| part of the section in gaps over 80 um | **.18** (.15, .22) | .31 / .38 | .37 / .45 |
+| over 160 um | **.08** (.05, .12) | .15 / .19 | .17 / .25 |
+| over 320 um | .023 (.013, .049) | .040 / .035 | .040 / .049 |
+| of the ground over 160 um, part in the tenth of the 1.2 mm blocks that hold most (even: .1) | **.51** (.44, .61) | .35 / .28 | .30 / .23 |
+| papyrus in the loosest tenth of the blocks | .45 (.38, .49) | .36 / .34 | .39 / .28 |
+| in the fullest tenth | **.90** (.86, .95) | .79 / .72 | .68 / .65 |
+| papyrus, inner third of the way out, outer third | .64, .71 | .62, .59 / .53, .53 | .60, .54 / .47, .45 |
+| a gap of 80 um stays open along the sheet, mm: median, longest tenth | .7, 3.7 | 1.2, 4.6 / 1.5, 5.5 | .6, 3.0 / 1.2, 3.9 |
+| part still open 1.2 mm along the axis | .15 (.09, .26) | .21 / .31 | .13 / .43 |
+| **way along a sheet until it has turned by 15 degrees, mm: median** | **3.0** (2.2, 4.0) | 2.4 / 3.1 | 1.8 / 2.1 |
+| the longest tenth | **8.4** (6.1, 12.0) | 4.8 / 6.5 | 3.9 / 5.5 |
+| bend of the sheets, outer half, 1/mm | .17 (.15, .19) | .22 / .21 | .24 / .26 |
+| part bent tighter than a circle of 2 mm | .12 (.09, .14) | .16 / .19 | .17 / .26 |
+| shortest width over longest | .70 (.51, .78) | .87 / .73 | .77 / .60 |
+| widths, mm | 37, 54 | 25, 29 / 21, 28 | 25, 33 / 20, 34 |
+
+Real sheets run straight and turn at few sharp creases, which go as one line through dozens of sheets; rows of small gaps stand on those lines. Cracks cut obliquely through whole packs. Our old rolls bend everywhere a little.
+
+Limits: one height a scan, two sections a roll. Gaps under 40 um are not seen. A round roll of 25 mm has a median way of 4.4 mm by itself, so the ways of small rolls are held against larger scrolls here. Left out: 0343P (a fragment, one of its scans mostly foam), MAN5 (half filler), Paris 4's scan of 23 March (it sees a disc of 20 mm). The rule against foam goes by evenness and takes a little truly solid papyrus with it, most in 0268. In the first ten scans papyrus rose more clearly from the core outward (.56 to .72) than in all thirty (.64 to .71), and scrolls differ much at the core.
 
 ### The guards again (09:00 UTC)
 
