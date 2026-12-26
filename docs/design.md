@@ -198,6 +198,27 @@ The slits' first shape, as long as now but round across the fibres, gave the rig
 
 `touch` is drawn box by box (`tools/presslist.py`); the others belong to a scan and are fitted with its style: `tools/styles.py` now also asks for the dark and the bright share within papyrus and for the unevenness by size.
 
+**Solid places** (`press_break`; given to every box by `tools/presslist.py`). Our nets held a sheet through drawn solid papyrus nearly as well as WSM v3, and lost it in real solid papyrus. The critic told such places apart at .97, all others at .86. Three things were wrong:
+
+- *Which line is the dark one.* In 13 real boxes at 2.4 um, the line inside a sheet and the one between two sheets told apart by the way the fibres run (round the scroll on a sheet's inner side, along it on the outer; checked on loose sheets), both are equally dark: .41 and .43 of the way to air, middle over boxes. Ours were .43 and .61.
+- *How long lines run.* Ours ran through the whole box. It was not the line between pressed sheets: with `press_line` 0 they stayed. `slit`, `plates`, `fibres` and the bright plies were drawn millimetres long, as in a loose sheet, where that is right. In pressed places they now waver up and down by some 20 um and end after .1 to .3 mm.
+- *Whether the seam is there at all.* With `press_break` the line between two sheets is there in under half of the way, drawn from the middle of the gap, so that both sheets know of it; the one inside a sheet by the same draw.
+
+Measured with `tools/shapes.py` at places over 95 % papyrus, 9.6 um. Before: the drawing up to f3e6f51, 184 boxes. Now: 47 boxes of rolls 201 and 204 through `looks.py`, `presslist.py` and `render`; only 23 boxes, real and ours together, have such places, so take the last column with .05 of play.
+
+| | real | before | now |
+|---|---|---|---|
+| how alike a layer is .1 mm on along the sheet | .17 - .22 | .49 | .32 |
+| .2 mm on | .08 - .11 | .35 | .16 |
+| .4 mm on | .02 - .05 | .21 | .06 |
+| closed holes a mm3 | 52 - 70 | 15 | 65 |
+| greys from the 10th to the 90th of a hundred, air to papyrus 1 | 1.27 | not taken the same way | 1.26 |
+| ends and breaks, share of the faces | .28 - .31 | .16 | .21 |
+| how parallel all sheets lie | .30 - .36 | .59 | .49 |
+| how regularly it repeats from sheet to sheet | .01 - .02 | .10 | .06 |
+
+At 2.4 um (24 boxes, 20 with both kinds of line in solid places) the line inside is .46 of the way to air, the one between .50; real .41 and .43. Still wrong: sheets end too seldom and lie too parallel. That is the crush's and the breaking's doing, not the lines'.
+
 ### Where real unrolls fail, measured
 
 Faults a centimetre of sheet followed, against the average place; unrolls made with WSM v3 (24 December 2026). The judges lean on networks themselves, and this says where faults are, not why.

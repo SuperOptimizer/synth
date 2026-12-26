@@ -62,7 +62,7 @@ HD float bil(const float c[4], float a, float b) { return (c[0] * (1 - a) + c[1]
 
 /* what the rays found, per point of the KV x KV grid and side (0 recto, 1 verso): q = 1 / distance to the next middle; g the gap between the faces, mm, -1: nothing within reach;
    p: is there papyrus at the far face, 0 .. 1; E the turn at the far face less the turn here; dph the same for the material's angle, -.5 .. .5. E is NaN where the gap is the core or the outside */
-typedef struct { float q, g, E, dph, p, own, ruin, full, snap, tight, exit; } side;   /* own: mm of the gap that is this sheet's to spread its leaves in; ruin: 0 .. 1, crumbled; full: 0 .. 1, a dense mass (fray.h); snap: over 0 where the sheet is folded so sharply that it has snapped */
+typedef struct { float q, g, E, dph, p, own, ruin, full, snap, tight, exit, seam; } side;   /* seam: how much of the line to the next sheet there is where they are pressed together, 0 without `press_break`;  own: mm of the gap that is this sheet's to spread its leaves in; ruin: 0 .. 1, crumbled; full: 0 .. 1, a dense mass (fray.h); snap: over 0 where the sheet is folded so sharply that it has snapped */
 HD f3 quad_mean(const f3 *c, float a, float b) { return add(mul(add(mul(c[0], 1 - a), mul(c[1], a)), 1 - b), mul(add(mul(c[3], 1 - a), mul(c[2], a)), b)); }
 HD side side_at(const side *s, float a, float b, int w)   /* s: the quad's KV2 x 2 */
 {
@@ -83,6 +83,7 @@ HD side side_at(const side *s, float a, float b, int w)   /* s: the quad's KV2 x
     r.tight = c->tight * w0 + d->tight * w1 + d[2].tight * w2 + c[2].tight * w3;
     r.exit = c->exit * w0 + d->exit * w1 + d[2].exit * w2 + c[2].exit * w3;
     r.snap = c->snap * w0 + d->snap * w1 + d[2].snap * w2 + c[2].snap * w3;
+    r.seam = c->seam * w0 + d->seam * w1 + d[2].seam * w2 + c[2].seam * w3;
     return r;
 }
 
@@ -99,7 +100,7 @@ typedef struct {
     int label;             /* 1: also the gaps and the places of missing papyrus */
     const f3 *vt;          /* the small triangles' corners, place and normal, (K+1)^2 a quad, of the quads near the block at work */
     const unsigned *slot;  /* where in vt a quad's are */
-    float fray, lift, crumble, dense, press, touch, line, bond, closes, crooked, litter, rolls;   /* the dials of fray.h */
+    float fray, lift, crumble, dense, press, touch, breaks, line, bond, closes, crooked, litter, rolls;   /* the dials of fray.h */
     bends B;
     const float *lv;       /* [2 NLEAF a corner of a small triangle, as vt] where each leaf begins and ends, mm from the middle surface; between the corners straight on, so leaves keep their order */
     const float *by;       /* from where a place is to where it was before the scroll was bent, 3 a node; NULL: it was not */
@@ -123,7 +124,8 @@ HD int um64(int i, float a, float step) { return (int)((((double)i + a) * step *
 HD stack leaves_at(const geo *g, const quad *q, const side sd[2], float a, float b)
 {
     const float in = q->q & SQ_FLAKE ? 0 : sd[0].own, out = q->q & SQ_FLAKE ? 0 : sd[1].own;
-    return stack_of(g->fray, g->lift, sd[0].full, g->seed, bil(q->t, a, b), bil(q->ply, a, b), in, out, sd[0].ruin, sd[0].tight, sd[1].tight, g->line, g->line * g->bond, g->closes, g->even, um64(q->i, a, g->step), um64(q->j, b, g->step));
+    const float seam[2] = {sd[0].seam, sd[1].seam};
+    return stack_of(g->fray, g->lift, sd[0].full, g->seed, bil(q->t, a, b), bil(q->ply, a, b), in, out, sd[0].ruin, sd[0].tight, sd[1].tight, g->line, g->line * g->bond, g->breaks > 0 ? seam : 0, g->closes, g->even, um64(q->i, a, g->step), um64(q->j, b, g->step));
 }
 __global__ void k_unbend(geo g, double s, float *by)
 {
@@ -563,6 +565,7 @@ __global__ void k_rays(geo g, grid G, const f3 *pt, int nq, float reach, float T
             float room = e.found ? (D - h) * maxf(e.cos, .3f) - e.h : .6f * reach, loose = e.flake + .5f * h - h;
             const f3 mid = add(mad(pt[k], dir, h + .5f * maxf(D - h - hf, 0)), o);
             const float mine = e.found ? share(g.seed, mid) : .5f;
+            r[w].seam = g.breaks <= 0 ? 0 : e.found ? seam_at(g.seed, mid) : 1.f;
             if (e.found && g.touch > 0) r[w].tight = maxf(r[w].tight, touch_at(g.touch, g.seed, mid));
             float bent = inside(q, a, b, g.hand, dir);
             for (int c = 0; c < 4; c++) {
@@ -858,7 +861,7 @@ __global__ void k_cut(lat L, int pad, int nz, int ny, int nx, lab a, lab b)   /*
     X(strip_wide, 14000, 14000) X(slit, .6, .6) X(slit_open, 30, 30) X(rough, 12, 12.8) X(uneven, .12, .12) X(grain_rate, 73, 20) X(grain_size, 14, 14) X(grain_dense, 3, 3) \
     X(blur, .88, 1.84) X(fringe, .9, .46) X(fringe_wide, 1.45, 2.25) X(noise, 1.6, 3.8) X(noise_sheet, 5.3, 11.6) X(noise_wide, 2, 2.46) X(noise_fine, 0, .75) X(noise_fine_wide, 1.3, 1.27) X(ring, .7, .7) X(drift, 3, 3) X(drift_mm, 8, 8) \
     X(air, 58, 42) X(sheet, 170, 172) X(mask_mm, 1.5, 1.5) \
-    X(fray, FRAYED, FRAYED) X(lift, 1, 1) X(bend, .65 * FRAYED, .65 * FRAYED) X(bend_mm, 1.4, 1.4) X(crumble, .5 * FRAYED, .5 * FRAYED) X(dense, .5, .5) X(press, 0, 0) X(touch, 0, 0) X(holes, 0, 0) X(fibres, 0, 0) X(plates, 0, 0) X(press_line, 12, 12) X(press_bond, 1, 1) X(litter, 0, 0) X(rolls, 0, 0) X(press_even, 0, 0) X(press_gap, 240, 240) X(press_way, 1, 1) X(crooked, 0, 0)
+    X(fray, FRAYED, FRAYED) X(lift, 1, 1) X(bend, .65 * FRAYED, .65 * FRAYED) X(bend_mm, 1.4, 1.4) X(crumble, .5 * FRAYED, .5 * FRAYED) X(dense, .5, .5) X(press, 0, 0) X(touch, 0, 0) X(holes, 0, 0) X(fibres, 0, 0) X(plates, 0, 0) X(press_line, 12, 12) X(press_bond, 1, 1) X(litter, 0, 0) X(rolls, 0, 0) X(press_even, 0, 0) X(press_gap, 240, 240) X(press_break, 0, 0) X(press_way, 1, 1) X(crooked, 0, 0)
 #define X(k, d, e) float k;
 typedef struct { STYLE(X) } style;
 #undef X
@@ -906,7 +909,7 @@ DEV float material(const geo *g, const style *y, const hit *h, float fine)   /* 
     if (y->slit > 0) for (int l = 0; l < 2; l++) {
         const float at = (l ? .70f : .36f) + .2f * (wave2(a, 2500, b, 800, s + 41 + l) - .5f) + .14f * (wave2(a, 420, b, 260, s + 47 + l) - .5f), f = .65f * wave2(a, 1400, b, 330, s + 43 + l) + .35f * wave2(a, 420, b, 120, s + 45 + l);
         const float open = (f - (.72f - .5f * y->slit)) * 5;
-        if (open > 0) { const float g2 = .5f * minf(y->slit_open, .25f * half) * minf(open, 1) * clampf(2.2f * press - 1.0f, .1f, 1) * (1 - .65f * tight), x = fabsf(dep - at * half); whole *= 1 - maxf(minf(x + .5f * fine, g2) - maxf(x - .5f * fine, -g2), 0) / fine; if (whole <= .02f) return 0; }
+        if (open > 0) { const float g2 = .5f * minf(y->slit_open, .25f * half) * minf(open, 1) * clampf(2.2f * press - 1.0f, .1f, 1) * (1 - (y->press_break > 0 ? 1 : .65f) * tight), x = fabsf(dep - at * half); whole *= 1 - maxf(minf(x + .5f * fine, g2) - maxf(x - .5f * fine, -g2), 0) / fine; if (whole <= .02f) return 0; }
     }
     /* strips: a groove where one ends, denser where the next overlaps it */
     int sf, ca, cb2, bk;
@@ -958,23 +961,27 @@ DEV float material(const geo *g, const style *y, const hit *h, float fine)   /* 
             if (y->streak > 0) dens *= maxf(1 + y->streak * way * (.5f * wave3(ar, 220, br, 13, z / 11, s + 87) + .5f * wave3(ar, 140, br, 8, z / 7, s + 88) - .5f), 0);
         }
         d = pith * (1 - strap) + dens * strap;
-        if (y->fibres > 0)   /* the whole layer is fibres side by side, not its ribbons alone: light and dark lines along it, straight for millimetres */
+        /* loose, a sheet's lines run straight for millimetres; in solid papyrus they waver up and down and end after a tenth of a millimetre or three */
+        const float zw = tight > 0 ? z + tight * (44 * (wave2(ar, 260, br, 260, s + 117) - .5f) + 30 * (wave2(ar, 95, br, 95, s + 118) - .5f)) : z;
+        if (y->fibres > 0)   /* the whole layer is fibres side by side, not its ribbons alone: light and dark lines along it */
         {
-            const float x = .35f * wave3(ar, 9000, br, 90, z / 40, s + 107) + .35f * wave3(ar, 5000, br, 42, z / 22, s + 108) + .3f * wave3(ar, 2500, br, 20, z / 12, s + 109) - .5f;
-            d *= maxf(1 + y->fibres * (.5f + .5f * way) * (x < 0 ? 2.2f * x : 1.4f * x), .1f);
+            float x = tight < 1 ? .35f * wave3(ar, 9000, br, 90, z / 40, s + 107) + .35f * wave3(ar, 5000, br, 42, z / 22, s + 108) + .3f * wave3(ar, 2500, br, 20, z / 12, s + 109) - .5f : 0;
+            if (tight > 0) x += tight * (.35f * wave3(ar, 420, br, 80, zw / 30, s + 119) + .35f * wave3(ar, 230, br, 42, zw / 18, s + 120) + .3f * wave3(ar, 130, br, 20, zw / 12, s + 121) - .5f - x);
+            d *= maxf(1 + y->fibres * (.5f + .5f * way) * (x < 0 ? 2.2f * x - 1.6f * tight * maxf(-x - .05f, 0) + .11f * tight * minf(-x * 20, 1) : (1.4f - tight) * x), .05f);
         }
-        if (y->plates > 0) {   /* and lies in thin plates, one on the other, 8 to 20 um thick and wide as the sheet runs: from the side fine bright and dark lines, some of them open */
-            const float x = .55f * wave3(ar, 4000, br, 650, z / 17, s + 115) + .45f * wave3(ar, 1700, br, 240, z / 9, s + 116) - .5f;
-            d *= maxf(1 + y->plates * (x < 0 ? 2.6f * x : 1.6f * x), 0);
+        if (y->plates > 0) {   /* and lies in thin plates, one on the other, 8 to 20 um thick: from the side fine bright and dark lines, some of them open */
+            float x = tight < 1 ? .55f * wave3(ar, 4000, br, 650, z / 17, s + 115) + .45f * wave3(ar, 1700, br, 240, z / 9, s + 116) - .5f : 0;
+            if (tight > 0) x += tight * (.55f * wave3(ar, 190, br, 140, zw / 17, s + 122) + .45f * wave3(ar, 90, br, 75, zw / 10, s + 123) - .5f - x);
+            d *= maxf(1 + y->plates * (x < 0 ? 2.6f * x - 2.4f * tight * maxf(-x - .06f, 0) + .15f * tight * minf(-x * 16, 1) : (1.6f - 1.2f * tight) * x), 0);
         }
         if (y->holes > 0) {   /* where they have come apart: flat slits of air, .05 to .3 mm wide and long, some 15 um high, at any depth and most of all at the face, so that a closed seam is a broken line and no whole one */
-            const float at = .80f - .10f * minf(y->holes, 3) + .16f * (wave2(ar, 3000, br, 1800, s + 114) - .5f) - .12f * clampf(1 - (rest - z) / 14, 0, 1),
-                h1 = .55f * wave3(ar, 420, br, 190, z / 19, s + 110) + .45f * wave3(ar, 160, br, 85, z / 15, s + 111), h2 = .55f * wave3(ar, 260, br, 120, z / 17, s + 112) + .45f * wave3(ar, 95, br, 62, z / 13, s + 113);
+            const float at = .80f - .10f * minf(y->holes, 3) + .16f * (wave2(ar, 3000, br, 1800, s + 114) - .5f) - .12f * clampf(1 - minf(rest - z, y->press_break > 0 ? z : 1e9f) / 14, 0, 1),
+                h1 = .55f * wave3(ar, 270, br, 150, zw / 19, s + 110) + .45f * wave3(ar, 110, br, 72, zw / 15, s + 111), h2 = .55f * wave3(ar, 170, br, 95, zw / 17, s + 112) + .45f * wave3(ar, 78, br, 55, zw / 13, s + 113);
             d *= 1 - clampf((maxf(h1, h2) - at) * 9, 0, 1);
         }
-        if (y->solid > 0 && tight > 0) {   /* pressed: thin plies as dense as wood here and there, some tenths of a millimetre long, at any depth. Loose sheets have their bright lines from the scanner, at their edges */
-            const float on = clampf(7 * (.45f * wave2(ar, 800, br, 260, s + 103) + .55f * wave2(ar, 260, br, 120, s + 104) - .53f), 0, 1) * (.4f + .9f * wave2(ar, 1200, br, 700, s + 106));
-            if (on > 0) d += y->solid * tight * on * clampf(1.5f - fabsf(z - rest * clampf(2 * wave2(ar, 2500, br, 500, s + 105) - .5f, 0, 1)) / 5, 0, 1);
+        if (y->solid > 0 && tight > 0) {   /* pressed: thin plies as dense as wood here and there, a tenth of a millimetre long or three, at any depth. Loose sheets have their bright lines from the scanner, at their edges */
+            const float on = clampf(7 * (.45f * wave2(ar, 340, br, 160, s + 103) + .55f * wave2(ar, 130, br, 80, s + 104) - .53f), 0, 1) * (.4f + .9f * wave2(ar, 1200, br, 700, s + 106));
+            if (on > 0) d += (y->press_break > 0 ? .5f : 1) * y->solid * tight * on * clampf(1.5f - fabsf(zw - rest * clampf(2 * wave2(ar, 900, br, 400, s + 105) - .5f, 0, 1)) / 5, 0, 1);
         }
         if (d <= 0) return 0;
     } else {   /* as they were */
@@ -1576,7 +1583,7 @@ static void piece(const int o[3], const int n[3], out H, const int at[2], const 
         }
         const double r_near = opt.reach + tmax + .06 + (bn.on > 0 ? bend_reach(&bn) : 0);
         gather(&Q, lo, hi, r_near, r_near + 6 * S.h.step + opt.reach + tmax);
-        geo g = {.K = 8, .hand = S.h.hand < 0 ? -1.f : 1.f, .step = (float)S.h.step, .thick = (float)S.h.thick, .seed = sd, .fray = minf(maxf(opt.y.fray, 0), 1.5f), .lift = clampf(opt.y.lift, 0, 1.5f), .crumble = maxf(opt.y.crumble, 0), .press = clampf(opt.y.press, 0, 1), .touch = clampf(opt.y.touch, 0, 1.5f), .line = clampf(opt.y.press_line, 0, 60) * 1e-3f, .bond = clampf(opt.y.press_bond, 0, 5), .litter = maxf(opt.y.litter, 0), .rolls = clampf(opt.y.rolls, 0, 1.5f), .closes = clampf(opt.y.press_gap, 1, 1000) * .5e-3f, .even = opt.y.press_even > 0, .ask = opt.ask, .crooked = clampf(opt.y.crooked, 0, 1.5f), .dense = maxf(opt.y.dense, 0), .B = bn};
+        geo g = {.K = 8, .hand = S.h.hand < 0 ? -1.f : 1.f, .step = (float)S.h.step, .thick = (float)S.h.thick, .seed = sd, .fray = minf(maxf(opt.y.fray, 0), 1.5f), .lift = clampf(opt.y.lift, 0, 1.5f), .crumble = maxf(opt.y.crumble, 0), .press = clampf(opt.y.press, 0, 1), .touch = clampf(opt.y.touch, 0, 1.5f), .breaks = opt.y.press_break, .line = clampf(opt.y.press_line, 0, 60) * 1e-3f, .bond = clampf(opt.y.press_bond, 0, 5), .litter = maxf(opt.y.litter, 0), .rolls = clampf(opt.y.rolls, 0, 1.5f), .closes = clampf(opt.y.press_gap, 1, 1000) * .5e-3f, .even = opt.y.press_even > 0, .ask = opt.ask, .crooked = clampf(opt.y.crooked, 0, 1.5f), .dense = maxf(opt.y.dense, 0), .B = bn};
         grid G;
         unsigned *gs, *gi;
         size_t nc, ni;
