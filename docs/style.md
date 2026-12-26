@@ -26,7 +26,10 @@ The defaults are the middles of the fitted styles, none of a scroll of the ladde
 | `broken` | 0 | lines and plies chopped into pieces of some .1 mm |
 | `cloud` | 1 | slow changes of the ground's density, .1 to .4 mm wide |
 | `mottle` | 0 | fine lumps everywhere in the papyrus, 13 and 24 um, no way before another: collapsed cells and ash. Together with `fringe` this is how strong the grain is, and it differs from scan to scan |
-| `solid` | 0 | pressed places only: thin plies all but as dense as wood here and there, a millimetre or two long, at any depth. Real pressed papyrus has such a bright tail of greys |
+| `fibres` | 0 | light and dark lines along the fibres through the whole layer, 20 to 90 um wide and millimetres long, not in its ribbons alone. A real sheet cut along its face is all lines, one layer across the other |
+| `plates` | 0 | for 2.4 um: thin plates within a layer, one on the other, 8 to 20 um thick and wide as the sheet runs; from the side fine light and dark lines, some of them open |
+| `holes` | 0 | where the fibres have come apart: flat slits of air in the papyrus, some 15 um high, .05 to .3 mm wide and long, at any depth and most of all at the face. 1.5: some 8 % of whole papyrus is darker than half way to air, as in real boxes; without them 5 %. The place keeps its turn in the labels, `m` has 1 and 128 there |
+| `solid` | 0 | pressed places only: thin plies all but as dense as wood here and there, some tenths of a millimetre long, at any depth. Real pressed papyrus has such a bright tail of greys |
 | `specks` | .15 | fine bright specks, 3 to 8 um: share of the places, 40 um apart, that have one |
 | `fibre_dense` | 1.04; 1 | their density; 1: solid papyrus |
 | `strip_wide` | 14000 | the strips each layer is laid from |
@@ -59,6 +62,7 @@ The defaults are the middles of the fitted styles, none of a scroll of the ladde
 | `litter` | 0 | crumbs in the gaps: the inside of sheets broken down to a sponge of cells, in heaps on their faces, up to .35 mm high or to the next sheet. 1 covers some three quarters of the faces thinly, 1.5 nearly all, .5 a third. In the labels the place keeps its turn, `m` has 64 there, and `see` falls by up to half |
 | `rolls` | 0 | strips of skin rolled up along their fibres and pressed flat, lying in the gaps, .1 to .3 mm wide: the share of the places that have one, 0 .. 1.5 |
 | `press` | 0 | how much of the box is pressed, 0 .. 1: masses of some millimetres where the sheets swell until they touch (.4: a third of the room, .7: five sixths). `tools/presslist.py` gives each box of a list its own |
+| `touch` | 0 | how often two neighbours touch, by themselves, over some tenths of a millimetre, in and out of the pressed masses. Each gap by its own place, so sheets do not lie like a comb, all as far apart; `press_gap` holds here too |
 | `press_line` | 12 | um: how wide the line between two layers stays there, a sheet's own bond and the next sheet alike; in places it is not there at all, for a tenth of a millimetre or for several, and seldom it opens to a lens three times as wide |
 | `press_gap` | 240 | um: the widest gap between two sheets that pressing closes whole; one of 1.5 times that it closes by half, one of twice that not at all. A sheet grows by at most as much, so 240 makes sheets twice too thick where the turns lie 270 um apart; `tools/presslist.py` draws 40 to 90. With `press` near 1 and 30 to 50 here, sheets that touch have no telling line anywhere and gaps that are open stay so |
 | `press_bond` | 1 | the line inside a sheet, over `press_line` |

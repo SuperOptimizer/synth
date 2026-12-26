@@ -180,6 +180,24 @@ The first row is a first try, with less pad. 101 and 103 had their thickness and
 
 `tools/rolls.sh DIR SEED..` makes the rolls of a training set, each with other sizes, pads and loads, and writes a line for each (`DIR/rolls.tsv`); one that crosses itself or has an edge over 5 % longer is thrown out.
 
+### What papyrus is like inside
+
+The critic (`tools/critic.py`) saw it first: where a box holds nothing but papyrus, a real one is never quiet. At 9.6 um 6 to 11 % of it is darker than half way to air (10/90 % of 38 scans, the middle 8.5), in small spots some 75 um long and 20 wide, 340 of them in a mm^3, and hardly a cube of .43 mm is without one. Ours had 4 % in spots of 140 um, long quiet stretches between, unbroken bright lines, and sheets that lay beside each other like the teeth of a comb. Four things were added on 26 December 2026, none of which moves a label:
+
+- **`holes`:** where fibres have come apart: flat slits, some 15 um high, .05 to .3 mm wide and long, at any depth and most of all at the face, so that a closed seam between two sheets is a broken line. The place keeps its turn, `m` says 1 and 128.
+- **`fibres`:** light and dark lines along the fibres through the whole of a layer. A sheet cut along its face used to be smooth ground with single short cuts in it; real ones are lines, one layer across the other. `plates` does the like for thin plates within a layer, for 2.4 um.
+- **`touch`:** single neighbours touch by themselves, by a noise at the middle of the gap between them, which both sides read alike; so nothing crosses, and the gaps of a pack are no longer all the same.
+- **`solid`,** the dense plies of pressed papyrus, now ends after some tenths of a millimetre instead of one or two whole ones.
+
+| places of 95 % papyrus and more, 9.6 um | spread under 10 um, 10 to 19, 19 to 38, over 38 | darker than half way, % | darkest hundredth |
+|---|---|---|---|
+| real, 38 scans | .150/.140/.118/.136 | 8.1 | .09 |
+| ours before, pressed | .086/.084/.082/.118 | 4.4 | .24 |
+
+The slits' first shape, as long as now but round across the fibres, gave the right share (9 % at 2) and the wrong picture: rows of round dots in every sheet that is cut across its fibres. Look at a slice beside the real one before believing a share.
+
+`touch` is drawn box by box (`tools/presslist.py`); the others belong to a scan and are fitted with its style: `tools/styles.py` now also asks for the dark and the bright share within papyrus and for the unevenness by size.
+
 ### Where real unrolls fail, measured
 
 Faults a centimetre of sheet followed, against the average place; unrolls made with WSM v3 (24 December 2026). The judges lean on networks themselves, and this says where faults are, not why.

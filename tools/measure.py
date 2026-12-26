@@ -132,6 +132,25 @@ def parting(v, um, T, ins, rng, most=1500, steps=40):   # pieces of papyrus foll
             M, _c = D(P); M = M * np.sign((M * N).sum(1) + 1e-9)[:, None]; N = M; e = e - (e * N).sum(1)[:, None] * N; e /= np.linalg.norm(e, axis=1)[:, None] + 1e-9
         if path > 5000: R |= {"pt_split_" + nm: 1e3 * split / path, "pt_join_" + nm: 1e3 * join / path, "pt_end_" + nm: 1e3 * end / path, "pt_thin_" + nm: thin / path, "pt_len_" + nm: thin / max(tj + end, 1), "pt_w_" + nm: float(np.median(w)), "pt_w90_" + nm: float(np.percentile(w, 90))}
     return R
+def grain(v, um):
+    """how strong the texture is place by place, deep inside papyrus (28 um from any edge; dark lines filled with what is round them): the spread in windows of some 6 voxels, % of the step from air to the body's
+    middle grey, at 10, 50 and 90 % of the places. g1: under 3 voxels, g2: 3 to 6, g3: 6 to 12, g4: 12 to 24 (2.4 um only). gb: the body's own grey, smoothed; g_deep: the share of the box so deep inside"""
+    G = nd.gaussian_filter; w = max(1.5, 28 / um); s = G(v, 1.); lo, hi = np.percentile(s[::2, ::2, ::2], [2, 90]); a = middle(s[s < lo + .15 * (hi - lo)]); p = middle(s[s > lo + .55 * (hi - lo)]); M = G(v, w) > a + .72 * (p - a)
+    q = G(v, .5) > a + .5 * (p - a); f = G(q.astype(np.float32), w); u = np.where(q, v, G(v * q, w) / np.maximum(f, 1e-3)); M &= nd.distance_transform_edt(q) > max(round(28 / um), 2); e = int(4 * w); M[:e] = M[-e:] = 0; M[:, :e] = M[:, -e:] = 0; M[:, :, :e] = M[:, :, -e:] = 0
+    R = {"g_deep": float(M.mean())}
+    if M.sum() < 3000: return R
+    g = [u] + [G(u, k) for k in (.8, 1.6, 3.2, 6.4)[:4 if um < 3 else 3]]; b = g[3][M]; m = middle(b); R |= dict(zip(("gb_10", "gb_90"), pct(100 * (b - a) / (m - a), [10, 90])))
+    for k in range(len(g) - 1): c = max(2.5, .8 * 2 ** k); x = G((g[k] - g[k + 1]) ** 2 * M, c)[M] / np.maximum(G(M.astype(np.float32), c)[M], 1e-3); R |= dict(zip((f"g{k + 1}_10", f"g{k + 1}_50", f"g{k + 1}_90"), pct(100 * np.sqrt(x) / (m - a), [10, 50, 90])))
+    return R
+def inside(v, um, least=.95, most=24):
+    """how uneven papyrus is where there is nothing else, in cubes of .43 mm (after tools/critic.py inside): in_dark: the share darker than half way to air, in_light: brighter than half as much again, %; in_1: the darkest
+    hundredth; u1 .. u4: the spread of what varies under 10 um, 10 to 19, 19 to 38, over 38. Greys in parts of papyrus less air"""
+    v = np.asarray(v).astype(np.float32); G = nd.gaussian_filter; s = G(v, 14 / um); T = otsu(np.bincount(s[v > 0].ravel()[::7].astype(np.uint8), minlength=256)); w, t = v[::3, ::3, ::3], s[::3, ::3, ::3]; pap = np.median(w[t >= T]); low = w[(t < T) & (w > 0)]; h = int(round(216 / um))
+    if len(low) < 500 or 2 * h + 1 > min(v.shape): return {}
+    air = np.median(low); far = low[low < (air + pap) / 2]; air = np.median(far) if len(far) > 200 else air; g = (v - air) / (pap - air); f = nd.uniform_filter((G(g, 19 / um) > .5).astype(np.float32), 2 * h + 1)[h:-h, h:-h, h:-h][::4, ::4, ::4]; P = np.argwhere(f >= least) * 4; rng = np.random.default_rng(1); o = []
+    for i in rng.permutation(len(P))[:most]:
+        q = g[tuple(slice(x, x + 2 * h + 1) for x in P[i])]; k = [q] + [G(q, x / um) for x in (9.6, 19.2, 38.4)]; o.append([100 * (k[1] < .5).mean(), 100 * (k[1] > 1.5).mean(), np.percentile(k[1], 1), *[(k[a] - k[a + 1]).std() for a in range(3)], k[3].std()])
+    return dict(zip(("in_dark", "in_light", "in_1", "u1", "u2", "u3", "u4"), map(float, np.mean(o, 0)))) if len(o) > 3 else {}
 def measure(d, side=384, n=20000, look=False):
     U, um = boxof(d); s = [slice((a - min(a, side)) // 2, (a - min(a, side)) // 2 + min(a, side)) for a in U.shape]; u = np.array(U[tuple(s)]); rng = np.random.default_rng(1); R = {"um": um}
     v = u.astype(np.float32); ins = u > 0; h = np.bincount(u[ins], minlength=256).astype(float); T = otsu(h); pap = nd.gaussian_filter(v, .7) >= T; far = nd.maximum_filter(pap, 7) == 0
@@ -144,7 +163,7 @@ def measure(d, side=384, n=20000, look=False):
             if f[z:z + 64].all(): w = v[z:z + 64, y:y + 16, x:x + 16]; m = [w[i::2].mean(0) for i in (0, 1)]; w8 = [w[i * 8:i * 8 + 8].mean(0) for i in range(8)]; w8 = [k - k.mean() for k in w8]; c.append(np.mean([(w8[i] * w8[j]).mean() for i in range(8) for j in range(i + 2, 8)])); z += 64
             else: z += 16
     R["n_col"] = float(np.sign(np.mean(c)) * abs(np.mean(c)) ** .5) if len(c) >= 4 else NAN   # (what far slices of a column share)
-    R |= dict(zip(("p_sd", "p1", "p2", "p3", "p4"), bands(v, windows(pap, 16, .9), 16, rng)))
+    R |= dict(zip(("p_sd", "p1", "p2", "p3", "p4"), bands(v, windows(pap, 16, .9), 16, rng))) | grain(v, um) | inside(v, um)
     e = v[nd.minimum_filter(pap, 3)][::13]; R |= dict(zip(("in_10", "in_90"), pct(e, [10, 90])))
     # shape, at about 9.6 um
     k = max(1, round(9.6 / um)); g = v if k == 1 else down(v, k); gu = um * k; gi = ins if k == 1 else down(ins, k) > .99; D = Dirs(g); lim = 14 if min(g.shape) < 200 else 26; pg = (g >= T) & gi; Q = np.argwhere(pg[(slice(lim, -lim),) * 3]) + lim; R["void"] = 1 - float(pg.sum() / max(gi.sum(), 1))
@@ -188,10 +207,10 @@ def measure(d, side=384, n=20000, look=False):
             for o in O[two]: o = nd.gaussian_filter1d(o, 1) * np.sign(o[:3].mean()); j = np.argmax(o < 0); at.append(np.interp(0, [-o[j - 1], -o[j]], [fr[j - 1], fr[j]]) if j else fr[0])
             R["seam"] = middle(np.minimum(at, 1 - np.array(at))) if len(at) else NAN; R["n_two"] = int(two.sum())
     return R
-KEYS = "air pap in_10 in_90 cut bright drift n_air a1 a2 a3 a4 n_col p_sd p1 p2 p3 p4 tx_t tx_n e_wide e_dip e_over s_n s_10 s_50 s_90 s_mid s_two t_two s_one seam t_10 t_50 t_90 l_round l_along p_10 p_50 p_90 run_50 run_90 air_50 air_90 void fused seamless touch_len lean_10 lean_50 lean_90 bz_50 bz_90 bs_50 bs_90 crink coh pt_split_s pt_join_s pt_end_s pt_thin_s pt_len_s pt_w_s pt_w90_s pt_split_z pt_join_z pt_end_z pt_thin_z pt_len_z pt_w_z pt_w90_z".split()
+KEYS = "air pap in_10 in_90 cut bright drift n_air a1 a2 a3 a4 n_col p_sd p1 p2 p3 p4 g_deep g1_10 g1_50 g1_90 g2_10 g2_50 g2_90 g3_10 g3_50 g3_90 g4_10 g4_50 g4_90 gb_10 gb_90 in_dark in_light in_1 u1 u2 u3 u4 tx_t tx_n e_wide e_dip e_over s_n s_10 s_50 s_90 s_mid s_two t_two s_one seam t_10 t_50 t_90 l_round l_along p_10 p_50 p_90 run_50 run_90 air_50 air_90 void fused seamless touch_len lean_10 lean_50 lean_90 bz_50 bz_90 bs_50 bs_90 crink coh pt_split_s pt_join_s pt_end_s pt_thin_s pt_len_s pt_w_s pt_w90_s pt_split_z pt_join_z pt_end_z pt_thin_z pt_len_z pt_w_z pt_w90_z".split()
 def show(R):
     nm = list(R); w = max(map(len, nm)) + 1
-    for g in ("um air pap in_10 in_90 cut bright drift n_air a1 a2 a3 a4 n_col p_sd p1 p2 p3 p4 tx_t tx_n e_wide e_dip e_over", "s_n s_10 s_50 s_90 s_mid s_two t_two s_one seam t_10 t_50 t_90 l_round l_along p_10 p_50 p_90 run_50 run_90 air_50 air_90 void fused seamless touch_len", "lean_10 lean_50 lean_90 bz_50 bz_90 bs_50 bs_90 crink coh", "pt_split_s pt_join_s pt_end_s pt_thin_s pt_len_s pt_w_s pt_w90_s pt_split_z pt_join_z pt_end_z pt_thin_z pt_len_z pt_w_z pt_w90_z"):
+    for g in ("um air pap in_10 in_90 cut bright drift n_air a1 a2 a3 a4 n_col p_sd p1 p2 p3 p4 tx_t tx_n e_wide e_dip e_over", "g_deep g1_10 g1_50 g1_90 g2_10 g2_50 g2_90 g3_10 g3_50 g3_90 g4_10 g4_50 g4_90 gb_10 gb_90 in_dark in_light in_1 u1 u2 u3 u4", "s_n s_10 s_50 s_90 s_mid s_two t_two s_one seam t_10 t_50 t_90 l_round l_along p_10 p_50 p_90 run_50 run_90 air_50 air_90 void fused seamless touch_len", "lean_10 lean_50 lean_90 bz_50 bz_90 bs_50 bs_90 crink coh", "pt_split_s pt_join_s pt_end_s pt_thin_s pt_len_s pt_w_s pt_w90_s pt_split_z pt_join_z pt_end_z pt_thin_z pt_len_z pt_w_z pt_w90_z"):
         print(" " * w + "".join(f"{k:>10s}" for k in g.split())); [print(f"{n:{w}s}" + "".join(f"{R[n].get(k, NAN):10.3g}" for k in g.split())) for n in nm]
 def main():
     A = sys.argv[1:]; op = lambda k, d: A.pop(A.index(k) + 1) if k in A else d; js, side, n = op("--json", None), int(op("--side", 384)), int(op("--n", 20000)); cmp_ = "--compare" in A; look = "--look" in A; A = [a for a in A if not a.startswith("--")]

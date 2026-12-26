@@ -1,40 +1,52 @@
-"""styles.py targets M.json OUT.json            the figures of tools/measure.py over a scan's boxes made one set a style: M.json's names are STYLE_xN; middle of the boxes that have the figure
+"""styles.py targets M.json OUT.json            the figures of tools/measure.py over a scan's boxes made one set a style: M.json's names are STYLE_xN; middle of the boxes that have the figure. Boxes named in data/critic-leave.txt (the holder is in them) are left out here and by `air`
 styles.py fit OUT.json UM WORK [STYLE..] [--rounds 3] [--write styles]    the style files whose drawn boxes measure like the real ones, for every style of OUT.json at about UM (2.4 or 9.6)
 styles.py check UM WORK [--n 3]                 the same search on styles drawn at random, whose dials are known: how well each dial is found again
 
-How: one scroll (roll, breakup; made in WORK) is drawn in three boxes with the starting style and with each dial moved by itself; that gives how every figure answers to every dial. For each style the dials are then
+styles.py air STYLES BOX..                      `noise`, how much open air is grained, straight from the cleanest open air of the cleanest of a scan's boxes (folders STYLE_rN), written into STYLES/STYLE.txt. The fit takes it from two boxes, and where
+                                                those have no air to speak of it is a guess: in 13 of 31 scans that came out two to nine times too clean
+
+How: one scroll (roll, crush, breakup; made in WORK) is drawn in three boxes with the starting style and with each dial moved by itself; that gives how every figure answers to every dial. For each style the dials are then
 solved for (least squares, each figure in units of how well it is known, each dial held weakly to its start), the scroll drawn with them, and what is still off put into the next solution.
 Only the look is fitted: grey, scanner, texture. How a sheet lies (roll, crush, breakup) is not a style's business, nor is the thickness of the sheet.
-Needs out/render, out/roll, out/breakup. GPU: a prefix for the renderer, a lock say; BATCH: how many seconds of drawing it may hold at a time (100). JOBS: how many boxes are measured at once (3)."""
+Needs out/render, out/roll, out/crush, out/breakup. GPU: a prefix for the renderer, a lock say; BATCH: how many seconds of drawing it may hold at a time (100). JOBS: how many boxes are measured at once (3)."""
 import json, os, subprocess, sys, time, numpy as np
 from concurrent.futures import ProcessPoolExecutor
 H = os.path.dirname(os.path.abspath(__file__)); X = ".exe" if os.name == "nt" else ""; OUT = os.path.abspath(H + "/../out"); sys.path.insert(0, H)
 import measure
+from critic import left_out
 NAN = float("nan")
 # dial: start at 2.4 and at 9.6 um, low, high, kind (l: by factors, s: a share), step for the slopes, how weakly it is held
 DIALS = {"air": (42, 54, 5, 90, "n", 4, 40), "sheet": (165, 165, 90, 255, "n", 12, 60), "blur": (1.5, .9, .3, 3.5, "l", .2, .6), "fringe": (.4, .9, .02, 3, "l", .4, .8), "fringe_wide": (2.2, 1.6, .6, 6, "l", .25, .4), "noise": (3, 2.4, .3, 12, "l", .3, 2),
-         "noise_sheet": (6, 5, .5, 25, "l", .4, .7), "noise_wide": (1.5, 1.1, .3, 3, "l", .2, 1), "hollow": (.6, .6, .1, .92, "s", .6, .7), "fuzz": (.3, .3, .03, .9, "s", .7, .7), "fibre_dense": (1.05, 1.05, .6, 1.8, "l", .15, .15), "grain_rate": (8, 20, .2, 200, "l", .7, 3), "cell_wide": (40, 40, 12, 90, "l", .35, .5), "cell_high": (16, 16, 6, 40, "l", .35, .5), "rough": (12, 12, 3, 30, "l", .5, .4)}
+         "noise_sheet": (6, 5, .5, 25, "l", .4, .7), "noise_wide": (1.5, 1.1, .3, 3, "l", .2, 1), "hollow": (.6, .6, .1, .92, "s", .6, .7), "fuzz": (.3, .3, .03, .9, "s", .7, .7), "fibre_dense": (1.05, 1.05, .6, 1.8, "l", .15, .15), "grain_rate": (8, 20, .2, 200, "l", .7, 3), "cell_wide": (40, 40, 12, 90, "l", .35, .5), "cell_high": (16, 16, 6, 40, "l", .35, .5), "rough": (12, 12, 3, 30, "l", .5, .4),
+         "streak": (1.7, .5, .05, 6, "l", .4, .7), "noise_fine": (.75, .3, .02, 4, "l", .4, .8), "noise_fine_wide": (.9, .9, .3, 2, "l", .25, .5),
+         "mottle": (.3, .3, .01, 1.5, "l", .5, .8), "stand": (.4, .4, .05, .95, "s", .7, .6), "cloud": (.4, .4, .05, .95, "s", .7, .6), "lines": (.9, .9, .1, 3, "l", .4, .5), "plies": (.6, .6, .05, 2, "l", .5, .6), "slit": (.35, .35, .05, .9, "s", .7, .5),
+         "holes": (1.6, 2, .3, 4, "l", .3, .5), "fibres": (.8, 1.6, .1, 4, "l", .35, .5), "plates": (.4, .4, .05, 3, "l", .4, .7)}
+KEPT = "tube .4\nsizes .5\nsolid .6\npress_way .2\ncrooked 1\n"   # what no figure tells: found by eye and by the leak test (docs/style.md)
+DRAWN = "press .4\npress_gap 65\ntouch .7\n"   # what goes by the box (tools/presslist.py): here one value for all
 # figure: how, and how well it is known (one unit of the misfit)
-FIGS = {"air": ("n", 2), "pap": ("n", 4), "in_10": ("n", 5), "in_90": ("n", 5), "bright": ("b", .6), "n_air": ("l", .15), "a2": ("l", .3), "a3": ("l", .7), "p_sd": ("l", .12), "p2": ("l", .3), "p3": ("l", .7), "tx_t": ("l", .06), "tx_n": ("l", .08), "e_wide": ("l", .1), "e_dip": ("n", .03), "e_over": ("n", .05)}
-ORG = {9.6: ("256,256,256", ("3,-2.9,-1.2", "5,-5.3,-1.2", "6,.9,-1.2")), 2.4: ("256,384,384", ("3,-2.5,-.4", "5,-3.9,-.4", "6,1.6,-.4"))}
+FIGS = {"air": ("n", 2), "pap": ("n", 4), "in_10": ("n", 5), "in_90": ("n", 5), "bright": ("b", .6), "n_air": ("l", .15), "a2": ("l", .3), "a3": ("l", .7), "a4": ("l", .7), "p_sd": ("l", .12), "p2": ("l", .3), "p3": ("l", .7), "p4": ("l", .7), "tx_t": ("l", .06), "tx_n": ("l", .08), "e_wide": ("l", .1), "e_dip": ("n", .03), "e_over": ("n", .05),
+        "g1_10": ("l", .15), "g1_50": ("l", .1), "g1_90": ("l", .12), "g2_10": ("l", .15), "g2_50": ("l", .1), "g2_90": ("l", .12), "g3_10": ("l", .2), "g3_50": ("l", .12), "g3_90": ("l", .15), "g4_50": ("l", .15), "g4_90": ("l", .2), "gb_10": ("n", 2.5), "gb_90": ("n", 2.5),
+        "in_dark": ("b", .3), "in_light": ("b", .5), "in_1": ("n", .06), "u1": ("l", .12), "u2": ("l", .08), "u3": ("l", .08), "u4": ("l", .12)}
+ORG = {9.6: ("256,256,256", ("-1,-5,-.6", "3,2,-3", "-6,-1.2,1")), 2.4: ("256,384,384", ("0,-4.4,.2", "3.5,2.6,-2.4", "-5,-.6,1.6"))}   # beside a pocket; packed; in between
 def fwd(k, v): c = DIALS[k][4]; return v if c == "n" else np.log(v) if c == "l" else np.log(v / (1 - v))
 def inv(k, x): c = DIALS[k][4]; return float(x if c == "n" else np.exp(x) if c == "l" else 1 / (1 + np.exp(-x)))
 def figs(r): return np.array([NAN if not np.isfinite(r.get(k, NAN)) or h == "l" and r[k] <= 0 else r[k] if h == "n" else np.log(r[k] + .1) if h == "b" else np.log(r[k]) for k, (h, _) in FIGS.items()])
-def text(x, um, note=""): return f"# {note}\n" * bool(note) + f"um {um}\n" + "".join(f"{k} {inv(k, v):.4g}\n" for k, v in zip(DIALS, x)) + f"cell_long {inv('cell_wide', x[list(DIALS).index('cell_wide')]) * 10 / 3:.4g}\n"   # (a cell's length does not show in any figure: kept in proportion)
-def middle(L): return {k: float(np.median(v)) for k in FIGS if L[0]["um"] < 3 or k not in ("p_sd", "p2", "p3") for v in [[r[k] for r in L if np.isfinite(r.get(k, NAN))]] if v}
+def text(x, um, note=""): return f"# {note}\n" * bool(note) + f"um {um}\n" + "".join(f"{k} {inv(k, v):.4g}\n" for k, v in zip(DIALS, x)) + f"cell_long {inv('cell_wide', x[list(DIALS).index('cell_wide')]) * 10 / 3:.4g}\n" + KEPT   # (a cell's length does not show in any figure: kept in proportion)
+def middle(L): return {k: float(np.median(v)) for k in FIGS if L[0]["um"] < 3 or k not in ("p_sd", "p2", "p3", "p4") for v in [[r[k] for r in L if np.isfinite(r.get(k, NAN))]] if v}
 def one(d): return measure.measure(d, 256, 12000, True)
 def draw(S, um, work):   # S: name -> dials. Draws and measures; name -> figures
     os.makedirs(work, exist_ok=True); scr = work + "/s.scr"; n, org = ORG[um]; J = []
     if not os.path.exists(scr):
-        env = dict(os.environ, SYNTH_THREADS="4"); subprocess.run([f"{OUT}/roll{X}", work + "/s0.scr", *"--seed 3 --like tight --mm-high 12 --turns 22 --step .12 --thick .125 --core 1".split()], check=True, env=env, stdout=subprocess.DEVNULL); subprocess.run([f"{OUT}/breakup{X}", work + "/s0.scr", scr, "--seed", "3"], check=True, env=env, stdout=subprocess.DEVNULL)
+        env = dict(os.environ, SYNTH_THREADS="4", MCUDA_SASS="driver"); pre = os.environ.get("GPU", "").split(); run = lambda c, *pre: subprocess.run([*pre, *c.split()], check=True, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        run(f"{OUT}/roll{X} {work}/s0.scr --seed 77 --like any --turns 24 --mm-high 24 --thick .145 --pitch .17"); run(f"{OUT}/crush{X} {work}/s0.scr {work}/s1.scr --seed 77 --floor .8 --pad 1.35 --loads side=.3,shrink=.1,squeeze=.002,pocket=.4:z=.06", *pre); run(f"{OUT}/breakup{X} {work}/s1.scr {scr} --seed 3")
     for nm, x in S.items():
-        d = f"{work}/{nm}"; os.makedirs(d, exist_ok=True); t = text(x, um)
+        d = f"{work}/{nm}"; os.makedirs(d, exist_ok=True); t = text(x, um) + DRAWN
         if os.path.exists(d + "/fig.json") and open(d + "/style.txt").read() == t: continue
         open(d + "/style.txt", "w", newline="\n").write(t); open(d + "/list", "w", newline="\n").write("".join(f"{d}/b{i} {o} {n}\n" for i, o in enumerate(org))); J.append(nm)
         if os.path.exists(d + "/fig.json"): os.remove(d + "/fig.json")
     todo = list(J)
     while todo:   # a script a hold of the lock: goes on until its time is up
-        open(work + "/go.sh", "w", newline="\n").write("t=$(date +%s)\n" + "".join(f"[ $(($(date +%s) - t)) -lt {os.environ.get('BATCH', '100')} ] || exit 0\n{OUT}/render{X} {scr} --um {um} --list {work}/{q}/list --style {work}/{q}/style.txt --labels 0 > {work}/{q}/log 2>&1 && : > {work}/{q}/drawn\n".replace("\\", "/") for q in todo))
+        open(work + "/go.sh", "w", newline="\n").write("t=$(date +%s)\n" + "".join(f"[ $(($(date +%s) - t)) -lt {os.environ.get('BATCH', '100')} ] || exit 0\n{OUT}/render{X} {scr} --um {um} --list {work}/{q}/list --style {work}/{q}/style.txt --fray 1 --labels 0 > {work}/{q}/log 2>&1 && : > {work}/{q}/drawn\n".replace("\\", "/") for q in todo))
         [os.path.exists(f"{work}/{q}/drawn") and os.remove(f"{work}/{q}/drawn") for q in todo]; subprocess.run([*os.environ.get("GPU", "").split(), "sh", work + "/go.sh"], check=True); left = [q for q in todo if not os.path.exists(f"{work}/{q}/drawn")]
         if len(left) == len(todo): sys.exit(f"nothing was drawn: see {work}/{todo[0]}/log")
         done = [q for q in todo if q not in left]; todo = left
@@ -65,10 +77,22 @@ class Search:
         return best
     def span(s): return np.array([v[5] for v in DIALS.values()]) * 2
     def miss(s, f, w): g = np.isfinite(w) & np.isfinite(f); d = ((f - w) / s.tol)[g]; return float((np.minimum(abs(d), 6) ** 2).mean() ** .5)
+def clean(d):   # grey: the spread inside pieces of 12^3 voxels that lie all in air, middle of the quietest tenth; crumbs and strands are in the others. Air is told on the smoothed box: the noise itself may be wide
+    v = np.asarray(measure.boxof(d)[0]).astype(np.float32); G = measure.nd.gaussian_filter(v, 1.5); T = measure.otsu(np.bincount(G[v > 0].ravel()[::7].astype(np.uint8), minlength=256)); lo, hi = np.median(G[(G < T) & (v > 0)]), np.median(G[G >= T]); n = [k // 12 for k in v.shape]
+    cut = lambda x: x[:n[0] * 12, :n[1] * 12, :n[2] * 12].reshape(n[0], 12, n[1], 12, n[2], 12).transpose(0, 2, 4, 1, 3, 5).reshape(-1, 1728); p = cut(v)[cut(G).max(1) < lo + .45 * (hi - lo)]; p = p[(p > 0).mean(1) > .9]; s = p.std(1); s = s[s > .3]; return float(np.median(s[s <= np.percentile(s, 10)])) if len(s) >= 30 else NAN
+def quiet(styles, boxes):
+    boxes = [d for d in boxes if os.path.basename(d.rstrip("/")) not in left_out()]
+    with ProcessPoolExecutor(int(os.environ.get("JOBS", 3))) as P: C = dict(zip(boxes, P.map(clean, boxes)))
+    for f in sorted(os.listdir(styles)):
+        c = [v for d, v in C.items() if os.path.basename(d.rstrip("/")).rsplit("_r", 1)[0] == f[:-4] and np.isfinite(v)]; T = open(os.path.join(styles, f)).read().split("\n"); old = next((l for l in T if l.startswith("noise ")), None)
+        if not c or old is None: print(f"{f[:-4]:28s} no clean air: left alone"); continue
+        new = f"noise {min(c) / 1.05:.4g}"; open(os.path.join(styles, f), "w", newline="\n").write("\n".join(new if l == old else l for l in T)); print(f"{f[:-4]:28s} {old} -> {new[6:]} ({len(c)} boxes)")   # 1.05: what drawn boxes show over their dial
 def main():
+    if sys.argv[1:2] == ["air"]: return quiet(sys.argv[2], sys.argv[3:])
     A = sys.argv[1:]; op = lambda k, d: A.pop(A.index(k) + 1) if k in A else d; rounds, wr, n = int(op("--rounds", 3)), op("--write", H + "/../styles"), int(op("--n", 3)); A = [a for a in A if not a.startswith("--")]
     if A[:1] == ["targets"] and len(A) == 3:
         M = json.load(open(A[1])); G = {}
+        for k in M.keys() & left_out(): print(k, "left out: the holder is in it"); del M[k]
         for k, r in M.items(): G.setdefault(k.rsplit("_", 1)[0], []).append(r)
         json.dump({k: dict(um=v[0]["um"], boxes=len(v), **middle(v)) for k, v in G.items()}, open(A[2], "w"), indent=1); print(len(G), "styles")
     elif A[:1] == ["fit"] and len(A) >= 4:
