@@ -30,10 +30,9 @@ faces do not count in the training loss, so the net does not learn to draw them.
     python tools/realbox.py painter --raw 6 DATA; python tools/realbox.py painter 6 DATA     # data/painter.tsv through vcbox.py's rule: the open raw scans, then what is not open there as volcomp copies
     out/paint train --list data/painter.tsv --data DATA --out RUN --patch 96 --batch 8 --steps 40000 --lr 2e-4 --warm 1000 --save 1000 --threads 8
 
-- **Data:** the list's boxes of 8 .. 10.5 um: 211 boxes of 384^3, 36 styles, 31 scrolls; 12 GB, all held in memory. `--ranks 2` takes a third of it. `--um 2,2.6` for the 2.4 um painter later.
+- **Data:** the list's boxes of 7.8 .. 10.5 um (`--um 7.8,10.5`; the default, 8 .. 10.5, leaves PHerc0172 out): 253 boxes of 384^3, 43 styles, 39 scrolls; 14 GB, mapped, so that less memory only means more reading. `--ranks 2` takes a third of it. `--um 2,2.6` for the 2.4 um painter later.
 - **Memory on the card:** measured 1.4 GB at 4 x 64^3 and 8.4 GB at 4 x 128^3; so about 7 GB at 8 x 96^3.
-- **Time:** measured on a laptop's RTX 5080 shared with other work: 64 ms a step at 4 x 64^3, 410 - 445 ms at 4 x 128^3, that is 16 - 20 million voxels a second. 40,000 steps of 8 x 96^3 (283 billion voxels) would take
-  4 - 5 hours there. A desktop 5090 should need about half; that is an estimate, not a measurement.
+- **Time** at 8 x 96^3: .46 s a step on an RTX 5060 Ti, so 40,000 steps in 5 hours; .15 s on an RTX 5090 beside a training net. Before that, on a laptop's RTX 5080 shared with other work: 64 ms a step at 4 x 64^3, 410 - 445 ms at 4 x 128^3, that is 16 - 20 million voxels a second.
 - Stopped runs go on from `RUN/state.nwc` when the same command is given again. `RUN/painter.net` is the averaged net, all that use needs. `--stop MIN` ends in good order. `RUN/loss.tsv`: step, loss, loss in four
   bands from clean to noisy, gradient, ms a step, ms waited for data.
 
@@ -79,10 +78,31 @@ finds sheets by itself, which is less sure.
 
 - How far the look gets with the real training. The figures above are from minutes of it.
 - Whether what the net draws inside sheets (fibres, layers) is right where the simple render is plain: R of a plain sheet is plainer than R of any real one. More noise in R is the dial for it.
-- 2.4 um: nothing run.
+- 2.4 um: nothing run; the plan is below.
 
 ## All scrolls there are (26 December 2026)
 
 `data/painter.tsv` has boxes of 39 scrolls, every one that may be used: 46 have a 3D scan, out stay PHerc0332, the ladder's five and PHerc0500P2. New are the wrapped pieces PHerc0525, 1482p, 1585p, 1592p, 1756p and cass94snumero (boxes only where there is no wrapping), PHerc0608p, which is pressed nearly solid, PHercMAN5 with its bright filler (under a third of a box), and PHerc0172 in one reconstruction. Six boxes a scan, drawn by chance among the places that hold papyrus. Every scroll gives the same share of the training patches, whatever number of scans it has.
 
 `tools/looks.py` gives each drawn box a look of its own: every scroll as often as any other, in half of the boxes the papyrus of one scan and the scanner of another.
+
+## A painter at 2.4 um: what it would take (a plan, nothing run)
+
+**It is needed for 9 scrolls, not for 39.** The new nets work at 2.4 um and get every coarser scan enlarged to that. So a look of an 8 to 10 um scanner is painted at 9.6 um, by the painter there is, and enlarged as a real scan would be;
+that costs a 64th. Only what comes from a scanner of 2.2 to 2.4 um needs painting at 2.4 um. Of the scrolls that may be used, 9 have such a scan: PHerc0343P, 0846A, 1299, 1451, PHercMAN5, MANB, MANBp, Paris 3 and Paris 4 (two scans).
+Papyrus of the other 30 under such a scanner (`SCROLL:SCANNER`) would be a guess: the net never saw them so fine.
+
+| | |
+|---|---|
+| data | 10 scans. Six boxes of 384^3 each, as now: 60 boxes, 3.4 billion voxels, 3.4 GB raw. A box is .9 mm wide there, 6 to 10 sheets, so 12 a scan are better: 6.8 GB. All ten are open as raw scans; PHercMAN5's boxes have to be picked at level 0 |
+| patch, batch | 4 x 128^3: .31 mm, about two sheets and the gap between them. 96^3 would be .23 mm, a sheet and a half. About 9 GB on the card (7.3 GB measured at 8 x 96^3) |
+| steps | 40,000, the net from nothing or, cheaper to try first, from the 9.6 um painter's weights for 15,000 |
+| time | 1.2 times as many voxels a step as now: about .55 s on a 5060 Ti, .18 s on a 5090 beside other work. 40,000 steps: 6 hours or 2 hours |
+| painting, 8 steps | measured at 9.6 um, `--whole 1`, beside a training: 530 s a billion voxels on a 5060 Ti, 175 s on a 5090. A box of 1024^3 has 1.07 billion and does not fit as one tile; tiles of 256 cost 1.5 times the voxels: 14 minutes a box on a 5060 Ti, 5 on a 5090. 100 boxes: 24 hours or 8 |
+
+**So the painting is what costs, not the training.** Ways out, cheapest first: only the share of boxes that a 2.4 um scanner is to have made (a quarter, say); 4 steps in place of 8, if the likeness holds; boxes of 512^3; a net taught to do
+it in one or two steps, which is work of its own.
+
+**To settle first:** how wide R smooths. 1.5 voxels are 14 um at 9.6 um and 3.6 um at 2.4. The renderer draws fibres and cells at 2.4 um itself, so with 1.5 voxels the painter would only add grain and must trust the drawn fibres; with 6 it would
+draw the fibres anew. Training draws the width from 1.2 to 3 voxels; for 2.4 um that should be 1.2 to 8, and the likeness test on 24 boxes says which is best.
+**The check** needs its lengths looked at: `paintcheck.py` measures blocks of 40 voxels and shifts of at most 7, and a sheet is some 20 to 40 voxels thick at 2.4 um. Until that is done it is to be run on boxes made four times coarser.
