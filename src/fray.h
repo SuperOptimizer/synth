@@ -153,7 +153,7 @@ HD f3 unbend(const bends *B, f3 p, f3 *n, float *squeeze)   /* where it came fro
 /* ---- leaves ---- */
 enum { LF_ON, LF_BETWEEN, LF_IN, LF_OUT };   /* papyrus; the sheet's own air between its leaves; before its first leaf; behind its last */
 typedef struct { int st, i; float w, S, lo, hi, away, part, litter; } leaf;   /* litter: 0, or how dense a bit is that lies loose in the air here; part: how much of the place is papyrus, 1 but in what bridges a gap; i: which leaf, or the next; away: air between it and the rest of its sheet, mm; w: depth in the papyrus alone, -.5 .. .5; S: mm of papyrus; lo, hi: where the first leaf begins and the last ends; mm from the middle surface */
-typedef struct { float at[NLEAF], to[NLEAF], S, own[2], tight[2], litter, rolls; int u, v, even; } stack;   /* leaf i lies from at[i] to to[i] */
+typedef struct { float at[NLEAF], to[NLEAF], S, own[2], tight[2], litter, rolls, firm; int u, v, even; } stack;   /* leaf i lies from at[i] to to[i]; firm: firm_at's */
 /* the air between two sheets is shared by the place alone: seen from the next sheet the gap's middle is the same one, and what is left is that one's. 0: none, 1: all */
 HD float share(unsigned seed, f3 mid) { return clampf(.5f + 2.6f * (.6f * noise3(mid.z / 1.1f + 900, mid.y / .8f + 900, mid.x / .8f + 900, seed + 580) + .4f * noise3(mid.z / .4f + 900, mid.y / .3f + 900, mid.x / .3f + 900, seed + 581) - .5f), 0, 1); }
 #define OWN_MOST .22f   /* mm */
@@ -173,6 +173,12 @@ HD float pressed_at(float press, int even, unsigned seed, f3 p)   /* 0 .. 1: whe
     if (!(press > 0)) return 0;
     const float n = .6f * noise3(p.z / 9 + 700, p.y / 3.5f + 700, p.x / 3.5f + 700, seed + 594) + .4f * noise3(p.z / 3 + 700, p.y / 1.2f + 700, p.x / 1.2f + 700, seed + 595);
     return clampf((n - (.85f - .7f * minf(press, 1))) * (even ? 24 : 7) + .5f, 0, 1);   /* even: pressed or not, with a short edge between; half pressed, the line to the next sheet is always the wider one */
+}
+HD float firm_at(float faint, unsigned seed, f3 p)   /* 0 .. 1, `press_faint`: where in a pressed place all lines are hardly darker than papyrus, the ones between sheets and the ones inside, over a millimetre or three; `faint`: about the share of it */
+{
+    if (!(faint > 0)) return 0;
+    const float n = .65f * noise3(p.z / 6 + 900, p.y / 2.6f + 900, p.x / 2.6f + 900, seed + 580) + .35f * noise3(p.z / 2 + 900, p.y / .9f + 900, p.x / .9f + 900, seed + 581);
+    return clampf((n - (.85f - .7f * minf(faint, 1))) * 7 + .5f, 0, 1);
 }
 HD float touch_at(float touch, unsigned seed, f3 mid)   /* 0 .. 1: where two sheets that lie near each other touch, over some tenths of a millimetre; mid: the middle of the gap, the same place seen from both */
 {
@@ -203,9 +209,10 @@ HD float broken_line(float n) { return clampf((n - .50f) * 8, 0, 1.6f); }
 HD float seam_at(unsigned seed, f3 mid) { return broken_line(.45f * noise3(mid.z / .9f + 700, mid.y / .9f + 700, mid.x / .9f + 700, seed + 584) + .33f * noise3(mid.z / .3f + 700, mid.y / .3f + 700, mid.x / .3f + 700, seed + 585) + .22f * noise3(mid.z / .11f + 700, mid.y / .11f + 700, mid.x / .11f + 700, seed + 586)); }
 HD float bond_at(unsigned s, int u, int v) { return broken_line(.45f * wave2(u, 900, v, 900, s) + .33f * wave2(u, 300, v, 300, s + 1) + .22f * wave2(u, 110, v, 110, s + 2)); }
 #define SWOLLEN 1.5f   /* times as thick as the .scr says, at most */
-HD stack stack_of(float fray, float lift, float full, unsigned seed, float t, float ply, float in, float out, float ruin, float tight, float tight2, float line, float bond, const float *seam, float closes, int even, int u, int v)   /* seam: 0, or how much of the line there is on either side (seam_at); line: between two sheets, bond: the one inside a sheet, mm; even: both are drawn alike, one apiece and as wide as the same draw makes them, so that a pressed place does not say which is which; ply: air between the layers that the .scr has already */
+HD stack stack_of(float fray, float lift, float full, unsigned seed, float t, float ply, float in, float out, float ruin, float tight, float tight2, float line, float bond, const float *seam, float closes, int even, int u, int v)   /* seam: 0, or how much of the line there is on either side (seam_at), and of the one inside; line: between two sheets, bond: the one inside a sheet, mm; even: both are drawn alike, one apiece and as wide as the same draw makes them, so that a pressed place does not say which is which; ply: air between the layers that the .scr has already */
 {
     stack k;
+    k.firm = 0;
     const unsigned s = seed + 600;
     const float h = .5f * (t + ply), F = minf(fray, 1.5f);
     const float shut[2] = {shut_by(tight, in, closes, even), shut_by(tight2, out, closes, even)};   /* each side for itself: narrow air closes, wide air stays */
@@ -226,7 +233,7 @@ HD stack stack_of(float fray, float lift, float full, unsigned seed, float t, fl
     const float fill = full > 0 ? clampf(1.9f * full - 2.6f * (.35f * wave2(u, 560, v, 560, s + 60) + .4f * wave2(u, 230, v, 230, s + 61) + .25f * wave2(u, 120, v, 120, s + 62)) + .5f, 0, 1) : 0;
     S += minf(maxf(2 * h - S + in + out, 0) * fill, maxf(SWOLLEN * t - S, 0));
     const int brk = seam != 0;
-    const float at_bond = brk ? .6f * bond * bond_at(s + 86, u, v) : .5f * line_at(bond, s + 80, u, v), at_next = even ? .5f * line_at(line, s + 84, u, v) : 0;
+    const float at_bond = brk ? .6f * bond * seam[2] * bond_at(s + 86, u, v) : .5f * line_at(bond, s + 80, u, v), at_next = even ? .5f * line_at(line, s + 84, u, v) : 0;
     const float e0 = even ? evenly(shut[0]) : 0;
     if (e0 > 0) S -= tight * clampf(S + at_bond + at_next - 2 * h - in - out, 0, .4f * S);   /* room for the two */
     const float air = maxf(2 * h - S + in + out, 0), base = air > 1e-6f ? (.5f * (2 * h - S) + in) / air : .5f;

@@ -70,6 +70,14 @@ import sys, numpy as np
 (b, tb), (w, tw) = (((np.fromfile(d + "/m.u8", "u1") & 1) > 0, np.fromfile(d + "/T.f32", "<f4")) for d in sys.argv[1:]); f = b & w & np.isfinite(tb) & np.isfinite(tw); e = np.percentile(abs(tb - tw)[f], [50, 99]); print(f"broken lines: papyrus {w.mean():.3f} -> {b.mean():.3f}, turns {e[0]:.3f} apart in the middle, {e[1]:.3f} at 99 %: ok")
 assert f.sum() > 1000 and e[0] < .05 and b.mean() > w.mean() - .06, "press_break"
 P
+# lines that are faint for millimetres: the turns stay, and the darkest tenth of the papyrus comes near its middle
+for i in 0 1; do printf "press 1\\npress_line 30\\npress_break 1\\nholes 2\\nplates 1\\nfibres 1.7\\npress_faint $i\\n" > "$O/faint.txt"; r "$O/s.scr" "$O/fa$i" --um 9.6 --org 2.0352,.4224,1.6128 --n 16,64,64 --labels 1 --fray 1 --style "$O/faint.txt"; done
+r "$O/f.scr" "$O/x" --um 9.6 --org 2,-1,-1 --n 32,96,96 --fray 1 --style "$O/faint.txt" --leaves "$O/ffl.scr"; "$PY" tests/leaves_check.py "$O/ffl.scr" "out/cross$X"
+"$PY" - "$O/fa0" "$O/fa1" <<'P'
+import sys, numpy as np
+(a, ta), (b, tb) = ((np.fromfile(d + "/ct.u8", "u1").astype(float), np.fromfile(d + "/T.f32", "<f4")) for d in sys.argv[1:]); f = np.isfinite(ta) & np.isfinite(tb); e = np.percentile(abs(ta - tb)[f], 50); m = .5 * (np.percentile(b, 1) + np.median(b)); x, y = ((v < m).mean() for v in (a, b))
+assert f.sum() > 1000 and e < .05 and y < .7 * x, ("press_faint", e, x, y); print(f"faint lines: {100 * x:.1f} -> {100 * y:.1f} % darker than half way, turns {e:.3f} apart: ok")
+P
 # lines along the fibres and holes in the papyrus: the picture alone changes, and a hole says so in m.u8 (128) and keeps its turn
 printf 'fibres 2\nholes 2.5\n' > "$O/holes.txt"; r "$O/s.scr" "$O/h" --um 9.6 --org 2.0352,.4224,1.6128 --n 16,64,64 --labels 1 --fray 1 --style "$O/holes.txt"
 for f in T.f32 ph.f32 uv.f32 w.f32 n.i8 see.u8; do cmp "$O/a/$f" "$O/h/$f"; done
