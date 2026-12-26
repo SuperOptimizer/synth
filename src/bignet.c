@@ -738,24 +738,23 @@ static void *bserver(void *)
     }
 }
 /* --cell 4: batches of crops, NSLOT of them side by side, step s taking number s mod NSLOT; each serves SERVE of the steps that come to it and is then replaced, the slots not all at once */
-static struct { crop_ w; _Atomic int64_t id; } *GS;
+static struct { crop_ w; _Atomic int64_t id, got; } *GS;   /* got: crops read into it so far */
 static int64_t gid(int64_t s) { const int64_t k = s % NSLOT; return (s / NSLOT + k * SERVE / NSLOT) / SERVE * NSLOT + k; }
 static pthread_mutex_t GMU = PTHREAD_MUTEX_INITIALIZER;
-static void *gloader(void *)
+static void *gloader(void *)   /* a thread takes a crop, not a batch: a slot is free for a few steps only, and its batch of 32 took one thread 11 s */
 {
+    static int64_t at, nb;   /* the batch being given out: its first step, crops given */
     for (;;) {
         pthread_mutex_lock(&GMU);
-        int64_t s = atomic_load(&NEXT);
-        while (s - NSLOT >= SFROM && gid(s) == gid(s - NSLOT)) s++;
-        atomic_store(&NEXT, s + 1), pthread_mutex_unlock(&GMU);
+        if (!nb) for (at = atomic_load(&NEXT); at - NSLOT >= SFROM && gid(at) == gid(at - NSLOT);) at++;
+        const int64_t s = at, b = nb;
+        if (++nb == BATCH) nb = 0, atomic_store(&NEXT, s + 1);
+        pthread_mutex_unlock(&GMU);
         while (atomic_load(&DONE) <= s - NSLOT) { if (atomic_load(&STOP)) return nullptr; usleep(500); }
-        const int64_t id = gid(s);
-        for (int64_t b = 0; b < BATCH; b++) {
-            const int64_t i = id * BATCH + b;
-            uint64_t r = SEED * 1000003 + (uint64_t)(FIXED ? i % FIXED : i) * 7919;
-            for (int k = 0; gread(&GS[s % NSLOT].w, b, 0, -1, rn(&r)); k++) if (atomic_load(&STOP)) return nullptr; else if (k > 200) die("no windows with papyrus", nullptr);
-        }
-        atomic_store(&GS[s % NSLOT].id, id + 1);
+        const int64_t id = gid(s), i = id * BATCH + b;
+        uint64_t r = SEED * 1000003 + (uint64_t)(FIXED ? i % FIXED : i) * 7919;
+        for (int k = 0; gread(&GS[s % NSLOT].w, b, 0, -1, rn(&r)); k++) if (atomic_load(&STOP)) return nullptr; else if (k > 200) die("no windows with papyrus", nullptr);
+        if (atomic_fetch_add(&GS[s % NSLOT].got, 1) % BATCH == BATCH - 1) atomic_store(&GS[s % NSLOT].id, id + 1);   /* (a slot's next batch is not begun before this one is used up) */
     }
 }
 typedef struct { float *p, *gain, *pen, *rnd; int32_t *str; } guse;
