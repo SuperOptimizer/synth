@@ -69,6 +69,18 @@ for D in sys.argv[1:]:
     X.append((w, f, np.mean(V), min(C))); print(f"{D[-2:]}: the turn along the normal to within {np.degrees(np.arccos(1 - w)):.1f} degrees, the fibres in the sheet to {f:.3f}, its steepness 10 to 90 % by {np.mean(V):.2f}, papyrus over air by {min(C):.0f}")
 a, b = X; assert b[0] < .03 and b[1] < .03 and b[2] > a[2] + .15 and b[3] > .8 * a[3], "labels and picture part under --warp"
 EOF
+# smoothed copies of the boxes: half of the windows read one, and place, turns and labels are those without
+for b in a b; do out/cube dump $T/l $T/no 1 --side 64 --blurred 2 > $T/no.log 2>&1 && fail "a box without its smoothed copies is taken"; done; grep -q "smoothed copy" $T/no.log || fail "refused for another reason"
+NP=2 "$P" tools/blurbox.py $T/l 2 > /dev/null; out/cube dump $T/l $T/d7 24 --side 64 --blurred 2 > /dev/null; out/cube dump $T/l $T/d8 24 --side 64 > /dev/null
+"$P" - $T/d8 $T/d7 $T/a << 'EOF'
+import sys, numpy as np
+A, B, X = sys.argv[1:]; g = lambda D, i, k: np.fromfile(f"{D}/w{i:02d}.{k}", "u1"); same = 0
+for i in range(24):
+    assert all((g(A, i, k) == g(B, i, k)).all() for k in ("t.f32", "w.f32", "tb.f32", "q.f32", "n.i8", "pap.u8", "tch.u8")), "another window with --blurred"
+    d = np.abs(g(A, i, "ct.u8").astype(float) - g(B, i, "ct.u8")).mean(); same += d == 0
+u, v = (np.fromfile(f"{X}/ct{k}.u8", "u1").reshape((128,) * 3).astype(float) for k in ("", ".1")); S = [l.split() for l in open(X + "/blur.txt")]; r = [np.abs(np.diff(x, axis=2)).mean() for x in (u, v)]
+print(f"smoothed copies: {24 - same} of 24 windows read one; the first (sd {S[0][2]} across, {S[0][4]} in the plane) keeps {r[1] / r[0]:.2f} of the steps along x"); assert 5 <= same <= 19 and ((u == 0) == (v == 0)).all() and r[1] < r[0]
+EOF
 # only a part of a window shown: there it is the same window, beyond it nothing is asked for
 out/cube dump $T/l $T/d5 6 --side 64 --near 1 > /dev/null
 "$P" - $T/d1 $T/d5 << 'EOF'
