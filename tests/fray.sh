@@ -120,4 +120,18 @@ o, m = ([[float(v) for v in l.split()[1].split(",")] for l in open(f"{O}/{f}.txt
 for x, y in zip(np.array(o) + h, np.array(m) + h): i = np.argsort(((P(a) - x) ** 2).sum(1))[:4]; assert abs((P(w)[i] - P(a)[i]).mean(0) - (y - x)).max() < .06, "the box did not go along"
 print(f"spread: radius times {np.median(q / np.maximum(r, .1)):.2f} in the middle, boxes went along: ok")
 P
+# tools/spread.py --turn: turns as high as asked for, of many heights with SD, no crossings, a box goes with its papyrus, the same seed the same bytes
+"$PY" tools/spread.py "$O/s.scr" "$O/h.scr" --turn 150 --list "$O/l.txt" "$O/lh.txt" > "$O/log"; for k in 1 2; do "$PY" tools/spread.py "$O/s.scr" "$O/v$k.scr" --turn 150,.12,1.5 > "$O/log"; done; cmp "$O/v1.scr" "$O/v2.scr"
+for f in h v1; do "out/cross$X" "$O/$f.scr" | grep "^crossings 0"; done
+"$PY" - "$O" <<'P'
+import sys, numpy as np
+from scipy.spatial import cKDTree
+O = sys.argv[1]; a, h, v = (open(f"{O}/{f}.scr", "rb").read() for f in ("s", "h", "v1")); nu, nv = np.frombuffer(a, "<i8", 2, 16); n = int(nu * nv); F = lambda b, k, m=1: np.frombuffer(b, "<f4", m * n, 256 + 4 * n * k); S = np.frombuffer(h, "<f8", 1, 40)[0] / np.frombuffer(a, "<f8", 1, 40)[0]
+for k in (0, 1, 2, 3, 5): assert np.allclose(F(h, k), S * F(a, k), rtol=3e-3, atol=2e-3), ("not all lengths alike", k)
+for b in (h, v): assert F(b, 4).tobytes() == F(a, 4).tobytes() and b[256 + 24 * n:] == a[256 + 24 * n:], "turns or marks have changed"
+def apart(b): P, T = F(b, 0, 3).reshape(n, 3), F(b, 4); q = np.random.default_rng(1).choice(n, 3000, False); d, k = cKDTree(P).query(P[q], 90, distance_upper_bound=.6); k = np.minimum(k, n - 1); d = np.where(np.isfinite(d) & (abs(abs(T[k] - T[q][:, None]) - 1) < .1), d, 9).min(1); return np.percentile(d[d < 9], (10, 50, 90))
+x, y = apart(h), apart(v); assert .145 < x[1] < .17 and .145 < y[1] < .175 and y[2] / y[0] > 1.25 * x[2] / x[0], (x, y)
+o, m = ([[float(z) for z in l.split()[1].split(",")] for l in open(f"{O}/{f}.txt")] for f in ("l", "lh")); g = np.array([32, 64, 64]) * .0048; assert abs((np.array(m) + g) - S * (np.array(o) + g)).max() < 2e-2, "the box did not go along"
+print("heights: turns %.0f um, with SD %.0f to %.0f: ok" % (x[1] * 1e3, y[0] * 1e3, y[2] * 1e3))
+P
 echo "fray: ok"
