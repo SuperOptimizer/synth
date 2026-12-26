@@ -139,11 +139,69 @@ Passed if: 1. after each growth the next sheets are as right as before within 50
   *Why:* six nets of this kind, trained that night to compare number formats (3,000 steps at 256^3 with batch 8, then 3,000 at 512^3 with batch 1; 16 boxes of 8 rolls, half of the boxes pressed), got .60 to .69 of the next sheets right on two rolls they had not seen. Distance got .87. Here a sees four times as many windows, from up to 176 boxes, but the same may happen. **So pass mark 4 is less likely than it was thought when it was written.** The marks stay as they are.
 - **Afterwards**, beside every score: the places where the local spacing is over 30 % off the window's own mean, for net and distance alike (`window --uneven .3`); and the inner .38 mm with everything beyond .25, .5 and .75 mm of the middle emptied (`--empty 1 --mid 40`). The [cube nets lay turns down like a ruler](nets.md): they take one rate from the whole window. A net that does this fails in both.
 
+### What came of it (26 December 2026, 04:21 to 07:16 UTC, 2 h 55 min)
+
+142 training boxes of 8 rolls, 24 boxes of 2 others to be judged by; no stage had to be repeated. Seconds a step: .22 to .28 (256^3, batch 32), .44 (512^3, batch 8), .455 (1024^3, batch 1; .16 of it to make the window); 26.9 GB on the card at 1024^3.
+
+Next sheets wrong, 16 places of the two unseen rolls, middle .92 mm, +- one error; in brackets pairs 64 voxels (154 um) apart that are over half a turn off:
+
+| | 512^3 at 8,000 steps | **ctl**, 512^3 at 12,000 | **big**, 1024^3 at 12,000 | big less ctl, paired | plain distance |
+|---|---|---|---|---|---|
+| as it is | .062 +- .027 (.16) | .040 +- .021 (.07) | .050 +- .026 (.09) | +.010 +- .007 (+.022 +- .009) | .144 +- .039 (.59) |
+| a ball of .61 mm radius blanked | .184 (.29) | .164 (.26) | .193 (.31) | +.029 +- .007 | .143 |
+| ... blurred | .168 | .149 | .168 | +.019 +- .008 | .143 |
+| ... gaps filled | .126 | .176 | .105 | -.071 +- .027 | .143 |
+| a ball of 1 mm radius blanked | .956 (.77) | 1.000 (.82) | .352 (.52) | **-.648 +- .064** | .144 (.59) |
+| ... blurred | .938 | .965 | .328 | **-.637 +- .082** | .144 |
+| ... gaps filled | .573 | .631 | .122 | **-.510 +- .061** | .144 |
+
+Plain distance takes its normals and its spacing from the truth, blanked or not, so in blanked places it is no fair opponent.
+
+**The five marks.**
+1. *After each growth as good as before within 500 steps:* **held** from 256^3 to 512^3, **failed** from 512^3 to 1024^3: .55 of the next sheets right at first, .89 after 500 steps, .98 after 1,000, as before after 1,500.
+2. *big beats ctl in unreadable places and is no worse in plain ones:* **half met.** In places 2 mm across, by ten times the error; there a window of 1.23 mm sees nothing else. In places 1.2 mm across only where the gaps are filled; blanked and blurred it is a little worse. In plain places it is a little worse too (at 64 voxels by 2.4 errors). Both saw as much papyrus, but big saw 4,000 windows and ctl 32,000.
+3. *big gets worse when all outside its middle 512^3 is emptied:* **met for long ways** (64 voxels: .092 to .231, +.139 +- .042), not for the next sheet (+.000 +- .003). Emptied outside 768^3 it loses little (+.018 +- .012).
+4. *It beats plain distance in crushed places:* **not answered here,** these boxes have next to none (but at 32 voxels .07 off against .28). On pressed boxes of newer rolls it fails: see below.
+5. *32 GB, .7 s a step:* **met.**
+
+The nets stayed sound: what comes up at each level kept its size from the first save to the last, and no level had dead weights.
+
+**Looked at once more, 07:42 to 07:54 UTC.** Next sheets wrong; the sizes of the emptied part are the radius left:
+
+| | places | ctl, 512^3 | big, 1024^3 | big less ctl | distance |
+|---|---|---|---|---|---|
+| where the spacing is over 30 % off the window's mean | 16 | .169 +- .096 | .214 +- .107 | +.044 +- .018 | .545 +- .052 |
+| nearer to it | 16 | .008 +- .005 | .010 +- .007 | +.002 +- .004 | .048 +- .017 |
+| strongly pressed boxes of new rolls (201 - 209) | 16 | .278 +- .147 | .300 +- .145 | +.022 +- .031 | .017 +- .006 |
+| boxes of the same rolls with next to nothing pressed | 16 | .022 +- .015 | .009 +- .007 | -.013 +- .009 | .054 +- .027 |
+
+| all beyond this emptied | .25 mm | .5 mm | .75 mm | nothing |
+|---|---|---|---|---|
+| big: next sheet, then 32 voxels | .24, .35 | .04, .07 | .04, .04 | .04, .03 |
+| ctl | .03, .12 | .00, .01 | | .00, .01 (whole window, .61 mm) |
+
+- The nets do not lay turns down like a ruler: where the spacing changes they are far better than distance (.17 and .21 wrong against .55). But a fifth wrong is still a lot.
+- Which sheet is next they read within half a millimetre; ways of 32 voxels (77 um) use up to .75 mm.
+- **A wider window does not mend pressed papyrus.** WSM v3 says the same from the other side: on three real boxes it holds a sheet over 1.15 mm as well with a window of 1.23 mm as with 2.46 mm (15.3 +- .6 and 13.6 +- .7 % wrong; docs/next.md, "The view"). What is lacking there has to be learnt from how the boxes are drawn.
+
+So the large window does what it is for, it carries the count across what cannot be read, and it buys nothing where the sheets can be seen.
+
 ## Pressed papyrus (26 December 2026)
 
 **What the nets do there.** Two rolls of the newer, uneven kind (203, held back, and 201), 19 boxes: where less than a twentieth is pressed the 512^3 net gets .995 of the next sheets right (distance .972), where over half is, .77 (distance .90). On 72 boxes of roll 203 pressed by .5 to 1 the 256^3 net gets .33 +- .06 of them wrong, distance .01. It counts too few: .26, .61 and .82 turns for one in the three worst boxes; the labels there are right to .01 turn. In pressed places the dark line between two sheets is nearly gone, and what is left to count by is that the fibres run round the scroll in one layer and along it in the next. Its training boxes had no pressed places at all.
 
 **`--way W`** (off by default; .5 to try): one head more, which only training uses, learns the way the fibres run in each cell, as a line in space (f f', six numbers): round the scroll on a sheet's inner side, along it on the outer. An answer that is not sure lies between the two, so no output more is needed for that. The truth is the scroll's axis laid into the sheet: against the drawing's own `uv` it is off by 5 to 7 degrees in the middle and by 14 to 20 in nine of ten places (three boxes of roll 203). No answer is asked within .06 of a sheet's middle, where the sheet lies across the axis, or at unreadable places. The log says in how many cells the answer lies nearer to the right layer's direction than to the other's: .5 is chance, .64 after 1,500 steps from random weights (256^3, batch 8, 9 boxes of one roll).
+
+**What boxes with pressed places in training do (26 December, 07:16 to 07:42 UTC).** The 256^3 net from random weights, 3,000 steps of batch 32, 15 minutes on an RTX 5090, as the check's first stage; but its 99 boxes come from the newer rolls (201 - 215 without 203), 46 of them strongly pressed. Scored on the same 72 boxes of roll 203, which it has not seen; next to it once more with `--way .5`. One run each.
+
+| next sheets wrong, share | every sheet alike | every box alike, less distance | over half a turn off at 32 voxels | turns counted for one |
+|---|---|---|---|---|
+| trained on the old rolls, none pressed | .328 +- .064 | | .231 +- .031 | .75 |
+| **with pressed boxes** | **.049 +- .023** | -.006 +- .014 | .140 +- .022 | 1.02 |
+| with pressed boxes, `--way .5` | .064 +- .028 | +.002 +- .016 | .122 +- .019 | .96 |
+| plain distance | .009 +- .005 | 0 | .072 +- .013 | .96 |
+
+So the net can learn pressed papyrus: six sevenths of its faults go in a quarter of an hour. It is not yet as good as distance: level with it when every box counts alike, worse by .040 +- .022 when every sheet does (a few boxes, the worst with .45 wrong), and by .068 +- .026 of the pairs 32 voxels apart. Of `--way` nothing can be said but that it is no great help: +.015 +- .011 at the next sheet, -.018 +- .015 at 32 voxels; its own answer was right in .66 of the cells at the end. **None of this is a word about real scrolls:** these boxes are the ones whose lines are too good, see below.
 
 **Is that sign there in real scans?** `tools/solid.py`, by the picture alone, at 2.4 um: ten places of Paris 4 and Paris 3 (chunks of 1.23 mm drawn by seed, those with under 8 % air at 9.6 um; two more of Paris 3 fell out, as their sheets lie across the axis) beside 8 pressed boxes of roll 203 with under 10 % air. Measured only; no net trains on them.
 
@@ -156,7 +214,64 @@ Passed if: 1. after each growth the next sheets are as right as before within 50
 
 So the sign is there, by a factor of about 1.7 (the drawn ones: 1.6 to 5). But **drawn solid papyrus is too easy:** its lines are twice as strong and run on through the whole box, while the real gaps are short lenses between leaves that wave and merge. One drawn roll and two real scrolls.
 
-**The gate before the full run's boxes are drawn:** on solid places the drawing has to come to the real figures: the pattern after 120 um at .16, after 240 um at .03, the grey's change at 8, the fibres' at about .55 with no box over .7; and a critic's look beside it.
+**The newest drawing (f5df962) on that measure, 26 December, 08:04 UTC.** The same 12 places of roll 203, pressed by .55 to .95, with the same looks and press, before and after; middles, and least to most:
+
+| | real, 10 | before | f5df962 |
+|---|---|---|---|
+| air, share of the box at 9.6 um | under .08 (so chosen) | .10 (.00 - .50) | **.34 (.21 - .68)** |
+| the pattern goes on, 120 um | .16 | .44 | .24 (.14 - .53) |
+| 240 um | .03 | .21 | .06 (.00 - .45) |
+| the fibres' change, log2 | .54 - .58 | .67 | .53 (.21 - 1.16) |
+| the grey's change, greys | 8 | 18 | **17** |
+
+The lines go on about as far as real ones now, but the leaves have come apart: gaps of 20 to 60 um, wide and black, where real solid papyrus has few and thin ones and is otherwise grey in grey. None of the 12 places is solid any more. `tools/faint.py` says the same at 9.6 um: no faint seams left (docs/next.md).
+
+**The gate before the full run's boxes are drawn.** On at least 16 strongly pressed boxes of at least 3 rolls: under .08 air in at least half of them; the pattern after 120 um at .16 and after 240 um at .03, both within .05; the grey's change at 8, within 3; the fibres' at about .55 with no box over .7; faint seams by `tools/faint.py` as in real boxes (7 +- 2 %); and a critic's look beside it.
+
+## The full run: plan and price (26 December 2026, written before anything of it)
+
+**Nothing of it starts before the drawing has passed the gate above,** and nothing of it is rented without a word. What it is for: a net that has seen only synthetic scrolls and follows the turns of a real one at 2.4 um in windows of 1024^3 (2.46 mm).
+
+**Step times at 1024^3, batch 1, on the RTX 5090** (26 December, 07:54 to 08:09 UTC; two rounds of 100 steps an arm, arms in turn; the wait for data taken off):
+
+| | weights, million | GB | s a step, round 1, 2 |
+|---|---|---|---|
+| last night's nwc (7e84689) | 30.1 | 25.6 | .40, .39 |
+| nwc 4cada20, windows made faster | 30.1 | 21.5 | .29, .30 |
+| **the same, bf16 maps** | 30.1 | 14.2 | **.25, .26** |
+| **1.5 times as wide**, `--w 8,16,96,192,288,480`, bf16 maps | 56.5 | 16.1 | **.35, .36** |
+| twice as wide at the coarse end, `--w 8,16,64,256,384,640`, bf16 maps | 91.8 | 15.1 | .36, .36 |
+| 30.1 million, bf16 maps, each window for two steps (`--keep 2`) | 30.1 | 14.2 | .25, .23 |
+
+Without `--keep` every arm waited .34 to .45 s more for data, since each window served only 8 steps; at 24 steps, as in the check, the wait was .02 of .455 s. 20 cores make a window in about 5.3 s, so 24 steps of .26 s just keep pace. `--keep 2` saves next to nothing now that windows are cheap: it stays off. Memory is less than in the dry plans below because nwc is newer.
+
+| stage | what | hours on one 5090 |
+|---|---|---|
+| 0 | 560 boxes of 1088^3: 35 rolls, 16 each, half with pressed places; 80 GB. Rolls 203, 216, 222, 226 and 239 only to be judged by, 40 strongly pressed boxes of 384^3 each | 1.6 |
+| a | 256^3, batch 32, 6,000 steps from random weights; three arms: the net as it is, with `--way .5`, 1.5 times as wide | 1.3 |
+| **gate P** | the 200 pressed boxes, each roll a group, by equal turns: next sheets and pairs 32 voxels apart no worse than plain distance, error of the difference under .05 | .1 |
+| b | the arm that passed, 512^3, batch 8, to 18,000 steps | 1.5 (wide 2.0) |
+| **gate P again, gate R** | R: see below | .3 |
+| c | 1024^3, batch 1, 24,000 steps more | 2.0 (wide 2.6) |
+| | the check's scores once more: holes of .6 and 1 mm, uneven places, emptied surroundings, pressed boxes | 1.0 |
+| | setting up; 1.6 GB of rolls to upload, .5 to 1 hour at tonight's speed | 1.0 |
+| **sum** | | **8.8, or 9.9 wide: $7 or $7.50** at $.75 an hour; stop at $12 |
+
+- **Which arm goes on:** the net as it is, unless another beats it at gate P by more than twice the paired error. `--way` stays an arm: it brought nothing certain on boxes whose lines give the turn away, and mended boxes will not have those.
+- **Gate R (a proposal; the ladder's rule is not touched):** the 512^3 net sees 1.23 mm, which is all WSM v3 needs. So after b, and before the dear stage, the same question on real scrolls as in docs/next.md, "The view": one sheet over 1.15 mm on `r3` to `r5`, equal turns, for scoring only. v3 has 15 % wrong there, our 9.6 um nets 35 to 38. Up to 25 %: go on to c. Over 30 %: stop, a larger window will not mend it. Between: ask. It costs a look at real boxes, and the marks stand here before any net exists.
+- **The machine:** 32 GB on the card, 48 cores, 128 GB of memory, 200 GB of disk. The one of last night ends on 26 December at 19:52 UTC and has 41 GB of disk free; it will not do.
+
+**What must be there first**
+
+1. The drawing past its gate.
+2. Rolls: 17 of the 40 were crushed by 07:53 UTC, all good by their own measure, not quite two an hour. So the 40 are there at about 20:00 UTC on 26 December. The crushing does not hang on the drawing and is no waste.
+3. **Not built yet: boxes in the looks of 8 to 9.4 um scans, enlarged to 2.4 um** as `tiles --um` does with a real scan. Tonight's boxes all have looks of 2.4 um scanners, and only 8 scrolls have such a look, while most scrolls were scanned at 8 to 9.4 um. Without it the run would answer for a few scans only. A third to a half of the boxes should be of this kind.
+
+**What would make me not start it, though all that is there:** the small 9.6 um net trained on the mended drawing (`drawnm-1`, docs/next.md) is no better in real solid places than those before it, by the 5 points set there. It asks the same question for a few dollars less, and v3 shows that 1.2 mm at 9.6 um is enough for the answer.
+
+**What may be trained now without waste:** only what does not hang on the drawing. One question of that kind is left: does a net get stuck from nothing at 512^3 because its windows are too large or because it sees too few different ones (512^3, batch 1, from random weights, many windows against few; a 5060 Ti will do)? If it is the number, stage a can go. The width and `--way` do hang on it and wait. So does every box and every stage above.
+
+**What the run cannot do.** One run an arm, so differences between arms rest on places, not on repeats. Its scores on drawn boxes say nothing about real scrolls; only gate R and the ladder do. Papyrus damaged in ways that nobody has drawn stays unseen. And the window earns its keep only in holes of 2 mm and more; how often real scrolls have those has not been counted.
 
 ## Memory and time of a training step
 
@@ -204,7 +319,7 @@ Memory and the step's computed floor on a laptop's RTX 5080 (a dry plan for a 32
 | the step, GB | 12.4 | 25.2 | 27.2 | 28.4 |
 | floor, s | .27 | .54 | .56 | .62 |
 
-Room for a larger net at 1024^3, batch 1: dry plans for a 32 GB card, nothing run (26 December 2026, nwc 7e84689; the floor again a laptop's RTX 5080). *bf16 maps*: `NWC_STORE_BF16=40`, which has yet to pass [its rule](formats.md).
+Room for a larger net at 1024^3, batch 1: dry plans for a 32 GB card, nothing run (26 December 2026, nwc 7e84689; the floor again a laptop's RTX 5080). *bf16 maps*: `NWC_STORE_BF16=40`, which has passed [its rule](formats.md).
 
 | | weights, million | GB, floor | with bf16 maps |
 |---|---|---|---|
