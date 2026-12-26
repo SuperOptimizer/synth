@@ -48,7 +48,7 @@ with the net, so it comes second, for nets that did not lose the rule above.
     python tools/ladder.py score DIR v3=TILES/v3 new=TILES/new old=TILES/old --json out.json
     sh tools/canary.sh OUT LIST                   # all of it, training included
 
-**Other uses of the ladder's boxes** (none fits anything to them): measured beside drawn boxes to see where those differ (docs/render.md, docs/nets.md); 26 December 2026: reduced to where papyrus and air are and read by the nets that have been scored, to tell the look from the shape (docs/next.md, "reduced"). No dial, no net and no choice of a recipe's numbers comes from that; it only says which of two kinds of work goes first.
+**Other uses of the ladder's boxes** (none fits anything to them): measured beside drawn boxes to see where those differ (docs/render.md, docs/nets.md); 26 December 2026: reduced to where papyrus and air are and read by the nets that have been scored, to tell the look from the shape (docs/next.md, "reduced"); the same day: twenty places where our nets leave a sheet and WSM v3 does not, looked at to see what kind of place it is (docs/next.md, "steps"). No dial, no net and no choice of a recipe's numbers comes from that; it only says which of two kinds of work goes first.
 
 ## Where WSM v3 stands (24 December 2026)
 
