@@ -194,6 +194,26 @@ The first row is a first try, with less pad. 101 and 103 had their thickness and
 - *The waves go out first* (`--iron`, `--rigid`, `--yield`). The first press leaves waves of 1 to 2 mm in every sheet, set there by the crinkles its loads add. Over 100 steps the sheet's rest shape goes over to its own mean over 3 to 4 mm to either side, the sheet is six times as stiff where it lies straight, and as soft as before where it has bent beyond .6 per mm: so it runs straight, and what is too long goes into few sharp creases that whole packs share. Over 40 steps, with 6 mm, edges came out 11 % longer.
 - *Pressed flatter, not rounder.* Plates that push the narrow way, as measured on the crushed roll, leave the flanks straight. Another way, or three of them at a time, they push the flanks together and those ripple (218, 56 degrees off: the longest tenth of straight runs from 7.8 to 3.3 mm; 213, 212, 206); so six in ten are pressed flatter, three in ten shrink evenly, and few get three plates.
 
+**Packs of sheets, and how large a section is** (`tools/packs.py`; 26 December 2026). In a real cross-section packs of straight sheets lie at different angles and meet along creases. A pack here is joined ground whose sheets lie within 15 degrees of one angle, the largest taken first, down to 1 mm2; directions as `tools/ground.py` reads them, layers at 38 um. Real: 24 raw scans, three heights each (`data/packs-real.tsv`); ours: nine pressed rolls (201, 204, 207, 210, 213, 217, 220, 223, 226), two heights each. Middle, in brackets what a sixth lie below and above:
+
+| | real | ours |
+|---|---|---|
+| **area of the whole section, mm2** | **1250** (867, 1960) | **443** (400, 521) |
+| packs in a whole section | about 100 | about 33 |
+| packs a cm2 | 8.3 (5.7, 9.4) | 7.4 (6.2, 8.9) |
+| mean pack, each place counted, mm2 | 74 (56, 127) | 45 (32, 77) |
+| turn over 1 mm across a border between two, degrees | 24 (21, 30) | 19 (18, 25) |
+| borders over 40 degrees | .29 (.24, .36) | .21 (.14, .28) |
+| **such sharp creases, mm a cm2** | **17** (13, 25) | **12.5** (6.5, 18) |
+| squares of 7.2 mm, as the ladder's boxes: packs a cm2 | 12.1 (9.7, 13.5) | 12.5 (9.0, 13.9) |
+| mean pack, mm2 | 16.7 (14.0, 22.6) | 17.0 (11.9, 22.1) |
+| borders over 40 degrees | .34 (.25, .38) | .28 (.18, .40) |
+| sharp creases, mm a cm2 | 12.6 (10, 19) | 11.9 (5.6, 18) |
+| squares of 2.5 mm, as a net's box: packs a cm2 | 29.3 (27.8, 31.9) | 30.9 (29.6, 32.2) |
+| sharp creases, mm a cm2 | 1.4 (.9, 1.9) | .65 (.4, 1.1) |
+
+A real section is nearly three times as large as one of ours. **So never set a real section beside one of ours and count packs by eye: the real one holds three times as many because it is three times as large.** For the same area their number and size are alike, in whole sections as in the boxes the nets see. What is somewhat too rare in ours is the sharp crease, most of all by the size of a net's box, and rolls differ: 201 and 213, whose sheets run straightest, have 5 to 6 mm a cm2, 204 has 24. The measure also counts small patches of 1 to 3 mm2, and in solid ground the direction is noisy.
+
 **Leaning.** In 94 real boxes 22 % of the papyrus leans over 45 degrees by its grey values' gradients, in 93 of ours 10 %. Four of five rolls now get a leaning load of 25 to 85 degrees, some a second one another way; before it was every second one, 15 to 75.
 
 `tools/rolls.sh DIR SEED..` makes the rolls of a training set, each with other sizes, pads and loads, and writes a line for each (`DIR/rolls.tsv`); one that crosses itself or has an edge over 5 % longer is thrown out.
@@ -202,7 +222,7 @@ The first row is a first try, with less pad. 101 and 103 had their thickness and
 
 The critic (`tools/critic.py`) saw it first: where a box holds nothing but papyrus, a real one is never quiet. At 9.6 um 6 to 11 % of it is darker than half way to air (10/90 % of 38 scans, the middle 8.5), in small spots some 75 um long and 20 wide, 340 of them in a mm^3, and hardly a cube of .43 mm is without one. Ours had 4 % in spots of 140 um, long quiet stretches between, unbroken bright lines, and sheets that lay beside each other like the teeth of a comb. Four things were added on 26 December 2026, none of which moves a label:
 
-- **`holes`:** where fibres have come apart: flat slits, some 15 um high, .05 to .3 mm wide and long, at any depth and most of all at the face, so that a closed seam between two sheets is a broken line. The place keeps its turn, `m` says 1 and 128.
+- **`holes`:** where fibres have come apart: flat slits, some 15 um high, .05 to .3 mm wide and long, at any depth and most of all at the face, so that a closed seam between two sheets is a broken line. The place keeps its turn, `m` says 1 and 128. (In pressed ground: below, "Solid ground is one grey".)
 - **`fibres`:** light and dark lines along the fibres through the whole of a layer. A sheet cut along its face used to be smooth ground with single short cuts in it; real ones are lines, one layer across the other. `plates` does the like for thin plates within a layer, for 2.4 um.
 - **`touch`:** single neighbours touch by themselves, by a noise at the middle of the gap between them, which both sides read alike; so nothing crosses, and the gaps of a pack are no longer all the same.
 - **`solid`,** the dense plies of pressed papyrus, now ends after some tenths of a millimetre instead of one or two whole ones.
@@ -256,7 +276,25 @@ Rolls 201 and 207, 48 boxes at 9.6 um through `looks.py`, `presslist.py` and `re
 | ends and breaks, share of the faces | .33 | .21 | .23 |
 | how parallel all sheets lie | .27 | .47 | .46 |
 
-Two aims pull against each other: at 9.6 um solid places are now too even (.98 for 1.41), while at 2.4 um the grey still changes too much (about 13 greys for 8, twelve fully pressed places). The change of the fibres' direction from layer to layer, which a net can count turns by where no seam is seen, is about half of real at 2.4 um. Whole rolls are still too loose: mean papyrus .56, real .69.
+Two aims pulled against each other: at 9.6 um solid places were too even (.98 for 1.41), while at 2.4 um the grey changed too much. Both had one cause, and the drawing was changed once more (26 December 2026, afternoon):
+
+- *The thin black lines and the gapes are gone.* At 2.4 um they were what made the grey change by 15 steps instead of 8. Instead there are swarms of short black lenses with a sharp edge, .05 to .2 mm long and 10 to 25 um high, and quiet ground between the swarms.
+- *Fibres are as bright as they are dark.* Their dark lines went down to air. Where a fibre runs through a slice such a line is a black dot, and at 9.6 um pressed ground was strewn evenly with dots, which ate the solid places. Now they are softer both ways and up to .4 mm long.
+- *One side of a sheet stands out more than the other*, which one is drawn by the box: seen in the sheet's plane real papyrus has one way of fibres more often than two.
+- *Fewer faint seams:* `presslist.py` draws `press_faint` from 0 to .25 (was .75), and presses .92 of the boxes (was .85) by .7 to 1 (was .6).
+
+47 boxes at 9.6 um of 201, 207, 210, and 47 of the held-back rolls 203 and 216, on which nothing was tuned; real: 94 raw boxes, and scans of the same looks for the rows on solid places (over 95 % papyrus).
+
+| | real | 201, 207, 210 | 203, 216 |
+|---|---|---|---|
+| places over 80, 90, 95 % papyrus (`tools/pressed.py`) | .40, .21, .11 | .38, .22, .10 | .26, .12, .06 |
+| ways across a seam that show hardly any dip (`tools/faint.py`) | 6 +- 2 % | **21 +- 4 %** | **19 and 20, +- 6 %** |
+| lines on the reduced picture, .1 and .4 mm on (`tools/shapes.py`) | .27, .050 | .25, .065 | .26, .064 |
+| greys from the 10th to the 90th of a hundred | 1.0 | .93 | .93 |
+| two ways of fibres, one way | .11, .10 | .13, .14 | .15, .18 |
+| broad shades of 30, 60, 120 um (`tools/shades.py`) | .050, .080, .077 | .039, .068, .073 | .042, .073, .078 |
+
+At 2.4 um, twelve fully pressed places of four rolls: air under .08 in 12 of 12 (wanted 6), the pattern 120 um on .11 (.16 +- .05), 240 um on .02 (.03 +- .05), the fibres' change .45 (about .55, none over .7), grey steps 9.25 (8 +- 3). What still misses: seams are faint too often, since the dark dots that cut them are gone.
 
 ### Where real unrolls fail, measured
 

@@ -8,6 +8,12 @@ mkdir -p "$O"
 t() { echo "$1"; shift; "$@" || { echo "FAILED: $*"; bad=1; }; }
 t "measure.py on boxes made by formula" "$PY" tests/measure_check.py "$O"
 t "the ladder's score" "$PY" tools/ladder.py test
+t "packs of sheets, two at a known angle" "$PY" -W ignore -c '
+import sys, numpy as np; sys.path.insert(0, "tools"); import packs as K
+um = 38.4; n = 512; y, x = np.mgrid[:n, :n] * um / 1e3; m = n * um / 2e3; g = np.random.default_rng(1); q = lambda t: np.sin(np.radians(t)) * x + np.cos(np.radians(t)) * y
+for a, b, packs in ((0, 0, 1), (20, 40, 1), (0, 60, 2), (-30, 30, 2), (10, 100, 2)):   # sheets 157 um apart in a disc of 17.7 mm, its halves at a and b degrees
+    f = 60 + 100 * ((np.where(x < m, q(a), q(b)) / .157) % 1 < .68) + g.normal(0, 8, x.shape); v = dict(zip(K.KEYS, K.layers(np.where(np.hypot(x - m, y - m) < m * .9, f, 60).clip(1, 255).astype("u1")[None], um, "")[0])); got = round(v["packs"] * v["mm2"] / 100)
+    print(f"  {a} and {b} degrees: {got} packs, turn {v['"'jump'"']:.0f}, crease {v['"'crease'"'] * v['"'mm2'"'] / 100:.1f} mm"); assert got == packs and (packs == 1 or abs(v["jump"] - (b - a)) < 6 and abs(v["crease"] * v["mm2"] / 100 / .785 - 17.4) < 2)'
 t "the lists of real boxes" "$PY" tools/realbox.py check
 t "reserved scans are refused" "$PY" -c '
 import sys; sys.path.insert(0, "tools"); from vcbox import allowed, GP   # the rule alone: nothing is fetched

@@ -28,7 +28,7 @@ The defaults are the middles of the fitted styles, none of a scroll of the ladde
 | `mottle` | 0 | fine lumps everywhere in the papyrus, 13 and 24 um, no way before another: collapsed cells and ash. Together with `fringe` this is how strong the grain is, and it differs from scan to scan |
 | `fibres` | 0 | light and dark lines along the fibres through the whole layer, 20 to 90 um wide and millimetres long, not in its ribbons alone. A real sheet cut along its face is all lines, one layer across the other |
 | `plates` | 0 | for 2.4 um: thin plates within a layer, one on the other, 8 to 20 um thick and wide as the sheet runs; from the side fine light and dark lines, some of them open |
-| `holes` | 0 | where the fibres have come apart: flat slits of air in the papyrus, some 15 um high, .05 to .3 mm wide and long, at any depth and most of all at the face. 1.5: some 8 % of whole papyrus is darker than half way to air, as in real boxes; without them 5 %. The place keeps its turn in the labels, `m` has 1 and 128 there |
+| `holes` | 0 | where the fibres have come apart: flat slits of air in the papyrus, some 15 um high, .05 to .3 mm wide and long, at any depth and most of all at the face. 1.5: some 8 % of whole papyrus is darker than half way to air, as in real boxes; without them 5 %. In pressed ground (`press_faint` over 0) they are few and other ones: black lenses with a sharp edge, .05 to .2 mm long and 10 to 25 um high, in swarms, with quiet ground between. The place keeps its turn in the labels, `m` has 1 and 128 there |
 | `solid` | 0 | pressed places only: thin plies all but as dense as wood here and there, some tenths of a millimetre long, at any depth. Real pressed papyrus has such a bright tail of greys |
 | `specks` | .15 | fine bright specks, 3 to 8 um: share of the places, 40 um apart, that have one |
 | `fibre_dense` | 1.04; 1 | their density; 1: solid papyrus |
@@ -66,7 +66,7 @@ The defaults are the middles of the fitted styles, none of a scroll of the ladde
 | `press_line` | 12 | um: how wide the line between two layers stays there, a sheet's own bond and the next sheet alike; in places it is not there at all, for a tenth of a millimetre or for several, and seldom it opens to a lens three times as wide |
 | `press_gap` | 240 | um: the widest gap between two sheets that pressing closes whole; one of 1.5 times that it closes by half, one of twice that not at all. A sheet grows by at most as much, so 240 makes sheets twice too thick where the turns lie 270 um apart; `tools/presslist.py` draws 40 to 90. With `press` near 1 and 30 to 50 here, sheets that touch have no telling line anywhere and gaps that are open stay so |
 | `press_break` | 0 | 1: the lines waver, stop and go on, over half of the way there is none; the one inside a sheet and the one between two are drawn alike. `slit` ends where a place is pressed. (That fibres, plates, slits and dense plies are short in pressed papyrus, .1 to .3 mm, and waver, holds with and without) |
-| `press_faint` | 0 | 0: pressed ground is drawn with the lenses and plates of a loose sheet. Over 0 it is drawn as real solid papyrus looks: one grey with the bands of its crossed fibres, no lenses, no plates, thin black lines (5 to 10 um high, a tenth of a millimetre long or three) and here and there a gape. The number itself: about this share of the pressed ground, in patches of a millimetre to three, has its seams hardly darker than papyrus, on both sides of a sheet at once, and fewer of those lines. `tools/presslist.py` draws it box by box |
+| `press_faint` | 0 | 0: pressed ground is drawn with the lenses and plates of a loose sheet. Over 0 it is drawn as real solid papyrus looks: one grey with the soft bands of its crossed fibres, no plates, and swarms of short black lenses (`holes`). `fibres` counts there up to 1.2 only, and their dark lines are no deeper than their bright ones are high: seen end on, deep ones are black dots. The number itself: about this share of the pressed ground, in patches of a millimetre to three, has its seams hardly darker than papyrus, on both sides of a sheet at once. `tools/presslist.py` draws it box by box |
 | `press_bond` | 1 | the line inside a sheet, over `press_line` |
 | `press_even` | 0 | 1: at pressed places nothing in one spot says which line is inside a sheet and which lies between two: both come from the same draw, one line each, as wide and as broken, the papyrus as firm beside both. A place is then pressed or not, with an edge of some .1 mm between: half pressed, the line to the next sheet would still be the wider one |
 | `press_way` | 1 | how strong the fibres' fine lines are at pressed places: 0 leaves the ribbons and plies alone to show which way a layer runs |
@@ -77,3 +77,29 @@ The defaults are the middles of the fitted styles, none of a scroll of the ladde
 
 Papyrus of the default style is about .6 dense on average, its walls and fibres 1 and more, so a sheet's own mean grey is well below `sheet`.
 Everything but the outermost mask is in 1 .. 255; 0 means outside only.
+
+## The drawing of 26 December 2026, afternoon: what it meets and what it misses
+
+`tools/presslist.py` as it stands (`press` .7 to 1 in .92 of the boxes, `press_faint` 0 to .25), on looks of 8 to 9.6 um scans. Rolls 201, 207 and 210 were looked at while the drawing was changed; **203 and 216 were not, nothing was fitted on them.** 47 boxes each; +- is one error over boxes. Real: 94 raw boxes, and scans of the same looks for the rows on solid places (over 95 % papyrus).
+
+| at 9.6 um | wanted | real | 201, 207, 210 | 203, 216 | |
+|---|---|---|---|---|---|
+| ways across a seam that show hardly any dip (`tools/faint.py`) | 7 to 13 % | 6 +- 2 | **21 +- 4** | **19 +- 6, 20 +- 6** | **missed** |
+| lines on the reduced picture, .1 mm on (`tools/shapes.py`) | at most .25 | .27 | .25 | .26 | at the edge |
+| the same, .4 mm on | at most .045 | .050 | **.065** | **.064** | **missed** |
+| places over 80, 90, 95 % papyrus (`tools/pressed.py`) | as real | .40, .21, .11 | .38, .22, .10 | **.26, .12, .06** | **missed on the held-back rolls** |
+| mean papyrus of the boxes | .65 to .70 | .69 | .63 | .59 | missed; whole sections: docs/design.md |
+| greys, from the 10th to the 90th of a hundred | as real | 1.0 | .93 | .93 | near |
+| two ways of fibres | as real | .11 | .13 | .15 | somewhat high |
+| one way of fibres | as real | .10 | .14 | .18 | somewhat high |
+| broad shades of 30, 60, 120 um (`tools/shades.py`) | over .041, .070, .071 | .050, .080, .077 | .039, .068, .073 | .042, .073, .078 | low, at the edge |
+
+| at 2.4 um, 12 fully pressed places of 201, 204, 207, 210 | wanted | found |
+|---|---|---|
+| places with air under .08 | 6 of 12 | 12 of 12 |
+| the pattern 120 um on | .16 +- .05 | .11, at the edge |
+| the pattern 240 um on | .03 +- .05 | .02 |
+| the fibres' change from layer to layer | about .55, none over .7 | .45, none over .7 |
+| steps of grey | 8 +- 3 | 9.3 |
+
+The faint seams are the price of the other rows: what cut a seam before were black dots strewn over the pressed ground, and those ate the solid places and made the grey at 2.4 um jump twice as far as it does in real scans.

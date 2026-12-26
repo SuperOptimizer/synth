@@ -31,7 +31,7 @@ def line(d, seed):
     a, b, c = np.percentile(r, [10, 50, 90]); ok = cross == 0 and far < 1.05
     return [seed, w["radius"], w["high"], w["pad"], w["uneven"], nu * nv, f"{np.nanmax(T) - np.nanmin(T):.1f}", ";".join(f"{k}={float(v):.3g}@{e}" for k, v, e in loads), "+".join(f"{float(v):.0f}" for k, v, _ in loads if k == "lean") or "0", *(f"{x:.2f}" for x in (a, b, c, *np.percentile(half, [50, 90]), s.mean())), f"{np.median(wd):.0f}", *(f"{x:.1f}" for x in np.percentile(l, [50, 90])), f"{(l > 45).mean():.3f}", f"{far:.3f}", cross, "good" if ok else "thrown out"]
 if __name__ == "__main__":
-    a = sys.argv[1:]
+    a = sys.argv[1:]; sys.stdout.reconfigure(newline="\n")   # rolls.sh reads the last word of a line
     if a[:1] == ["words"]: w = draw(int(a[1])); print(f"--radius {w['radius']} --mm-high {w['high']} --pad {w['pad']}\n--pad {w['pad']} --uneven {w['uneven']}")
     elif a[:1] == ["press"]: print(flat(int(a[1]), *size(a[2], draw(int(a[1]))["pad"]))[1])
     elif a[:1] == ["line"]: print("\t".join(map(str, line(a[1], int(a[2])))))

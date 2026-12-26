@@ -14,6 +14,8 @@ One file type for scrolls, `NAME.scr` (`include/scroll.h`), and one for boxes. C
     python tools/shapes.py boxes OUT.tsv --real DIR .. --made DIR ..            what the shapes at a place are like, real beside ours, without a net; then: shapes.py weigh OUT.tsv (docs/critic.md)
     python tools/pressed.py made OUT.tsv BOX ..                                how much of a scroll is pressed solid, to hold against real scrolls (docs/critic.md)
     python tools/ground.py made OUT.tsv NAME=BOX .. [--pics DIR]              a whole cross-section: where the open ground lies, how far gaps run, how flat the section and its sheets lie (docs/critic.md)
+    python tools/packs.py made OUT.tsv NAME=BOX .. [--win MM] [--pics DIR]    a whole cross-section: packs of sheets that lie one way, their number and size, and how sharply they meet (docs/design.md)
+    python tools/shades.py OUT.tsv NAME=BOX,..                               broad shades of solid papyrus, 30 to 120 um across the sheets, and how far they go on along them (docs/design.md)
     python tools/blurbox.py LIST [K]                                         K smoothed copies of each box's CT beside it, for `cube train --blurred K`
     python tools/faint.py real='REAL/*_r?' ours='OURS/*'                     how faint the seams between sheets are over 1.15 mm, real beside ours, without a label or a net
     python tools/pressgate.py NAME=FILE.tsv,.. [--choose]                    do nets hold pressed boxes of unseen rolls as well as plain distance: gate P of docs/bignet.md, from `bignet window --turns 1`

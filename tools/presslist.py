@@ -1,5 +1,5 @@
 """presslist.py: gives each box of a render list its own share of pressed papyrus (docs/style.md: press, press_line, press_gap, press_break, press_faint, touch).
-python presslist.py LIST.txt OUTDIR [--seed N] [--share .85] [--press .6,1] [--few 0,.3] [--line 4,20] [--bond 1,1] [--gap 40,90] [--touch .6,1.5] [--faint 0,.75]
+python presslist.py LIST.txt OUTDIR [--seed N] [--share .92] [--press .7,1] [--few 0,.3] [--line 4,20] [--bond 1,1] [--gap 40,90] [--touch .6,1.5] [--faint 0,.25]
 LIST: render's, a line each: DIR Z,Y,X NZ,NY,NX (a fourth word, a box's own style, is kept: the new lines go under it).
 Writes OUTDIR/list.txt, the same boxes under OUTDIR/NAME with a style file each (OUTDIR/styles/), and OUTDIR/press.tsv: box, press, press_line, press_bond, press_gap, touch, press_faint.
 --gap: the widest gap, um, that pressing closes. Up to 240, as it was, sheets that lie 270 um apart swelled to 230, and nets took each for two; now none grows by more than the gap drawn here.
@@ -9,7 +9,7 @@ It stops at a style that lacks one of the dials of what papyrus is like inside (
 The scroll should be rolled and crushed with --pad 1.6, or have gone through tools/spread.py: else pressed sheets lie closer than real ones."""
 import os, argparse, zlib
 import numpy as np
-A = argparse.ArgumentParser(); A.add_argument("list"); A.add_argument("out"); A.add_argument("--seed", type=int, default=1); A.add_argument("--share", type=float, default=.85); A.add_argument("--press", default=".6,1"); A.add_argument("--few", default="0,.3"); A.add_argument("--line", default="4,20"); A.add_argument("--bond", default="1,1"); A.add_argument("--gap", default="40,90"); A.add_argument("--touch", default=".6,1.5"); A.add_argument("--faint", default="0,.75"); a = A.parse_args()
+A = argparse.ArgumentParser(); A.add_argument("list"); A.add_argument("out"); A.add_argument("--seed", type=int, default=1); A.add_argument("--share", type=float, default=.92); A.add_argument("--press", default=".7,1"); A.add_argument("--few", default="0,.3"); A.add_argument("--line", default="4,20"); A.add_argument("--bond", default="1,1"); A.add_argument("--gap", default="40,90"); A.add_argument("--touch", default=".6,1.5"); A.add_argument("--faint", default="0,.25"); a = A.parse_args()
 NEED = "streak noise_fine noise_fine_wide mottle stand cloud lines plies slit tube sizes solid press_way crooked holes fibres plates".split()
 two = lambda s: [float(x) for x in s.split(",")]
 r = np.random.default_rng([a.seed, zlib.crc32(os.path.basename(os.path.normpath(a.out)).encode())]); L = [l.split() for l in open(a.list) if len(l.split()) > 2]

@@ -1,13 +1,13 @@
 #!/bin/bash
 # lists.sh ROLLS OUT     the boxes of the full run (docs/bignet.md), as lists, from whatever rolls folder it is given; nothing is drawn, no card is needed. Run it again and lists that are there stay
 #   ROLLS: a folder for each roll with its B.scr in it, as tools/rolls.sh makes them. With a rolls.tsv only those that end in "good" there count
-#   Dials, as variables: PRESSED (.5) the share of the training boxes that are strongly pressed; of the rest every other one is pressed a little, the others not at all. HARD (.4,1) what strongly means: a box's `press`, from, to
+#   Dials, as variables: PRESSED (.92) the share of the training boxes that are strongly pressed; of the rest every other one is pressed a little, the others not at all. HARD (.7,1) what strongly means: a box's `press`, from, to
 #     SHARE (.63) the share seen as a scan of 8 to 9.4 um sees them; BOXES (630) boxes to train on, shared out evenly among the rolls, BOX (1088) their side
 #     HELD: the rolls only judged by, by name; else those in ROLLS/held.txt; else those of 203 216 222 226 239 that are there. GB (42) strongly pressed places of each, GBOX (576) their side, in both kinds of look; FB (4) whole boxes of each
 #   Writes OUT/rolls.train, rolls.held; boxes/ROLL/p/list.txt, gate/ROLL-0, -1, -big/p/list.txt, each with styles beside it; jobs: a line for each piece of drawing: list, from, how many, scroll, boxes at once
 [ -n "${BASH_VERSION:-}" ] || exec bash "$0" "$@"
 set -u; [ $# = 2 ] || { sed -n 2,8p "$0"; exit 2; }; S=$(cd "$(dirname "$0")/.." && pwd); R=${1%/} O=${2%/}; mkdir -p "$O/boxes" "$O/gate" || exit 1; P=${PYTHON:-python3}; X=; [ -e "$S/out/boxes.exe" ] && X=.exe; W=${NICE-nice -n 5}
-PRESSED=${PRESSED:-.5} HARD=${HARD:-.4,1} SHARE=${SHARE:-.63} BOXES=${BOXES:-630} BOX=${BOX:-1088} GB=${GB:-42} GBOX=${GBOX:-576} FB=${FB:-4}
+PRESSED=${PRESSED:-.92} HARD=${HARD:-.7,1} SHARE=${SHARE:-.63} BOXES=${BOXES:-630} BOX=${BOX:-1088} GB=${GB:-42} GBOX=${GBOX:-576} FB=${FB:-4}
 [ -e "$S/out/boxes$X" ] || { echo "lists.sh: no out/boxes: sh build.sh boxes"; exit 1; }
 all=$(for d in "$R"/*/B.scr; do [ -s "$d" ] || continue; n=$(basename "$(dirname "$d")"); [ ! -s "$R/rolls.tsv" ] || awk -F'\t' -v n="$n" '$1 == n && $NF == "good" { ok = 1 } END { exit !ok }' "$R/rolls.tsv" && echo "$n"; done)
 held=${HELD:-$(cat "$R/held.txt" 2> /dev/null || echo 203 216 222 226 239)}; for n in $all; do case " $(echo $held) " in *" $n "*) echo "$n" >&3 ;; *) echo "$n" ;; esac; done > "$O/rolls.train" 3> "$O/rolls.held"

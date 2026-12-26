@@ -11,11 +11,11 @@ from vcbox import allowed, GP
 def table(f):
     L = [l.rstrip("\n").split("\t") for l in open(os.path.join(D, f), encoding="utf-8") if l.strip() and l[0] != "#"]; return [dict(zip(L[0], r)) for r in L[1:]]
 BUCKET = "https://vesuvius-challenge-open-data.s3.us-east-1.amazonaws.com/"; RAW = "--raw" in sys.argv; META, SHUT = {}, {}
-def get(u):
-    """the object, or None where there is none"""
+def get(u, part=None):
+    """the object, or None where there is none; part: only (first byte, how many)"""
     for t in range(8):
         try:
-            with urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "zarr-fetch"}), timeout=60) as r:
+            with urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "zarr-fetch"} | ({"Range": f"bytes={part[0]}-{part[0] + part[1] - 1}"} if part else {})), timeout=60) as r:
                 b = r.read()
                 if len(b) == int(r.headers["Content-Length"]): return b
         except urllib.error.HTTPError as e:
@@ -43,6 +43,18 @@ def rawbox(z, lv, o, n, out):
     with ThreadPoolExecutor(32) as e: got = sum(e.map(one, K))
     if not got: SHUT[out] = "no chunk there"; return False
     s = tuple(slice(p - l * 128, p - l * 128 + q) for p, l, q in zip(o, lo, n)); a[s].tofile(out + "/ct.u8.part"); os.replace(out + "/ct.u8.part", out + "/ct.u8"); print(f"{got} of {len(K)} chunks", end=" "); return True
+def rawlayer(z, lv, k):
+    """layer k of the whole scan at that level, y x: only those 16 KB of each chunk are fetched. The rule first, for the whole chunk's height; None where the scan is not open as raw chunks"""
+    import numpy as np
+    if why := allowed(z, lv, (k // 128 + 1) * 128, False): sys.exit(f"refused: {z} level {lv} up to z {(k // 128 + 1) * 128}: {why}")
+    u = f"{BUCKET}{z}/{lv}"; b = get(u + "/.zarray"); m = b and json.loads(b)
+    if not m or m["chunks"] != [128] * 3 or m["dtype"] != "|u1" or m["compressor"] or m.get("dimension_separator") != "/" or not 0 <= k < m["shape"][0]: return None
+    ny, nx = (-(-v // 128) for v in m["shape"][1:]); a = np.zeros((ny * 128, nx * 128), np.uint8); at = k % 128 * 16384
+    def one(q):
+        b = get(f"{u}/{k // 128}/{q[0]}/{q[1]}", (at, 16384))
+        if b is not None: a[q[0] * 128:q[0] * 128 + 128, q[1] * 128:q[1] * 128 + 128] = np.frombuffer(b, np.uint8).reshape(128, 128)
+    with ThreadPoolExecutor(32) as e: list(e.map(one, [(y, x) for y in range(ny) for x in range(nx)]))
+    return a[:m["shape"][1], :m["shape"][2]]
 def volbox(z, lv, o, n, out):
     x = next((p for p in (os.environ.get("CTBOX"), H + "/../out/ctbox.exe", H + "/../out/ctbox") if p and os.path.exists(p)), None) or sys.exit("no out/ctbox: NWC=.. sh build.sh ctbox")
     os.makedirs(out, exist_ok=True); r = subprocess.run([sys.executable, H + "/vcbox.py", z, str(lv), *map(str, o), *map(str, n), out + "/z.zarr"], capture_output=True, text=True)
