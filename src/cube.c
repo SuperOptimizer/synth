@@ -712,7 +712,7 @@ static void netload(const char *ckpt)   /* inside a step, after net() */
 }
 
 /* ---- training ---- */
-enum { NQ = 4 };
+enum { NQ = 16 };   /* steps drawn ahead: a window depends on its number alone, so this changes no training, only the waiting (at 4, .018 of .083 s a step on a 5090) */
 static struct { win w; _Atomic int left; _Atomic int full; } WQ[NQ];
 static int64_t BATCH = 1, STEPS = 20000;
 static _Atomic int64_t NEXT, DONE;   /* samples handed out, steps done */
