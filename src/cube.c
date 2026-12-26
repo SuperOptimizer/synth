@@ -1050,7 +1050,7 @@ static int cmd_train(int argc, char **argv)
     /* the parameters: the net built once */
     win w0 = walloc(BATCH);
     memset(w0.u, 0, (size_t)(BATCH * S3));
-    float *sink = xm(4 * (size_t)(BATCH * H3)), l[7] = {0};
+    float *sink = xm(4 * (size_t)(BATCH * H3)), ls[2][8] = {{0}};   /* (the losses of a step and the one before; [7]: the gradient's norm, squared) */
     nt fg;
     nt_step_begin(), nt_out(net(w0.u, w0.ms, BATCH, &fg).ph, sink), nt_step_end(), free(sink);
     const int n = NR;
@@ -1081,8 +1081,9 @@ static int cmd_train(int argc, char **argv)
     snprintf(tmp, sizeof tmp, "%s/val.tsv", out);
     FILE *vf = fopen(tmp, "a");
     if (!lf || !vf) die("cannot write", tmp);
-    double av[7] = {0}, tl = now(), tw = 0;
+    double av[7] = {0}, tl = now(), tw = 0, te = tl;
     int na = 0;
+    int64_t in = s0;   /* the steps whose losses are in */
     for (int64_t s = s0; s < STEPS; s++) {
         win *w = &WQ[s % NQ].w;
         const double t0 = now();
@@ -1091,7 +1092,7 @@ static int cmd_train(int argc, char **argv)
         opt.lr = lr * (s < warm ? (double)(s + 1) / (double)warm : .02 + .98 * .5 * (1 + cos(M_PI * (double)(s - warm) / (double)(STEPS > warm ? STEPS - warm : 1))));
         const float cw = (float)(CIRC * fmin(fmax((double)s / (double)STEPS / .15 - 1, 0), 1));   /* (the loss modulo a turn comes when the turns are roughly there) */
         const float ek = (float)(1 - fmin(ema, ((double)s + 1) / ((double)s + 10)));
-        float gn = 0;
+        float *l = ls[s & 1];
         nt_step_begin();
         const outs o = net(w->u, w->ms, BATCH, &fg);
         const losses L = loss(&o, w, BATCH, &cw);
@@ -1103,19 +1104,24 @@ static int cmd_train(int argc, char **argv)
         nt_opt_step(&opt, g);
         nt ke = nt_input(NT_F32, 0, nullptr, &ek);   /* (an input: a constant that changes would be a new program every step) */
         for (int i = 0; i < n; i++) nt_assign(A[i], nt_add(A[i], nt_mul(nt_sub(P[i], A[i]), ke)));
-        nt_out(L.all, l), nt_out(L.turn, l + 1), nt_out(L.band, l + 2), nt_out(L.sheet, l + 3), nt_out(L.q, l + 4), nt_out(L.sure, l + 5), nt_out(s2, &gn);
+        nt_out(L.all, l), nt_out(L.turn, l + 1), nt_out(L.band, l + 2), nt_out(L.sheet, l + 3), nt_out(L.q, l + 4), nt_out(L.sure, l + 5), nt_out(s2, l + 7);
         if (WAY > 0) nt_out(L.way, l + 6);
-        nt_step_end();
-        if (!isfinite(l[0] + gn)) die("the loss is not a number", nullptr);
+        /* the card starts on this step and the next one is built and its windows brought up meanwhile: waited for, that was .026 of .174 s on an RTX 5080 Laptop. So a step's losses are in when the next one starts, or here where they are needed */
+        nt_step_end_async();
+        const int end = s + 1 == STEPS || (mins > 0 && now() - t00 > 60 * mins), check = VN && ((s + 1) % ve == 0 || s + 1 == STEPS);
+        const int whole = s == s0 || s + 1 == 200 || (s + 1) % 50 == 0 || (s + 1) % save == 0 || end || check;
+        if (whole) nt_sync();
+        for (; in < s + whole; in++, na++) {
+            const float *q = ls[in & 1];
+            if (!isfinite(q[0] + q[7])) die("the loss is not a number", nullptr);
+            fprintf(lf, "%lld\t%.5f\t%.5f\t%.5f\t%.5f\t%.5f\t%.5f\t%.3f\t%.3f\n", (long long)in + 1, (double)q[0], (double)q[1], (double)q[2], (double)q[3], (double)q[4], (double)q[5], sqrt((double)q[7]), now() - te), te = now();
+            for (int i = 0; i < 7; i++) av[i] += q[i];
+            atomic_store(&WQ[in % NQ].full, 0), atomic_store(&WQ[in % NQ].left, (int)BATCH), atomic_fetch_add(&DONE, 1);
+        }
         if (s == s0) {
             const nt_mem_info mi = nt_mem_last();
             printf("cube: arena %.2f GB, parameters %.2f; %d recomputed, %d offloaded; the first step %.1f s, %.1f s since the start\n", (double)mi.arena / 1e9, (double)mi.params / 1e9, mi.recompute, mi.offload, now() - t0, now() - t00), fflush(stdout), tl = now(), tw = 0;
         }
-        fprintf(lf, "%lld\t%.5f\t%.5f\t%.5f\t%.5f\t%.5f\t%.5f\t%.3f\t%.3f\n", (long long)s + 1, (double)l[0], (double)l[1], (double)l[2], (double)l[3], (double)l[4], (double)l[5], sqrt((double)gn), now() - t0);
-        for (int i = 0; i < 7; i++) av[i] += l[i];
-        na++;
-        atomic_store(&WQ[s % NQ].full, 0), atomic_store(&WQ[s % NQ].left, (int)BATCH), atomic_fetch_add(&DONE, 1);
-        const int end = s + 1 == STEPS || (mins > 0 && now() - t00 > 60 * mins);
         if ((s + 1) % 50 == 0 || end) {
             fflush(lf), printf("step %lld loss %.4f: turns %.4f band %.4f sheet %.4f Q %.4f sure %.4f | %.3f s a step (waits %.3f)\n", (long long)s + 1, av[0] / na, av[1] / na, av[2] / na, av[3] / na, av[4] / na, av[5] / na, (now() - tl) / na, tw / na);
             if (WAY > 0) printf("way %.4f\n", av[6] / na);
@@ -1123,7 +1129,6 @@ static int cmd_train(int argc, char **argv)
             memset(av, 0, sizeof av), na = 0, tw = 0, tl = now();
         }
         if (s + 1 == 200 && save > 200 && !end) dead(&opt, level, s + 1);   /* early: four arms ran to their end with a bridge that had stopped learning */
-        const int check = VN && ((s + 1) % ve == 0 || s + 1 == STEPS);
         if ((s + 1) % save == 0 || end || check) {
             const double a = now();
             snprintf(tmp, sizeof tmp, "%s.tmp", p);
@@ -1632,7 +1637,10 @@ int main(int argc, char **argv)
 {
     const char *c = argc > 1 ? argv[1] : "";
     setenv("NWC_PREC", "auto", 0);
-    if (!strcmp(c, "train")) return cmd_train(argc, argv);
+    if (!strcmp(c, "train")) {
+        setenv("NWC_NORM_BWD", "2", 0);   /* (the norms' gradients from two sums a channel: 4 % of the step; nwc's default is slower, for plans under tight memory) */
+        return cmd_train(argc, argv);
+    }
     if (!strcmp(c, "check")) return cmd_check(argc, argv);
     if (!strcmp(c, "field")) return cmd_field(argc, argv);
     if (!strcmp(c, "dump")) return cmd_dump(argc, argv);
