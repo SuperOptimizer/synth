@@ -18,8 +18,8 @@ Places and scan names: `data/ladder.tsv`. Each box is 384 x 768 x 768 voxels, 3.
 ## What is known of them
 
 - **Traced fibres.** Two points of one papyrus fibre lie on one sheet, whatever lies between. The traces are Qual's AFV V2 as run and published by SharpMeow (huggingface.co, `SCROLL-afv-fibers`, CC BY-NC 4.0). They are
-  - *How far they can be trusted (26 December 2026):* a second fibre beside the first parts from it by over half a spacing in about a fifth of the ways of 120 voxels. By both traces at once WSM v3 is wrong in about 2 % of them, by one in 10 to 15 (docs/next.md, "The judge errs far more than v3 does"). So a good net cannot get much under v3's figure here, whatever it does; differences between nets on the same ways stay good.
   a network's work, not a person's: some jump from sheet to sheet, so no net can reach 0, and differences between nets count for more than the figures themselves. That network did not see ours, nor ours it.
+  - *How far they can be trusted (26 December 2026):* a second fibre beside the first parts from it by over half a spacing in about a fifth of the ways of 120 voxels. By both traces at once WSM v3 is wrong in about 2 % of them, by one in 10 to 15 (docs/next.md, "The judge errs far more than v3 does"). So a good net cannot get much under v3's figure here, whatever it does; differences between nets on the same ways stay good.
 - **Windings.** The published segments of PHerc0139 and PHerc1667 (Vesuvius Challenge open data), traced and mended by people, give two points on *different* sheets their true number of turns apart. That is the only
   proof against a phase that is right on each sheet and wrong between them. Three segments of PHerc1667 (w013, w018, w023) go round several times under one number and are left out.
 
