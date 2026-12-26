@@ -3,11 +3,14 @@
      cube train LIST OUT [--val LIST] [--steps 20000] [--lr 4e-4] [--batch 1] [--side 192] [--w 32] [--att 6] [--bridge 0|1: what comes up from a coarser level normalised] [--eps 1e-8: Adam's] [--way 0: .5 to have it learn the way the fibres run too] [--near 0: the share of windows of which only a part is shown]
         [--warp 0: how unevenly windows are stretched across their sheets, .3 say] [--blurred 0: K altered copies of each box's CT lie beside it, for half of the windows]
         [--minutes M: stop and save after so long; the same command goes on] [--warmup 200] [--from CKPT: the first step begins on this net's weights (same sizes) and a new optimiser, not on random ones]
+        [--same 1: pairs 32 and 80 voxels apart in one sheet count so many times as much] [--qroot 0|1: the normals' error by its root] [--part 0: the share of windows drawn where the picture's grain leaves the sheet]
         [--scale .8,1.25] [--hard .5] [--touch 2] [--gap .2] [--circ .2] [--perm 1] [--grey 1] [--val-n 16] [--val-every 1000] [--save 1000] [--workers 4] [--seed 1] [--fixed N: the same N windows for ever]
         LIST: a box folder a line; or "scr FILE.scr [um [render's options]]": boxes of that scroll at random places, drawn by render (CUBE_RENDER, default out/render) while training:
         [--pool 64] boxes are kept (in CUBE_TMP, 90 MB each), and a new one drawn for every [--fresh 24] windows taken, [--round 8] in one run of render: the first step and the end wait for such a round
         OUT/net.nwc: the weights' running mean, for everything below; last.nwc: to go on from; net.txt: the net's sizes; train.tsv, val.tsv
-     cube check CKPT LIST [--val-n 16]            the figures of a net, beside plain distance
+     cube check CKPT LIST [--val-n 16] [--out DIR] the figures of a net, beside plain distance; DIR: the windows' truth and the net's answers go there
+     cube judge LIST DIR [--side 192]             the same figures, no card, of stored answers: DIR/t0000000.bin on is what `cube tiles` or `wsm tiles` wrote for the middle of LIST's first box, and so on. DIR `truth`: the true turns
+     cube part LIST                               writes each box's part.u8, for --part: where the picture's grain leaves the sheet
      cube field CKPT LIST [--val-n 4] [--blank 1] how far it sees: what changes in the middle when all beyond a distance is another box's (blank: nothing), and what the next sheet costs then
      cube dump LIST OUT [N]                       windows as training sees them
      cube tiles CKPT SRC NZ NY NX OUTDIR [--org Z,Y,X] [--side 192] [--overlap 38] [--shift Z,Y,X] [--batch 1] [--tta LIST] [--minfg .001] [--zt A,B] [--only FILE] [--dry N] [--mag SIDE] [--sure 0|1]
@@ -26,6 +29,11 @@
    as without it, so the windows are the same but for that. Thin lines are then no longer always there to be trusted (docs/next.md, "blurred").
    --way W: a head of its own learns the way a layer's fibres run, as a line in space (f f', no sign), on papyrus only, with weight W. Across the pile it goes round, along, round, along: where the line inside a sheet is as dark as
    the line between two, it alone tells them apart. The truth is uv.f32's: on a sheet's inner side (w.f32 < 0) they run along u, on the outer along v. Only training and check use that head.
+   The grain is the picture's own direction across its layers: the main direction of the grey steps, smoothed with 8 voxels (sd). In a roll whose layers all run along their sheet it is the sheet's normal, and a net that follows it is right; where
+   strands and layers run off, it leads from sheet to sheet, and that is what our nets do on real papyrus (docs/nets.md, "Grain or sheet"). So every report says two more things, of pairs 80 voxels apart in one sheet by the labels: how many the
+   net has over half a turn apart; and how far its errors are the grain's own ("follows the grain": 0 the sheet, 1 the grain, +- over windows), if the windows have places where the two part.
+   --same K: the loss asks hardly at all whether two far places lie in one sheet (12 % of the weight at 80 voxels): this makes such pairs count K times. --qroot 1: 7 degrees off cost next to nothing as a square. --part P: that share of windows
+   is the best of four places by part.u8 (`cube part` first).
    The nets of this program never see a real scan while they learn: a box without a synthetic scroll's name, its seed and its exact turns is refused. */
 #include <math.h>
 #include <pthread.h>
@@ -54,6 +62,9 @@ static int64_t S = 192, H = 96, H3 = 96 * 96 * 96, S3 = 192 * 192 * 192;
 static double WAY;   /* over 0: the fibres' way is learnt too, with this weight */
 static double NEAR;   /* the share of windows of which only a part is shown */
 static double WARP;   /* the spread of the windows' stretch across their sheets, as a logarithm */
+static double PART, SAME = 1;   /* --part, --same */
+static int QROOT;
+static const double *PLACE;   /* a window's place in its box, not a random one */
 static int BLUR;   /* over 0: so many smoothed copies of each training box's CT */
 static int WID = 32, ATT = 6, BRIDGE;   /* BRIDGE 1: what comes up from a coarser level is normalised before it is added (see bridge()) */
 static void side(int64_t s) { if (s < 32 || s % 16 || s > 512) die("--side: a multiple of 16, 32 to 512", nullptr); S = s, H = s / 2, H3 = H * H * H, S3 = S * S * S; }
@@ -89,6 +100,11 @@ static const char *boxtxt(boxf *b, int q)
         struct stat sb;
         snprintf(p, sizeof p, "%s/ct.%d.u8", b->path, i);
         if (stat(p, &sb) || sb.st_size != V) return "lacks a smoothed copy, which --blurred needs";
+    }
+    if (PART > 0 && !q) {
+        struct stat sb;
+        snprintf(p, sizeof p, "%s/part.u8", b->path);
+        if (stat(p, &sb) || sb.st_size != ((n[0] + 15) / 16) * ((n[1] + 15) / 16) * ((n[2] + 15) / 16)) return "lacks part.u8, which --part needs: cube part LIST";
     }
     for (int i = 0; i < 2 && WAY > 0; i++) {
         struct stat sb;
@@ -142,7 +158,7 @@ static void rdbox(const boxf *b, const char *nm, int k, const int64_t n[3], cons
 /* ---- windows ---- */
 /* u the CT [S^3], ms its mean and 1 / deviation; on H^3: t the turn less its mean, w what a cell's turn counts, tb the band wanted, ts papyrus or not, wb whether those count, q n n' (zz yy xx zy zx yx), wq;
    pen: a price on each sign while the net has not settled on one. pap, tch, n: for the scores. f, wf (with --way): as q and wq, of the way the fibres run */
-typedef struct { uint8_t *u, *pap, *tch; int8_t *n; float *ms, *t, *w, *tb, *ts, *wb, *q, *wq, *pen, *f, *wf; } win;
+typedef struct { uint8_t *u, *pap, *tch; int8_t *n; float *ms, *t, *w, *tb, *ts, *wb, *q, *wq, *pen, *f, *wf; int8_t *g; } win;   /* g: the grain, to the side n points to; for the scores alone */
 static double SLO = .8, SHI = 1.25, HARD = .5, TOUCH = 2, GAP = .2;
 static int PERM = 1, GREY = 1;
 static uint64_t SEED = 1;
@@ -150,12 +166,12 @@ static const int PM[6][3] = {{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 
 static win walloc(int64_t B)
 {
     const size_t h = (size_t)(B * H3), v = (size_t)(B * S3);
-    return (win){nt_host_alloc(v), xm(h), xm(h), xm(3 * h), xm(8 * (size_t)B), xm(4 * h), xm(4 * h), xm(4 * h), xm(4 * h), xm(4 * h), xm(24 * h), xm(4 * h), calloc((size_t)B, 8), WAY > 0 ? xm(24 * h) : nullptr, WAY > 0 ? xm(4 * h) : nullptr};
+    return (win){nt_host_alloc(v), xm(h), xm(h), xm(3 * h), xm(8 * (size_t)B), xm(4 * h), xm(4 * h), xm(4 * h), xm(4 * h), xm(4 * h), xm(24 * h), xm(4 * h), calloc((size_t)B, 8), WAY > 0 ? xm(24 * h) : nullptr, WAY > 0 ? xm(4 * h) : nullptr, nullptr};
 }
 static win at(const win *w, int64_t b)   /* the batch's b-th window */
 {
     const int64_t h = b * H3;
-    return (win){w->u + b * S3, w->pap + h, w->tch + h, w->n + 3 * h, w->ms + 2 * b, w->t + h, w->w + h, w->tb + h, w->ts + h, w->wb + h, w->q + 6 * h, w->wq + h, w->pen + 2 * b, WAY > 0 ? w->f + 6 * h : nullptr, WAY > 0 ? w->wf + h : nullptr};
+    return (win){w->u + b * S3, w->pap + h, w->tch + h, w->n + 3 * h, w->ms + 2 * b, w->t + h, w->w + h, w->tb + h, w->ts + h, w->wb + h, w->q + 6 * h, w->wq + h, w->pen + 2 * b, WAY > 0 ? w->f + 6 * h : nullptr, WAY > 0 ? w->wf + h : nullptr, nullptr};
 }
 static double stats(const uint8_t *u, int64_t n, float ms[2])   /* a window standardised by its voxels > 0; the share of them */
 {
@@ -210,6 +226,95 @@ static int runon(float *ph, const float *T, const int64_t e[3])
     free(a), free(k), free(Q);
     return bad * 10000 > all;
 }
+/* the grain of a picture of h cells (each of 2^3 voxels): the main direction of its grey steps, their products smoothed with sd 4 cells; to the side of n, * 127; 0 where n is 0. Nothing comes in from beyond the picture's rim */
+static void smooth(float *f, const int64_t h[3], double sd)
+{
+    const int R = (int)ceil(3 * sd);
+    float k[64];
+    for (int i = 0; i <= R; i++) k[i] = expf(-.5f * (float)(i * i / (sd * sd)));
+    const int64_t st[3] = {h[1] * h[2], h[2], 1}, n = h[0] * h[1] * h[2];
+    for (int a = 0; a < 3; a++) {
+        const int64_t m = h[a], W = a == 2 ? 1 : a == 1 ? h[2] : h[1] * h[2], lines = n / m / W;   /* W lines beside each other at once */
+        float *t = xm(4 * (size_t)(m * W));
+        for (int64_t l = 0; l < lines; l++) {
+            float *p = f + l * m * W;
+            memcpy(t, p, 4 * (size_t)(m * W));
+            for (int64_t i = 0; i < m; i++) {
+                float *d = p + i * st[a], s = 0;
+                memset(d, 0, 4 * (size_t)W);
+                for (int64_t j = i - R < 0 ? 0 : i - R; j <= i + R && j < m; j++) { const float c = k[llabs(j - i)], *q = t + j * W; s += c; for (int64_t x = 0; x < W; x++) d[x] += c * q[x]; }
+                for (int64_t x = 0; x < W; x++) d[x] /= s;
+            }
+        }
+        free(t);
+    }
+}
+static void grain(const uint8_t *u, const int8_t *n, const int64_t h[3], int8_t *g)
+{
+    const int64_t N = h[0] * h[1] * h[2], v3[3] = {2 * h[0], 2 * h[1], 2 * h[2]}, st[3] = {v3[1] * v3[2], v3[2], 1};
+    float *v = xm(32 * (size_t)N), *J = calloc((size_t)(6 * N), 4);
+    if (!J) die("out of memory", nullptr);
+    for (int64_t i = 0; i < 8 * N; i++) v[i] = u[i];
+    smooth(v, v3, 1);
+    /* steps between voxels, not cells, and of the fourth order: a plain difference two cells wide flattens the steep way across the layers (8 voxels a layer) more than the slow way along them, and the grain would look up to half as slanted again as it is */
+    for (int64_t z = 0; z < v3[0]; z++) for (int64_t y = 0; y < v3[1]; y++) for (int64_t x = 0; x < v3[2]; x++) {
+        const int64_t c[3] = {z, y, x}, i = z * st[0] + y * st[1] + x, k = (z / 2 * h[1] + y / 2) * h[2] + x / 2;
+        float d[3];
+        for (int a = 0; a < 3; a++) {
+            const int64_t t = st[a];
+            if (c[a] > 1 && c[a] + 2 < v3[a]) d[a] = (8 * (v[i + t] - v[i - t]) - (v[i + 2 * t] - v[i - 2 * t])) / 12;
+            else { const int64_t lo = c[a] ? i - t : i, hi = c[a] + 1 < v3[a] ? i + t : i; d[a] = (v[hi] - v[lo]) / (float)((hi - lo) / t); }
+        }
+        J[k] += d[0] * d[0], J[N + k] += d[1] * d[1], J[2 * N + k] += d[2] * d[2], J[3 * N + k] += d[0] * d[1], J[4 * N + k] += d[0] * d[2], J[5 * N + k] += d[1] * d[2];
+    }
+    for (int k = 0; k < 6; k++) smooth(J + k * N, h, 4);
+    for (int64_t i = 0; i < N; i++) {
+        double a[3] = {n[3 * i], n[3 * i + 1], n[3 * i + 2]};
+        const double Q[3][3] = {{J[i], J[3 * N + i], J[4 * N + i]}, {J[3 * N + i], J[N + i], J[5 * N + i]}, {J[4 * N + i], J[5 * N + i], J[2 * N + i]}}, tr = Q[0][0] + Q[1][1] + Q[2][2];
+        g[3 * i] = g[3 * i + 1] = g[3 * i + 2] = 0;
+        if (a[0] * a[0] + a[1] * a[1] + a[2] * a[2] < 3600 || tr <= 0) continue;
+        for (int k = 0; k < 24; k++) { double b[3], l = 1e-20; for (int r = 0; r < 3; r++) b[r] = (Q[r][0] * a[0] + Q[r][1] * a[1] + Q[r][2] * a[2]) / tr, l += b[r] * b[r]; l = 1 / sqrt(l); for (int r = 0; r < 3; r++) a[r] = b[r] * l; }
+        const double s = a[0] * n[3 * i] + a[1] * n[3 * i + 1] + a[2] * n[3 * i + 2] < 0 ? -127 : 127;
+        for (int r = 0; r < 3; r++) g[3 * i + r] = (int8_t)lrint(a[r] * s);
+    }
+    free(v), free(J);
+}
+/* a box's part.u8: blocks of 8^3 cells, 1 + 1000 x how far the grain's mean direction lies from the normals' mean, over a block's papyrus (short waves cancel, a steady drift stays); 0: hardly any papyrus */
+static void partmap(const boxf *b)
+{
+    const int64_t *n = b->n, h[3] = {n[0] / 2, n[1] / 2, n[2] / 2}, m[3] = {(h[0] + 7) / 8, (h[1] + 7) / 8, (h[2] + 7) / 8}, N = h[0] * h[1] * h[2], M = m[0] * m[1] * m[2], o[3] = {0};
+    uint8_t *u = xm((size_t)(8 * N)), *k = xm((size_t)N), *out = xm((size_t)M);
+    int8_t *nv = xm(3 * (size_t)N), *g = xm(3 * (size_t)N);
+    double *a = calloc((size_t)(4 * M), 8);
+    if (!a) die("out of memory", nullptr);
+    rdbox(b, "ct.u8", 1, n, o, n, u), rdbox(b, "m.u8", 1, h, o, h, k), rdbox(b, "n.i8", 3, h, o, h, nv), grain(u, nv, h, g);
+    for (int64_t i = 0; i < N; i++) if (k[i] & M_PAP && !(k[i] & (M_MISSING | M_FLAKE)) && (g[3 * i] | g[3 * i + 1] | g[3 * i + 2])) {
+        double *q = a + 4 * ((i / (h[1] * h[2]) / 8 * m[1] + i / h[2] % h[1] / 8) * m[2] + i % h[2] / 8);
+        q[3]++;
+        for (int r = 0; r < 3; r++) q[r] += (g[3 * i + r] - nv[3 * i + r]) / 127.;
+    }
+    for (int64_t j = 0; j < M; j++) { const double *q = a + 4 * j; out[j] = q[3] < 64 ? 0 : (uint8_t)fmin(1 + 1000 * sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2]) / q[3], 255); }
+    char p[1200];
+    snprintf(p, sizeof p, "%s/part.u8", b->path);
+    FILE *f = fopen(p, "wb");
+    if (!f || fwrite(out, 1, (size_t)M, f) != (size_t)M || fclose(f)) die("cannot write", p);
+    free(u), free(k), free(out), free(nv), free(g), free(a);
+}
+static double parting(const boxf *b, const double o[3], double ext)   /* its mean over a window's blocks that hold papyrus */
+{
+    const int64_t m[3] = {(b->n[0] + 15) / 16, (b->n[1] + 15) / 16, (b->n[2] + 15) / 16}, z[3] = {0};
+    uint8_t *p = xm((size_t)(m[0] * m[1] * m[2]));
+    int64_t s = 0, k = 0;
+    rdbox(b, "part.u8", 1, m, z, m, p);
+    for (int64_t i = 0; i < m[0] * m[1] * m[2]; i++) {
+        const int64_t c[3] = {i / (m[1] * m[2]), i / m[2] % m[1], i % m[2]};
+        int in = p[i] > 0;
+        for (int a = 0; a < 3; a++) in &= (double)(16 * c[a] + 8) >= o[a] && (double)(16 * c[a] + 8) < o[a] + ext;
+        if (in) s += p[i] - 1, k++;
+    }
+    free(p);
+    return k > 20 ? (double)s / (double)k : 0;
+}
 static double touching(const boxf *b, const double o[3], double ext)   /* the share of a window's papyrus that touches, from every twelfth plane */
 {
     const int64_t n[3] = {b->n[0] / 2, b->n[1] / 2, b->n[2] / 2}, h = (int64_t)(ext / 2), e[3] = {1, h, h};
@@ -231,7 +336,7 @@ static _Atomic int64_t TAKEN;
 static _Atomic int STOP;
 static void unbox(const boxf *t)
 {
-    static const char *const F[] = {"box.txt", "ct.u8", "T.f32", "ph.f32", "uv.f32", "w.f32", "n.i8", "m.u8", "see.u8"};
+    static const char *const F[] = {"box.txt", "ct.u8", "T.f32", "ph.f32", "uv.f32", "w.f32", "n.i8", "m.u8", "see.u8", "part.u8"};
     char p[1200];
     for (size_t i = 0; i < sizeof F / sizeof *F; i++) snprintf(p, sizeof p, "%s/%s", t->path, F[i]), remove(p);
     rmdir(t->path);
@@ -280,6 +385,7 @@ static void *renderer(void *)
             const char *why = boxtxt(&t[i], 1);
             if (why) die(why, t[i].path);
             if (papyrus(&t[i]) < .15) { unbox(&t[i]); continue; }
+            if (PART > 0) partmap(&t[i]);
             kept++;
             boxf old = {0};
             for (;;) {   /* a free place, or the oldest box's once nobody reads it */
@@ -480,12 +586,15 @@ static int make(win *w, int q, uint64_t seed, int aug, double conv)
     s = fmax(s, (double)S / ((double)(mn - 4) - (wp ? fmin(28, .15 * (double)S) : 0)));
     const double st = 1 / s, ext = (double)S * st, room = wp ? fmin(40, ((double)(mn - 4) - ext) / 2) : 0;   /* room: how far --warp may move a place */
     double o[3] = {0}, bt = -1;
-    for (int k = 0, nt = ru(&r) < HARD ? 4 : 1; k < nt; k++) {
+    uint64_t rp = seed ^ 0x70617274ull;
+    const int off = aug && PART > 0 && ru(&rp) < PART;   /* where the grain leaves the sheet, not where sheets touch */
+    for (int k = 0, nt = (ru(&r) < HARD) | off ? 4 : 1; k < nt; k++) {
         double c[3];
         for (int a = 0; a < 3; a++) c[a] = 1 + room + ru(&r) * ((double)b->n[a] - ext - 3 - 2 * room);
-        const double t = nt > 1 ? touching(b, c, ext) : 0;
+        const double t = nt > 1 ? off ? parting(b, c, ext) : touching(b, c, ext) : 0;
         if (t > bt) bt = t, memcpy(o, c, sizeof o);
     }
+    if (PLACE) memcpy(o, PLACE, sizeof o);
     const int fl = aug ? (int)(rn(&r) & 7) : 0;
     const int *pm = PM[aug && PERM ? rn(&r) % 6 : 0];   /* window axis i runs along the box's axis pm[i] */
     const int64_t e = (int64_t)ceil(ext + 2 * room) + 3;
@@ -784,6 +893,7 @@ static nt lhand(nt ph, nt t, nt w, nt sw, double hand, nt circ)
     nt l = nt_muls(nt_div(sm(nt_mul(chb(nt_sub(r, nt_div(sm(nt_mul(r, w)), sw))), w)), sw), .5);
     for (int k = 0; k < 4; k++) if (DD[k] < H * 3 / 4) for (int a = 2; a < 5; a++) {
         nt ww = nt_mul(cut(w, a, DD[k], H), cut(w, a, 0, H - DD[k]));   /* (a pair counts by both its ends) */
+        if (SAME != 1 && k > 1) ww = nt_mul(ww, nt_where(nt_lt(nt_abs(nt_sub(cut(t, a, DD[k], H), cut(t, a, 0, H - DD[k]))), nt_const(.25)), nt_const(SAME), nt_const(1)));
         l = nt_add(l, nt_muls(nt_div(sm(nt_mul(chb(nt_sub(cut(r, a, DD[k], H), cut(r, a, 0, H - DD[k]))), ww)), nt_adds(sm(ww), 1)), DW[k] / 3));
     }
     nt a = nt_muls(r, 2 * M_PI), c = nt_div(sm(nt_mul(nt_cos(a), w)), sw), s = nt_div(sm(nt_mul(nt_sin(a), w)), sw);   /* cos and sin, up to the box's one constant */
@@ -802,7 +912,9 @@ static losses loss(const outs *o, const win *w, int64_t B, const float *circ)
     l.turn = nt_mean_all(nt_min(a, b));
     l.band = nt_mean_all(nt_div(sm(nt_mul(bce(o->band, IN(tb)), wb)), nb));
     l.sheet = nt_mean_all(nt_div(sm(nt_mul(bce(o->sheet, IN(ts)), wb)), nb));
-    l.q = nt_mean_all(nt_div(sm(nt_mul(nt_square(nt_sub(o->q, nt_input_ref(NT_F32, 5, h6, w->q))), wq)), nt_adds(sm(wq), 1)));
+    nt dq = nt_square(nt_sub(o->q, nt_input_ref(NT_F32, 5, h6, w->q)));
+    if (QROOT) dq = nt_adds(nt_sqrt(nt_adds(nt_sum(dq, 2u, 1), .0004)), -.02);
+    l.q = nt_mean_all(nt_div(sm(nt_mul(dq, wq)), nt_adds(sm(wq), 1)));
     /* sure: that the steps six cells on are right to .3 of a turn; asked wherever there is papyrus, so where no contrast is left too (their weight is small, not nothing) */
     nt hand = nt_detach(nt_where(nt_lt(a, b), nt_const(1), nt_const(-1))), r = nt_detach(nt_sub(o->ph, nt_mul(t, hand))), wp = nt_mul(IN(ts), wb);
     nt e = nt_const(0);
@@ -822,8 +934,10 @@ static losses loss(const outs *o, const win *w, int64_t B, const float *circ)
 /* a phase against the true turns, on pairs of sound papyrus along the axes, 12, 32, 64 and 128 voxels apart: the share over half a turn off; of pairs over .75 of a turn apart, 12 voxels, the share within a half,
    all and those that touch; and the turns kept 32 voxels on. odd: from every seventh cell of papyrus straight along the normal to where the turn has changed by one: only where that way is over 1.3 times the window's own mean spacing (wide)
    or under 1 / 1.3 of it (tight), the share within half a turn. A net that lays down one rate of turns over the window does no better there than distance alone */
-enum { J_N, J_OFF = 4, J_NEXT = 8, J_RIGHT, J_TN, J_TR, J_T, J_P, J_W, J_BI, J_BU, J_ANG, J_NA, J_LOSS, J_WAY, J_NW, J_TI, J_TIR, J_WI, J_WIR, NJ };
-static const int JD[4] = {6, 16, 32, 64};
+enum { J_N, J_OFF = 4, J_NEXT = 8, J_RIGHT, J_TN, J_TR, J_T, J_P, J_W, J_BI, J_BU, J_ANG, J_NA, J_LOSS, J_WAY, J_NW, J_TI, J_TIR, J_WI, J_WIR, J_SN, J_SO, J_GN, J_GO, J_GG, J_GE, J_XX, J_XE, J_EE, NJ };
+/* J_SN: pairs JS cells apart in one sheet by the labels, J_SO: over half a turn apart. Of those where the grain is known all the way (J_GN; J_GO: those where it leads over half a turn away): x the turns the grain gains on the sheets' own
+   normals along the straight way between the two, e the answer's error there; J_GG and J_GE the sums of x x and x e; and for the error over windows the sums of each window's (x x)^2, (x x)(x e), (x e)^2 */
+static const int JD[4] = {6, 16, 32, 64}, JS = 40;
 /* ph null: plain distance: a pair's way along the mean of its two true normals, times the box's best one number of turns a voxel */
 static void judge(const float *ph, const win *w, double o[NJ])
 {
@@ -870,13 +984,42 @@ static void judge(const float *ph, const win *w, double o[NJ])
         const int ok = fabs(dp - (ph ? dt : dt < 0 ? -1 : 1)) < .5;
         if (x < 1) o[J_TI]++, o[J_TIR] += ok; else o[J_WI]++, o[J_WIR] += ok;
     }
+    double xx = 0, xe = 0;
+    for (int a = 0; a < 3; a++) for (int64_t l = 0; l < H * H; l++) {   /* a line along axis a: gx, what the grain gained on the normals up to a cell, half of it in; gk, the cells without it */
+        const int64_t i0 = a == 0 ? l : a == 1 ? l / H * H * H + l % H : l * H;
+        double gx[256], s = 0, last = 0;
+        int gk[256], k = 0;
+        if (w->g) for (int64_t c = 0; c < H; c++) {
+            const int64_t i = i0 + c * st[a];
+            const double d = (w->g[3 * i + a] - w->n[3 * i + a]) / 127.;
+            const int no = !(w->g[3 * i] | w->g[3 * i + 1] | w->g[3 * i + 2]);
+            s += .5 * (last + (no ? 0 : d)), last = no ? 0 : d, gx[c] = s, k += no, gk[c] = k;
+        }
+        for (int64_t c = 0; c + JS < H; c++) {
+            const int64_t i = i0 + c * st[a], j = i + JS * st[a];
+            if (!w->pap[i] || !w->pap[j] || fabs(w->t[j] - w->t[i]) >= .25f) continue;
+            const double e = (ph ? hand * (ph[j] - ph[i]) : (double)JS * DIST(i, j, a) * dens) - (w->t[j] - w->t[i]);
+            o[J_SN]++, o[J_SO] += fabs(e) > .5;
+            if (!w->g || gk[c + JS] > gk[c] + JS / 10) continue;
+            const double x = (gx[c + JS] - gx[c]) * dens;
+            o[J_GN]++, o[J_GO] += fabs(x) > .5, xx += x * x, xe += x * e;
+        }
+    }
+    o[J_GG] += xx, o[J_GE] += xe, o[J_XX] += xx * xx, o[J_XE] += xx * xe, o[J_EE] += xe * xe;
 }
-static void row(FILE *f, int64_t step, const char *nm, const double *o)
+static void row(FILE *f, int64_t step, const char *nm, const double *o, const double *d)   /* d: plain distance's, for its floor; null: this is it */
 {
-    char l[700];
-    snprintf(l, sizeof l, "%s %lld %-9s boxes %2.0f loss %.4f | over 1/2 turn off at 12 32 64 128 voxels %.4f %.4f %.4f %.4f | next sheet right %.4f touching %.4f | turns kept %.3f | papyrus IoU %.3f normals off %.1f deg\n", f ? "val" : "check", (long long)step, nm, o[J_W], o[J_LOSS] / o[J_W],
-             o[J_OFF] / fmax(o[J_N], 1), o[J_OFF + 1] / fmax(o[J_N + 1], 1), o[J_OFF + 2] / fmax(o[J_N + 2], 1), o[J_OFF + 3] / fmax(o[J_N + 3], 1), o[J_RIGHT] / fmax(o[J_NEXT], 1), o[J_TR] / fmax(o[J_TN], 1), o[J_P] / fmax(o[J_T], 1e-9), o[J_BI] / fmax(o[J_BU], 1), o[J_ANG] / fmax(o[J_NA], 1));
+    char l[1000], fl[60] = "";
+    if (d) snprintf(fl, sizeof fl, " (plain distance %.4f)", d[J_RIGHT] / fmax(d[J_NEXT], 1));
+    snprintf(l, sizeof l, "%s %lld %-9s boxes %2.0f loss %.4f | over 1/2 turn off at 12 32 64 128 voxels %.4f %.4f %.4f %.4f | next sheet right %.4f%s touching %.4f | turns kept %.3f | papyrus IoU %.3f normals off %.1f deg\n", f ? "val" : "check", (long long)step, nm, o[J_W], o[J_LOSS] / o[J_W],
+             o[J_OFF] / fmax(o[J_N], 1), o[J_OFF + 1] / fmax(o[J_N + 1], 1), o[J_OFF + 2] / fmax(o[J_N + 2], 1), o[J_OFF + 3] / fmax(o[J_N + 3], 1), o[J_RIGHT] / fmax(o[J_NEXT], 1), fl, o[J_TR] / fmax(o[J_TN], 1), o[J_P] / fmax(o[J_T], 1e-9), o[J_BI] / fmax(o[J_BU], 1), o[J_ANG] / fmax(o[J_NA], 1));
     snprintf(l + strlen(l) - 1, sizeof l - strlen(l), " | odd %.4f tight %.4f wide %.4f\n", (o[J_TIR] + o[J_WIR]) / fmax(o[J_TI] + o[J_WI], 1), o[J_TIR] / fmax(o[J_TI], 1), o[J_WIR] / fmax(o[J_WI], 1));
+    snprintf(l + strlen(l) - 1, sizeof l - strlen(l), " | one sheet, 80 voxels on, wrong %.4f", o[J_SO] / fmax(o[J_SN], 1));
+    if (o[J_GO] < .02 * o[J_GN] || o[J_GN] < 1) strcat(l, "; grain and sheet hardly part in these windows\n");
+    else {
+        const double s = o[J_GE] / o[J_GG], v = o[J_EE] - 2 * s * o[J_XE] + s * s * o[J_XX];
+        snprintf(l + strlen(l), sizeof l - strlen(l), "; follows the grain %+.2f +- %.2f (which leaves the sheet in %.2f)\n", s, sqrt(fmax(v, 0)) / o[J_GG], o[J_GO] / o[J_GN]);
+    }
     if (o[J_NW] > 0) snprintf(l + strlen(l) - 1, sizeof l - strlen(l), " | fibres' way off %.1f deg\n", o[J_WAY] / o[J_NW]);
     fputs(l, stdout);
     if (f) fputs(l, f), fflush(f);
@@ -893,11 +1036,13 @@ static double off(const float *q, int64_t i, const double g[3])
 }
 static win *VW;
 static int VN;
+static const char *OUTDIR;   /* cube check --out */
+static void wr(const char *dir, const char *nm, const void *p, size_t n);
 static double validate(int64_t step, FILE *f)
 {
     const int64_t h = H3;
-    float *ph = xm(4 * (size_t)h), *sh = xm(4 * (size_t)h), *q = xm(24 * (size_t)h), *wy = WAY > 0 ? xm(24 * (size_t)h) : nullptr, l = 0;
-    double s[NJ] = {0}, d[NJ] = {0}, sr[3] = {0}, sn[3] = {0};
+    float *ph = xm(4 * (size_t)h), *sh = xm(4 * (size_t)h), *q = xm(24 * (size_t)h), *wy = WAY > 0 ? xm(24 * (size_t)h) : nullptr, l = 0, lq = 0;
+    double s[NJ] = {0}, d[NJ] = {0}, sr[3] = {0}, sn[3] = {0}, sq = 0;
     float *su = xm(4 * (size_t)h);
     const float cw = (float)CIRC;
     for (int v = 0; v < VN; v++) {
@@ -906,10 +1051,15 @@ static double validate(int64_t step, FILE *f)
         nt_step_begin();
         const outs o = net(w->u, w->ms, 1, &fg);
         const losses L = loss(&o, w, 1, &cw);
-        nt_out(o.ph, ph), nt_out(o.sheet, sh), nt_out(o.q, q), nt_out(o.sure, su), nt_out(L.turn, &l);
+        nt_out(o.ph, ph), nt_out(o.sheet, sh), nt_out(o.q, q), nt_out(o.sure, su), nt_out(L.turn, &l), nt_out(L.q, &lq);
         if (WAY > 0) nt_out(o.way, wy);
         nt_step_end();
-        judge(ph, w, s), judge(nullptr, w, d), s[J_LOSS] += l;
+        judge(ph, w, s), judge(nullptr, w, d), s[J_LOSS] += l, sq += lq;
+        if (OUTDIR) {
+            char p[64];
+            const struct { const char *nm; const void *p; int64_t n; } F[] = {{"ct.u8", w->u, S3}, {"t.f32", w->t, 4 * h}, {"w.f32", w->w, 4 * h}, {"q.f32", w->q, 24 * h}, {"wq.f32", w->wq, 4 * h}, {"ph.f32", ph, 4 * h}, {"qnet.f32", q, 24 * h}};
+            for (size_t i = 0; i < sizeof F / sizeof *F; i++) snprintf(p, sizeof p, "v%02d.%s", v, F[i].nm), wr(OUTDIR, p, F[i].p, (size_t)F[i].n);
+        }
         for (int64_t i = 0; i < h; i++) {
             if (w->wb[i] > 0) { const int a = sh[i] > 0, b = w->ts[i] > 0; s[J_BI] += a & b, s[J_BU] += a | b; }
             if (w->pap[i] && w->wq[i] > 0 && i % 5 == 0) s[J_ANG] += off(q, i, (double[]){w->n[3 * i], w->n[3 * i + 1], w->n[3 * i + 2]}), s[J_NA]++;
@@ -925,8 +1075,8 @@ static double validate(int64_t step, FILE *f)
         const float hd = dot < 0 ? -1 : 1;
         for (int64_t i = 0; i < h; i += 2) if (i % H + 6 < H && w->pap[i] && w->pap[i + 6]) { const int b = su[i] < 0 ? 0 : su[i] < 2 ? 1 : 2; sn[b]++, sr[b] += fabsf(hd * (ph[i + 6] - ph[i]) - w->t[i + 6] + w->t[i]) < .5f; }
     }
-    row(f, step, "net", s), row(f, step, "distance", d);
-    printf("  sure under .5, .5 - .88, over: right %.3f %.3f %.3f of the pairs, their shares %.2f %.2f %.2f\n", sr[0] / fmax(sn[0], 1), sr[1] / fmax(sn[1], 1), sr[2] / fmax(sn[2], 1), sn[0] / (sn[0] + sn[1] + sn[2] + 1), sn[1] / (sn[0] + sn[1] + sn[2] + 1), sn[2] / (sn[0] + sn[1] + sn[2] + 1));
+    row(f, step, "net", s, d), row(f, step, "distance", d, nullptr);
+    printf("  sure under .5, .5 - .88, over: right %.3f %.3f %.3f of the pairs, their shares %.2f %.2f %.2f | loss of the normals %.4f\n", sr[0] / fmax(sn[0], 1), sr[1] / fmax(sn[1], 1), sr[2] / fmax(sn[2], 1), sn[0] / (sn[0] + sn[1] + sn[2] + 1), sn[1] / (sn[0] + sn[1] + sn[2] + 1), sn[2] / (sn[0] + sn[1] + sn[2] + 1), sq / VN);
     fflush(stdout), free(ph), free(sh), free(q), free(su), free(wy);
     return s[J_OFF + 1] / fmax(s[J_N + 1], 1);
 }
@@ -939,6 +1089,7 @@ static void valwins(int q)
         uint64_t r = 0x5eed0000ull + (uint64_t)v * 31337;
         VW[v] = walloc(1);
         for (int k = 0; make(&VW[v], q, rn(&r), 0, 0); k++) if (k > 200) die("no windows to check on", nullptr);
+        VW[v].g = xm(3 * (size_t)H3), grain(VW[v].u, VW[v].n, (int64_t[]){H, H, H}, VW[v].g);
     }
     HARD = a, SLO = b, SHI = c;
 }
@@ -1023,7 +1174,7 @@ static int cmd_train(int argc, char **argv)
     for (int i = 4; i < argc; i += 2) {
         const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : nullptr;
         if (!v) die("no value for", a);
-        const struct { const char *n; double *d; int64_t *l; int *i; } O[] = {{"--steps", .l = &STEPS}, {"--lr", .d = &lr}, {"--batch", .l = &BATCH}, {"--side", .l = &sd}, {"--w", .i = &WID}, {"--att", .i = &ATT}, {"--bridge", .i = &BRIDGE}, {"--eps", .d = &eps}, {"--way", .d = &WAY}, {"--near", .d = &NEAR}, {"--warp", .d = &WARP}, {"--blurred", .i = &BLUR}, {"--minutes", .d = &mins},
+        const struct { const char *n; double *d; int64_t *l; int *i; } O[] = {{"--steps", .l = &STEPS}, {"--lr", .d = &lr}, {"--batch", .l = &BATCH}, {"--side", .l = &sd}, {"--w", .i = &WID}, {"--att", .i = &ATT}, {"--bridge", .i = &BRIDGE}, {"--eps", .d = &eps}, {"--way", .d = &WAY}, {"--near", .d = &NEAR}, {"--warp", .d = &WARP}, {"--blurred", .i = &BLUR}, {"--same", .d = &SAME}, {"--qroot", .i = &QROOT}, {"--part", .d = &PART}, {"--minutes", .d = &mins},
             {"--warmup", .l = &warm}, {"--hard", .d = &HARD}, {"--touch", .d = &TOUCH}, {"--gap", .d = &GAP}, {"--circ", .d = &CIRC}, {"--perm", .i = &PERM}, {"--grey", .i = &GREY}, {"--val-n", .i = &VN}, {"--val-every", .l = &ve},
             {"--save", .l = &save}, {"--workers", .i = &nw}, {"--fixed", .i = &FIXED}, {"--pool", .i = &NPOOL}, {"--fresh", .i = &FRESH}, {"--round", .i = &ROUND}, {"--wd", .d = &wd}, {"--ema", .d = &ema}};
         size_t k = 0;
@@ -1044,7 +1195,7 @@ static int cmd_train(int argc, char **argv)
     snprintf(p, sizeof p, "%s/net.txt", out);
     FILE *f = fopen(p, "w");
     if (!f) die("cannot write", p);
-    fprintf(f, "w %d\natt %d\nbridge %d\nway %g\nnear %g\nwarp %g\nblurred %d\nside %lld\nsteps %lld\ntrained on %d synthetic boxes or scrolls: %s\n", WID, ATT, BRIDGE, WAY, NEAR, WARP, BLUR, (long long)S, (long long)STEPS, NB[0], argv[2]), fclose(f);
+    fprintf(f, "w %d\natt %d\nbridge %d\nway %g\nnear %g\nwarp %g\nblurred %d\nsame %g\nqroot %d\npart %g\nside %lld\nsteps %lld\ntrained on %d synthetic boxes or scrolls: %s\n", WID, ATT, BRIDGE, WAY, NEAR, WARP, BLUR, SAME, QROOT, PART, (long long)S, (long long)STEPS, NB[0], argv[2]), fclose(f);
     snprintf(p, sizeof p, "%s/last.nwc", out), snprintf(nn, sizeof nn, "%s/net.nwc", out);
     for (int i = 0; i < NQ; i++) WQ[i].w = walloc(BATCH), atomic_store(&WQ[i].left, (int)BATCH);
     if (VN) valwins(1);
@@ -1158,7 +1309,7 @@ static void opts(int argc, char **argv, int i0, int *vn)
     int64_t sd = 192;
     for (int i = i0; i < argc; i += 2) {
         if (i + 1 >= argc) die("no value for", argv[i]);
-        if (!strcmp(argv[i], "--val-n")) *vn = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--side")) sd = atoll(argv[i + 1]); else if (!strcmp(argv[i], "--w")) WID = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--att")) ATT = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--way")) WAY = atof(argv[i + 1]); else if (!strcmp(argv[i], "--blurred")) BLUR = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--near")) NEAR = atof(argv[i + 1]); else if (!strcmp(argv[i], "--warp")) WARP = atof(argv[i + 1]); else if (!strcmp(argv[i], "--grey")) GREY = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--seed")) SEED = strtoull(argv[i + 1], nullptr, 10); else die("option", argv[i]);
+        if (!strcmp(argv[i], "--val-n")) *vn = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--side")) sd = atoll(argv[i + 1]); else if (!strcmp(argv[i], "--w")) WID = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--att")) ATT = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--way")) WAY = atof(argv[i + 1]); else if (!strcmp(argv[i], "--blurred")) BLUR = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--near")) NEAR = atof(argv[i + 1]); else if (!strcmp(argv[i], "--warp")) WARP = atof(argv[i + 1]); else if (!strcmp(argv[i], "--same")) SAME = atof(argv[i + 1]); else if (!strcmp(argv[i], "--qroot")) QROOT = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--part")) PART = atof(argv[i + 1]); else if (!strcmp(argv[i], "--hard")) HARD = atof(argv[i + 1]); else if (!strcmp(argv[i], "--out")) OUTDIR = argv[i + 1]; else if (!strcmp(argv[i], "--grey")) GREY = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--seed")) SEED = strtoull(argv[i + 1], nullptr, 10); else die("option", argv[i]);
     }
     side(sd);
 }
@@ -1175,7 +1326,57 @@ static int cmd_check(int argc, char **argv)
     if (argc < 4) return fprintf(stderr, "usage: cube check CKPT LIST [--val-n 16] [--side 192]\n"), 2;
     VN = 16;
     if (strcmp(argv[2], "-")) netconf(argv[2]);
-    opts(argc, argv, 4, &VN), load_list(argv[3], 1), valwins(1), ready(argv[2]), validate(0, nullptr);
+    opts(argc, argv, 4, &VN), load_list(argv[3], 1), valwins(1), ready(argv[2]);
+    if (OUTDIR) mkdir(OUTDIR, 0755);
+    validate(0, nullptr);
+    return 0;
+}
+/* the figures of answers that are there already: no card, no net */
+static int cmd_judge(int argc, char **argv)
+{
+    if (argc < 4) return fprintf(stderr, "usage: cube judge LIST DIR|truth [--side 192]\n"), 2;
+    int vn = 0;
+    opts(argc, argv, 4, &vn), load_list(argv[2], 1);
+    const int truth = !strcmp(argv[3], "truth"), nb = NB[1];
+    const boxf *all = BL[1];
+    int16_t *t = xm(2 * (size_t)H3);
+    float *ph = xm(4 * (size_t)H3);
+    double s[NJ] = {0}, d[NJ] = {0};
+    win w = walloc(1);
+    w.g = xm(3 * (size_t)H3), HARD = 0, SLO = SHI = 1;
+    int n = 0;
+    for (int i = 0; i < nb; i++) {
+        double o[3];
+        char p[1300];
+        BL[1] = (boxf *)&all[i], NB[1] = 1;
+        for (int a = 0; a < 3; a++) o[a] = (double)((all[i].n[a] - S) / 2);
+        PLACE = o;
+        if (make(&w, 1, 1, 0, 0)) { printf("left out (the axis in it, or nearly empty): %s\n", all[i].path); continue; }
+        grain(w.u, w.n, (int64_t[]){H, H, H}, w.g);
+        if (truth) memcpy(ph, w.t, 4 * (size_t)H3);
+        else {
+            snprintf(p, sizeof p, "%s/t%07d.bin", argv[3], i);
+            FILE *f = fopen(p, "rb");
+            if (!f || fread(t, 2, (size_t)H3, f) != (size_t)H3) die("no answer, or one of another --side:", p);
+            fclose(f);
+            for (int64_t j = 0; j < H3; j++) ph[j] = (float)t[j] / 2048;
+        }
+        judge(ph, &w, s), judge(nullptr, &w, d), n++;
+    }
+    if (!n) die("no windows to judge", nullptr);
+    row(nullptr, 0, truth ? "truth" : "stored", s, d), row(nullptr, 0, "distance", d, nullptr);
+    return 0;
+}
+static int cmd_part(int argc, char **argv)
+{
+    if (argc != 3) return fprintf(stderr, "usage: cube part LIST\n"), 2;
+    load_list(argv[2], 1);
+    for (int i = 0; i < NB[1]; i++) {
+        const boxf *b = &BL[1][i];
+        const double z[3] = {0}, t0 = now(), n = (double)(b->n[0] > b->n[1] ? b->n[0] > b->n[2] ? b->n[0] : b->n[2] : b->n[1] > b->n[2] ? b->n[1] : b->n[2]);
+        if (b->scr) die("draw the boxes beforehand:", b->path);
+        partmap(b), printf("%s: the grain lies %.3f off the sheet (mean of blocks), %.1f s\n", b->path, parting(b, z, n) / 1000, now() - t0), fflush(stdout);
+    }
     return 0;
 }
 /* how far does it see? The middle of a window against the same with all voxels further than R from its middle taken from another window */
@@ -1645,8 +1846,10 @@ int main(int argc, char **argv)
         return cmd_train(argc, argv);
     }
     if (!strcmp(c, "check")) return cmd_check(argc, argv);
+    if (!strcmp(c, "judge")) return cmd_judge(argc, argv);
+    if (!strcmp(c, "part")) return cmd_part(argc, argv);
     if (!strcmp(c, "field")) return cmd_field(argc, argv);
     if (!strcmp(c, "dump")) return cmd_dump(argc, argv);
     if (!strcmp(c, "tiles")) return cmd_tiles(argc, argv);
-    return fprintf(stderr, "usage: cube train|check|field|dump|tiles ... (the head of src/cube.c)\n"), 2;
+    return fprintf(stderr, "usage: cube train|check|judge|part|field|dump|tiles ... (the head of src/cube.c)\n"), 2;
 }
