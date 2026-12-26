@@ -1,7 +1,7 @@
 /* cube: the cube net. It learns to unroll from random weights on synthetic boxes alone (docs/interfaces.md; docs/nets.md) and writes its answers as max's `wsm tiles` does, so that max's tools/uw goes on from there.
 
      cube train LIST OUT [--val LIST] [--steps 20000] [--lr 4e-4] [--batch 1] [--side 192] [--w 32] [--att 6] [--bridge 0|1: what comes up from a coarser level normalised] [--eps 1e-8: Adam's] [--way 0: .5 to have it learn the way the fibres run too] [--near 0: the share of windows of which only a part is shown]
-        [--warp 0: how unevenly windows are stretched across their sheets, .3 say]
+        [--warp 0: how unevenly windows are stretched across their sheets, .3 say] [--blurred 0: K altered copies of each box's CT lie beside it, for half of the windows]
         [--minutes M: stop and save after so long; the same command goes on] [--warmup 200]
         [--scale .8,1.25] [--hard .5] [--touch 2] [--gap .2] [--circ .2] [--perm 1] [--grey 1] [--val-n 16] [--val-every 1000] [--save 1000] [--workers 4] [--seed 1] [--fixed N: the same N windows for ever]
         LIST: a box folder a line; or "scr FILE.scr [um [render's options]]": boxes of that scroll at random places, drawn by render (CUBE_RENDER, default out/render) while training:
@@ -22,6 +22,8 @@
    16 voxels, and only what is the box is asked for. Without it a net takes one rate of turns from the whole window and lays it down everywhere (docs/nets.md, "The nets lay turns down like a ruler").
    --warp W: each window is bent by a smooth map of its own, one to one, CT and labels together: along the sheets' mean normal it is stretched by exp(g), g smooth and random with a spread of W, never over 1.7 or under 1 / 1.7, in waves of 30 to 200 voxels
    along the normal and more slowly along the sheets; the window's mean scale stays --scale's. A turn stays a turn, only its width changes.
+   --blurred K: every box holds K smoothed copies of its CT, ct.1.u8 to ct.K.u8 (tools/blurbox.py: across the sheets and in their plane, by random widths). Half of the windows read one of them in place of ct.u8. Place, turns and greys are drawn
+   as without it, so the windows are the same but for that. Thin lines are then no longer always there to be trusted (docs/next.md, "blurred").
    --way W: a head of its own learns the way a layer's fibres run, as a line in space (f f', no sign), on papyrus only, with weight W. Across the pile it goes round, along, round, along: where the line inside a sheet is as dark as
    the line between two, it alone tells them apart. The truth is uv.f32's: on a sheet's inner side (w.f32 < 0) they run along u, on the outer along v. Only training and check use that head.
    The nets of this program never see a real scan while they learn: a box without a synthetic scroll's name, its seed and its exact turns is refused. */
@@ -52,6 +54,7 @@ static int64_t S = 192, H = 96, H3 = 96 * 96 * 96, S3 = 192 * 192 * 192;
 static double WAY;   /* over 0: the fibres' way is learnt too, with this weight */
 static double NEAR;   /* the share of windows of which only a part is shown */
 static double WARP;   /* the spread of the windows' stretch across their sheets, as a logarithm */
+static int BLUR;   /* over 0: so many smoothed copies of each training box's CT */
 static int WID = 32, ATT = 6, BRIDGE;   /* BRIDGE 1: what comes up from a coarser level is normalised before it is added (see bridge()) */
 static void side(int64_t s) { if (s < 32 || s % 16 || s > 512) die("--side: a multiple of 16, 32 to 512", nullptr); S = s, H = s / 2, H3 = H * H * H, S3 = S * S * S; }
 
@@ -60,7 +63,7 @@ typedef struct { char path[900], opt[256]; int64_t n[3]; double um, lo[3], hi[3]
 static boxf *BL[2];
 static int NB[2];
 /* a box's text; the reason it is refused, or null */
-static const char *boxtxt(boxf *b)
+static const char *boxtxt(boxf *b, int q)
 {
     char p[1200], l[600], name[300] = "";
     snprintf(p, sizeof p, "%s/box.txt", b->path);
@@ -81,6 +84,11 @@ static const char *boxtxt(boxf *b)
         struct stat sb;
         snprintf(p, sizeof p, "%s/%s", b->path, F[i].nm);
         if (stat(p, &sb) || sb.st_size != V / F[i].den * F[i].num) return "lacks a file of exact labels, or its size is wrong";
+    }
+    for (int i = 1; i <= BLUR && !q; i++) {
+        struct stat sb;
+        snprintf(p, sizeof p, "%s/ct.%d.u8", b->path, i);
+        if (stat(p, &sb) || sb.st_size != V) return "lacks a smoothed copy, which --blurred needs";
     }
     for (int i = 0; i < 2 && WAY > 0; i++) {
         struct stat sb;
@@ -109,7 +117,7 @@ static void load_list(const char *list, int q)
             memcpy(b->lo, h.lo, 24), memcpy(b->hi, h.hi, 24), fclose(g);
         } else {
             snprintf(b->path, sizeof b->path, "%s", l);
-            const char *why = boxtxt(b);
+            const char *why = boxtxt(b, q);
             if (why) fprintf(stderr, "cube: %s %s\n", b->path, why), exit(1);
         }
     }
@@ -269,7 +277,7 @@ static void *renderer(void *)
         remove(l), snprintf(c, sizeof c, "%s.log", l), remove(c);
         int kept = 0;
         for (int i = 0; i < ROUND; i++) {
-            const char *why = boxtxt(&t[i]);
+            const char *why = boxtxt(&t[i], 1);
             if (why) die(why, t[i].path);
             if (papyrus(&t[i]) < .15) { unbox(&t[i]); continue; }
             kept++;
@@ -493,7 +501,10 @@ static int make(win *w, int q, uint64_t seed, int aug, double conv)
     int8_t *nv = xm(3 * E);
     float *ph = xm(4 * E), *T = xm(4 * E), *uv = WAY > 0 ? xm(8 * E) : nullptr, *dp = WAY > 0 ? xm(4 * E) : nullptr;
     if (WAY > 0) rdbox(b, "uv.f32", 8, nh, lh, eh, uv), rdbox(b, "w.f32", 4, nh, lh, eh, dp);
-    rdbox(b, "ct.u8", 1, b->n, lo, ec, ct), rdbox(b, "ph.f32", 4, nh, lh, eh, ph), rdbox(b, "T.f32", 4, nh, lh, eh, T);
+    char cn[24] = "ct.u8";
+    uint64_t rb = seed ^ 0x626c7572ull;   /* (numbers of its own: the rest of the window stays as it is without --blurred) */
+    if (aug && BLUR > 0 && !b->scr && held < 0 && rn(&rb) & 1) snprintf(cn, sizeof cn, "ct.%d.u8", 1 + (int)(rn(&rb) % (uint64_t)BLUR));
+    rdbox(b, cn, 1, b->n, lo, ec, ct), rdbox(b, "ph.f32", 4, nh, lh, eh, ph), rdbox(b, "T.f32", 4, nh, lh, eh, T);
     rdbox(b, "m.u8", 1, nh, lh, eh, mk), rdbox(b, "see.u8", 1, nh, lh, eh, see), rdbox(b, "n.i8", 3, nh, lh, eh, nv);
     pool_give(held);
     int rc = runon(ph, T, eh);
@@ -1012,7 +1023,7 @@ static int cmd_train(int argc, char **argv)
     for (int i = 4; i < argc; i += 2) {
         const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : nullptr;
         if (!v) die("no value for", a);
-        const struct { const char *n; double *d; int64_t *l; int *i; } O[] = {{"--steps", .l = &STEPS}, {"--lr", .d = &lr}, {"--batch", .l = &BATCH}, {"--side", .l = &sd}, {"--w", .i = &WID}, {"--att", .i = &ATT}, {"--bridge", .i = &BRIDGE}, {"--eps", .d = &eps}, {"--way", .d = &WAY}, {"--near", .d = &NEAR}, {"--warp", .d = &WARP}, {"--minutes", .d = &mins},
+        const struct { const char *n; double *d; int64_t *l; int *i; } O[] = {{"--steps", .l = &STEPS}, {"--lr", .d = &lr}, {"--batch", .l = &BATCH}, {"--side", .l = &sd}, {"--w", .i = &WID}, {"--att", .i = &ATT}, {"--bridge", .i = &BRIDGE}, {"--eps", .d = &eps}, {"--way", .d = &WAY}, {"--near", .d = &NEAR}, {"--warp", .d = &WARP}, {"--blurred", .i = &BLUR}, {"--minutes", .d = &mins},
             {"--warmup", .l = &warm}, {"--hard", .d = &HARD}, {"--touch", .d = &TOUCH}, {"--gap", .d = &GAP}, {"--circ", .d = &CIRC}, {"--perm", .i = &PERM}, {"--grey", .i = &GREY}, {"--val-n", .i = &VN}, {"--val-every", .l = &ve},
             {"--save", .l = &save}, {"--workers", .i = &nw}, {"--fixed", .i = &FIXED}, {"--pool", .i = &NPOOL}, {"--fresh", .i = &FRESH}, {"--round", .i = &ROUND}, {"--wd", .d = &wd}, {"--ema", .d = &ema}};
         size_t k = 0;
@@ -1032,7 +1043,7 @@ static int cmd_train(int argc, char **argv)
     snprintf(p, sizeof p, "%s/net.txt", out);
     FILE *f = fopen(p, "w");
     if (!f) die("cannot write", p);
-    fprintf(f, "w %d\natt %d\nbridge %d\nway %g\nnear %g\nwarp %g\nside %lld\nsteps %lld\ntrained on %d synthetic boxes or scrolls: %s\n", WID, ATT, BRIDGE, WAY, NEAR, WARP, (long long)S, (long long)STEPS, NB[0], argv[2]), fclose(f);
+    fprintf(f, "w %d\natt %d\nbridge %d\nway %g\nnear %g\nwarp %g\nblurred %d\nside %lld\nsteps %lld\ntrained on %d synthetic boxes or scrolls: %s\n", WID, ATT, BRIDGE, WAY, NEAR, WARP, BLUR, (long long)S, (long long)STEPS, NB[0], argv[2]), fclose(f);
     snprintf(p, sizeof p, "%s/last.nwc", out), snprintf(nn, sizeof nn, "%s/net.nwc", out);
     for (int i = 0; i < NQ; i++) WQ[i].w = walloc(BATCH), atomic_store(&WQ[i].left, (int)BATCH);
     if (VN) valwins(1);
@@ -1138,7 +1149,7 @@ static void opts(int argc, char **argv, int i0, int *vn)
     int64_t sd = 192;
     for (int i = i0; i < argc; i += 2) {
         if (i + 1 >= argc) die("no value for", argv[i]);
-        if (!strcmp(argv[i], "--val-n")) *vn = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--side")) sd = atoll(argv[i + 1]); else if (!strcmp(argv[i], "--w")) WID = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--att")) ATT = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--way")) WAY = atof(argv[i + 1]); else if (!strcmp(argv[i], "--near")) NEAR = atof(argv[i + 1]); else if (!strcmp(argv[i], "--warp")) WARP = atof(argv[i + 1]); else if (!strcmp(argv[i], "--grey")) GREY = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--seed")) SEED = strtoull(argv[i + 1], nullptr, 10); else die("option", argv[i]);
+        if (!strcmp(argv[i], "--val-n")) *vn = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--side")) sd = atoll(argv[i + 1]); else if (!strcmp(argv[i], "--w")) WID = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--att")) ATT = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--way")) WAY = atof(argv[i + 1]); else if (!strcmp(argv[i], "--blurred")) BLUR = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--near")) NEAR = atof(argv[i + 1]); else if (!strcmp(argv[i], "--warp")) WARP = atof(argv[i + 1]); else if (!strcmp(argv[i], "--grey")) GREY = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--seed")) SEED = strtoull(argv[i + 1], nullptr, 10); else die("option", argv[i]);
     }
     side(sd);
 }
@@ -1433,7 +1444,7 @@ static int truth(run *r, const char *box)
 {
     boxf b = {0};
     snprintf(b.path, sizeof b.path, "%s", box);
-    const char *why = boxtxt(&b);
+    const char *why = boxtxt(&b, 1);
     if (why) die(why, box);
     for (int a = 0; a < 3; a++) if (b.n[a] != r->n[a]) die("the box is of another size:", box);
     const int64_t Q = r->Q, Q3 = Q * Q * Q, e[3] = {Q, Q, Q}, nh[3] = {b.n[0] / 2, b.n[1] / 2, b.n[2] / 2};

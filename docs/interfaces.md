@@ -12,6 +12,7 @@ One file type for scrolls, `NAME.scr` (`include/scroll.h`), and one for boxes. C
     critic train|score|maps LIST ..                                          real or ours, for every place of a box (docs/critic.md); it sees real CT, so no unrolling net learns from it
     python tools/shapes.py boxes OUT.tsv --real DIR .. --made DIR ..            what the shapes at a place are like, real beside ours, without a net; then: shapes.py weigh OUT.tsv (docs/critic.md)
     python tools/pressed.py made OUT.tsv BOX ..                                how much of a scroll is pressed solid, to hold against real scrolls (docs/critic.md)
+    python tools/blurbox.py LIST [K]                                         K smoothed copies of each box's CT beside it, for `cube train --blurred K`
     python tools/faint.py real='REAL/*_r?' ours='OURS/*'                     how faint the seams between sheets are over 1.15 mm, real beside ours, without a label or a net
     python tools/pressgate.py NAME=FILE.tsv,.. [--choose]                    do nets hold pressed boxes of unseen rolls as well as plain distance: gate P of docs/bignet.md, from `bignet window --turns 1`
     python tools/hold.py prep|run|read ..                                    does a net hold one sheet over 1.15 mm on the ladder's hard boxes: gate R of docs/ladder.md, for scoring only
