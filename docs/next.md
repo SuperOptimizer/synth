@@ -96,6 +96,16 @@ Order: `simple`, `frayed`, `old`, `painted`, each as soon as its boxes are there
     - **It is the look** if for two of our three nets the fall is half of the plain G or more, over twice its error, and N does not rise by over 5 points beyond the control's.
     - **It is the shape or the damage** if the fall is under a quarter of the plain G for all three. **Between:** part of each, as a number.
     - **No verdict** if v3 loses over 15 points on the ladder by R: then the yardstick is gone.
+- **The reduced test (26 December 2026, 05:29 to 05:40 UTC): between, by its marks; with the turns made equal nothing falls.** One sheet at 120 voxels, wrong %, the mean over `r3`, `r4`, `r5`, less v3's:
+
+    | net | G plain -> R | control's change | fall | of the plain G | N, rise beyond the control's | with equal turns: plain -> R, fall beyond the control's |
+    |---|---|---|---|---|---|---|
+    | `pressed-1` | 29.5 -> 23.1 | -8.9 | -2.6 +- 3.1 | -.09 | -11.5 +- 7.2 | 19.3 -> 28.2, -10.6 |
+    | `pressedm-1` | 29.9 -> 6.3 | -6.4 | 17.1 +- 2.5 | .57 | -1.6 +- 7.7 | 20.8 -> 21.9, +1.8 |
+    | `nearm-1` | 28.9 -> 17.9 | -3.2 | 7.7 +- 3.4 | .27 | +3.7 +- 6.5 | 22.5 -> 28.3, +1.9 |
+
+    Only one of three nets passes the mark for the look, one stays under the mark for the shape: between. But `pressedm-1` counts .63, .62 and .46 of the turns on `r3` to `r5` after R (1.14, 1.04, 1.06 before), more flattened than on the control, and a flat phase makes no one-sheet errors; N did not catch it. So a second reading, **thought of after the first was seen**: every net's phase stretched until it counts one turn from a fibre to the next of its way, plain and R each by its own figure. Then no net's gap to v3 falls by more than 2 points beyond the control (error about 4). **What we take from it:** the look, as far as R takes it away, is not shown to be the main cause, and at most about half the gap at two errors; what R leaves, shape and damage, still separates real boxes from ours.
+    - v3 loses nothing on the real boxes by R (-.9 points on `r3` to `r5`; turns kept a tenth fewer): where papyrus is and where air is suffices to read them. On our drawn boxes it loses 3.3 points and 6.4 at the next sheet: ours have more places where the seam between two sheets is too faint to live through R.
 - **painted:** the painter over the frayed boxes, or over the simple ones if there are none; it is to be compared with the arm it was painted from.
 - **Judged** by docs/ladder.md's rule on the volcomp copies it was frozen for. The same scores on the raw scan are given beside them and decide nothing.
 - **Compared:** every arm with `old`; `frayed` with `simple`; `painted` with its source. All checked on the simple boxes of 31 and 32.
