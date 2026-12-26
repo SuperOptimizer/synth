@@ -493,6 +493,22 @@ Order: `simple`, `frayed`, `old`, `painted`, each as soon as its boxes are there
     - **Not paid for elsewhere:** on the plain pictures of the 48 boxes (`blurm-1` 3.5 solid, 2.7 loose) and in loose places of the real ones (23.1) it is not worse by more than two paired errors; on the ladder (equal turns, `r3` to `r5`, 34.6) by not more than one point.
     - *Beside it, deciding nothing:* whether it follows the grain (0 the sheet, 1 the grain; by `cube judge` on the slanted boxes `blurm-1` .98 +- .05, v3 .30 +- .08, first written here as .87 and .34 by a measure that read too low; in real solid places .65 and .06), and `shades` and `cross1.5`.
     - If the first holds and the second fails, the fibres of our drawing differ from real ones too: that is reported, no training goes on. If both hold: does the same taking away work on windows at 2.4 um?
+    - **Result (23:11 UTC): not passed. It learned the fibres by about half, and real papyrus gains nothing.** One sheet at 120 voxels, equal turns, wrong %, `fibre-1` less `blurm-1` paired:
+
+        | | v3 | `blurm-1` | `fibre-1` | difference | asked |
+        |---|---|---|---|---|---|
+        | own boxes, greys taken away, solid (**first mark**) | 2.6 | 67.6 | **29.3** | -38.3 +- 4.4 | under 15 |
+        | real, solid, as it is (**second mark**) | 1.5 | 25.7 | 25.2 | **-.6 +- 1.8** | better by over two errors |
+        | real, greys taken away, solid / loose | 2.9 / 1.4 | 58.2 / 59.6 | 46.8 / 47.7 | -11.4 +- 4.5 / -11.9 +- 2.7 | |
+        | own boxes as they are, solid / loose | 1.7 / 3.7 | 3.5 / 2.7 | 5.1 / 1.9 | +1.6 +- 1.4 / -.7 +- 1.0 | not worse |
+        | real, loose, as it is | .9 | 23.1 | 24.0 | +.8 +- 1.9 | not worse |
+        | ladder, equal turns, `r3` to `r5` (`r1`, `r2`) | 13.9 (4.8) | 34.6 (10.7) | 34.9 (11.8) | +.3 (+1.1) | at most +1 |
+        | follows the grain, slanted boxes (0 the sheet, 1 the grain) | .30 | .98 +- .05 | .91 +- .03 | | |
+
+        - Nothing was paid elsewhere, and the plain ladder even reads 38.8 for 41.1; but by the marks it has failed, and it is not built on.
+        - **What it learned of our fibres carries over to real ones by a third only.** On our boxes without greys it closed .59 of the way from `blurm-1` to v3, on real ones .21 +- .08. Were ours learned wholly, real pictures without greys would by that measure still be wrong in about 40 %. Its loss was still falling, so more steps would bring the first mark nearer; the second they would hardly reach. The fibres of our drawing are not real ones' fibres to a net.
+        - **Where both are there it still goes by the greys,** and in real solid papyrus the fibres rather disturb it: with them smoothed away it is better by 4.5 +- .9 points (`blurm-1` 4.5 +- 1.7).
+        - *And the greys alone are not enough of the same kind either:* with the fibres smoothed away v3 is wrong in 2.9 % of the real solid ways, ours in 21, on our own boxes both in 3 to 4. So both things by which a sheet can be told are drawn otherwise than they are. The next step is the drawing, not the training.
 - **does a net at 2.4 um see the sheets in solid papyrus?** (a look, no arm; line written 26 December 2026, 21:30 UTC, before a cube is read)
     - *Nets:* the two of the growing check (docs/bignet.md), 512^3 and 1024^3 at 2.4 um, 12,000 steps on 142 boxes. They learned from an older drawing and from looks of fine scans only, never from an enlarged coarse one, so a bad result judges neither the window nor the voxel.
     - *Places:* 204 cubes of 1.2 mm about 827 solid ways with two agreeing traces, in 33 of the 40 boxes, 19 scrolls; scans of 8.64 and 9.36 um, enlarged to 2.4. (PHerc0846A's traces, too, lie in its coarse scan; its fine one is another scan and not registered here.) Solid ways with two traces in a fine scan: none known; of the ladder's one fine box, `r2-1667`, 0 of 11,651 ways are solid. Beside them Paris 4, a 2.4 um scan: 557 solid ways on surfaces followed by people in 2023 (one trace), nearly all in six places, the same papyrus read twice, as it is and brought to 9.6 um and enlarged.
