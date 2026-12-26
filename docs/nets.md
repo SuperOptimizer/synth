@@ -91,7 +91,35 @@ One seed, and a twentieth of a run: it shows that the way up lives and is used, 
 | blank | .06 | .01 | .30 | .48 | .82 | .95 |
 | another box | .36 | .44 | .52 | .79 | .94 | .95 |
 
-`pressed-1`, `frayed-1` and `simple-1` give the same picture with another box beyond R. So these nets do not count sheet by sheet: they take one rate of turns from the whole window and lay it down everywhere. On real boxes that rate is often wrong: on `r1` `pressedm-1` counts .54 turns between fibres one turn and 11 to 13 voxels apart, 1.09 where they are 24 to 28 apart, WSM v3 .99 to 1.03 from 11 to 17 voxels. A blanked window is foreign to the net: read the size, not the figure.
+`pressed-1`, `frayed-1` and `simple-1` give the same picture with another box beyond R. So these nets need the whole window to count: from near by alone they do not know how far the next sheet is, and take the rate of turns from what lies around. On real boxes that rate is often wrong: on `r1` `pressedm-1` counts .54 turns between fibres one turn and 11 to 13 voxels apart, 1.09 where they are 24 to 28 apart, WSM v3 .99 to 1.03 from 11 to 17 voxels. A blanked window is foreign to the net: read the size, not the figure.
+
+**WSM v3 beside them** (24 of the same boxes, their middle 192^3 as one window, blank beyond R; the next sheet right in the middle 24 voxels):
+
+| beyond R | 24 | 32 | 48 | 64 | 80 | 96 (nothing) |
+|---|---|---|---|---|---|---|
+| WSM v3 | .37 | .58 | .52 | .65 | .75 | .77 |
+| `pressedm-1` | .03 | .02 | .11 | .31 | .75 | 1.00 |
+| `simple-1` | .23 | .30 | .34 | .50 | .85 | .87 |
+
+v3 has three quarters of what it can do from 32 voxels around a place, our nets hardly anything.
+
+**On drawn boxes they are more than a ruler.** `odd`, printed by `check` and the validation: from papyrus straight along the normal to where the turn has changed by one, only where that way is over 1.3 times the window's mean spacing (`wide`) or under 1/1.3 of it (`tight`), the share told to within half a turn. 48 pressed boxes: distance alone .56 (wide .40, tight .94), `frayed-1` .76, `pressed-1` .93, `pressedm-1` .93. So with the whole window before them they follow a changing spacing in boxes of their own kind; on real CT, by the traced fibres of `r1`, they do not.
+
+**How even is the spacing?** `tools/evenness.py`, windows of 192^3, straight lines along the phase's slope. L2 / L1: one spacing over the one before; halves: the middle spacing of one half of a window over the other's; ruler: single turns told to half a turn by the window's own best rate.
+
+| | L2 / L1, 10/50/90 % | halves, 50/90 % | ruler |
+|---|---|---|---|
+| pressed, by its exact turns (48) | .69 / 1.05 / 1.73 | 1.18 / 1.36 | .82 |
+| frayed, by its exact turns (48) | .70 / 1.05 / 1.69 | 1.20 / 1.42 | .83 |
+| by WSM v3: pressed (14) | .71 / 1.01 / 1.45 | 1.10 / 1.35 | .91 |
+| frayed (24) | .69 / 1.02 / 1.48 | 1.13 / 1.35 | .89 |
+| the old generator's (24) | .60 / .98 / 1.60 | 1.22 / 1.55 | .86 |
+| real scrolls off the ladder, 8 to 10 um (69) | .55 / .94 / 1.54 | 1.21 / 1.74 | .83 |
+| the ladder's `r1`, `r2` | .47 / .94 / 1.87, .41 / .92 / 2.10 | 1.25 / 1.44, 1.25 / 1.71 | .79, .72 |
+
+Ours are more even than real ones, by the only measure both have: a sheet much closer than the one before is rarer, and the two halves of a window differ less. The difference is moderate, and v3's mistakes on real CT would look the same as uneven spacing: the real figures are an upper bound.
+
+**`--near P`** shows the net only a part of that share of its training windows: within 20 to 80 voxels of a random point (a cube or a ball); beyond there is nothing or another window's CT, with a hard rim or one of 2 to 16 voxels, and nothing is asked for there. Without it the windows and the losses are the same to the last digit written.
 
 ## Boxes drawn while training
 

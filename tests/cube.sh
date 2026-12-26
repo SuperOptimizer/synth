@@ -54,6 +54,16 @@ for i in range(6):
     assert k.sum() > .5 * p.sum(), "the way is known in too few places"; assert abs(np.trace(F) - 1).max() < 1e-3 and np.percentile(nn, 99) < .02, "the way leaves the sheet"; W.append(((al > .5) == (d > 0)).mean()); assert np.percentile(np.minimum(al, 1 - al), 90) < .1, "neither round nor along"
 print("windows: the fibres' way right in", " ".join(f"{100 * x:.0f}" for x in W), "% of places"); assert min(W) > .97
 EOF
+# only a part of a window shown: there it is the same window, beyond it nothing is asked for
+out/cube dump $T/l $T/d5 6 --side 64 --near 1 > /dev/null
+"$P" - $T/d1 $T/d5 << 'EOF'
+import sys, numpy as np
+H = 32; F = []; void = 0; other = 0
+for i in range(6):
+    g = lambda D, k, t, s: np.fromfile(f"{sys.argv[D]}/w{i:02d}.{k}", t).reshape(s); w, v = (g(D, "w.f32", "f4", (H,) * 3) for D in (1, 2)); c, e = (g(D, "ct.u8", "u1", (2 * H,) * 3) for D in (1, 2)); t, u = (g(D, "t.f32", "f4", (H,) * 3) for D in (1, 2)); k = v > 0; q = g(2, "q.f32", "f4", (6,) + (H,) * 3)
+    assert (w[k] == v[k]).all() and np.ptp((t - u)[k]) < 1e-3, "another window with --near"; K = k.repeat(2, 0).repeat(2, 1).repeat(2, 2); d = (c != e) & K; assert not d.any(), "the part shown is not the window's"; F.append(k.sum() / (w > 0).sum()); n = (e == 0).mean() - (c == 0).mean(); void += n > .2; other += n < .05
+print("windows shown in part: shares", " ".join(f"{x:.2f}" for x in F), f"; nothing beyond in {void}, another window in {other}"); assert max(F) < .75 and min(F) > .002 and void and other
+EOF
 # 3. from random weights: learns wound sheets and unrolls one it has not seen
 out/cube train $T/l $T/n --side 64 --w 8 --att 2 --steps 300 --lr 2e-3 --warmup 20 --workers 2 --val $T/vl --val-n 3 --val-every 300 > $T/train.log 2>&1 || { tail -5 $T/train.log; fail train; }
 grep "^val 300 net" $T/train.log; awk '/^val 300 net/ { for (i = 1; i <= NF; i++) if ($i == "right") { ok = $(i + 1) > .95; exit } } END { exit !ok }' $T/train.log || fail "the next sheet is not found"

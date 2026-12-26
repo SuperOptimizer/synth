@@ -1,6 +1,7 @@
 /* cube: the cube net. It learns to unroll from random weights on synthetic boxes alone (docs/interfaces.md; docs/nets.md) and writes its answers as max's `wsm tiles` does, so that max's tools/uw goes on from there.
 
-     cube train LIST OUT [--val LIST] [--steps 20000] [--lr 4e-4] [--batch 1] [--side 192] [--w 32] [--att 6] [--bridge 0|1: what comes up from a coarser level normalised] [--eps 1e-8: Adam's] [--way 0: .5 to have it learn the way the fibres run too] [--minutes M: stop and save after so long; the same command goes on] [--warmup 200]
+     cube train LIST OUT [--val LIST] [--steps 20000] [--lr 4e-4] [--batch 1] [--side 192] [--w 32] [--att 6] [--bridge 0|1: what comes up from a coarser level normalised] [--eps 1e-8: Adam's] [--way 0: .5 to have it learn the way the fibres run too] [--near 0: the share of windows of which only a part is shown]
+        [--minutes M: stop and save after so long; the same command goes on] [--warmup 200]
         [--scale .8,1.25] [--hard .5] [--touch 2] [--gap .2] [--circ .2] [--perm 1] [--grey 1] [--val-n 16] [--val-every 1000] [--save 1000] [--workers 4] [--seed 1] [--fixed N: the same N windows for ever]
         LIST: a box folder a line; or "scr FILE.scr [um [render's options]]": boxes of that scroll at random places, drawn by render (CUBE_RENDER, default out/render) while training:
         [--pool 64] boxes are kept (in CUBE_TMP, 90 MB each), and a new one drawn for every [--fresh 24] windows taken, [--round 8] in one run of render: the first step and the end wait for such a round
@@ -16,6 +17,8 @@
    ph (the sheet phase in turns, running on through the box, up to one constant and one sign), band (on a sheet's middle), sheet (papyrus), sure (its steps are right), Q (n n').
    The loss on ph (from max's src/wsmtrain.c, MIT, same owner): its differences 2, 6, 16 and 40 cells apart against the true ones, and itself less its mean, in the better of the two signs; a cell that touches
    the next sheet counts more, one without contrast (see) less, a gap a little.
+   --near P: of that share of windows only what lies within 20 to 80 voxels of a random point is the box (a cube or a ball, half of the times each); beyond there is nothing or, as often, another window's CT, at once or blended in over up to
+   16 voxels, and only what is the box is asked for. Without it a net takes one rate of turns from the whole window and lays it down everywhere (docs/nets.md, "The nets lay turns down like a ruler").
    --way W: a head of its own learns the way a layer's fibres run, as a line in space (f f', no sign), on papyrus only, with weight W. Across the pile it goes round, along, round, along: where the line inside a sheet is as dark as
    the line between two, it alone tells them apart. The truth is uv.f32's: on a sheet's inner side (w.f32 < 0) they run along u, on the outer along v. Only training and check use that head.
    The nets of this program never see a real scan while they learn: a box without a synthetic scroll's name, its seed and its exact turns is refused. */
@@ -44,6 +47,7 @@ static int isn(float x) { uint32_t u; memcpy(&u, &x, 4); return (u & 0x7fffffffu
 enum { M_PAP = 1, M_IN = 2, M_OUT = 4, M_FUSED = 8, M_PARTED = 16, M_CRUSHED = 32, M_FLAKE = 64, M_MISSING = 128 };
 static int64_t S = 192, H = 96, H3 = 96 * 96 * 96, S3 = 192 * 192 * 192;
 static double WAY;   /* over 0: the fibres' way is learnt too, with this weight */
+static double NEAR;   /* the share of windows of which only a part is shown */
 static int WID = 32, ATT = 6, BRIDGE;   /* BRIDGE 1: what comes up from a coarser level is normalised before it is added (see bridge()) */
 static void side(int64_t s) { if (s < 32 || s % 16 || s > 512) die("--side: a multiple of 16, 32 to 512", nullptr); S = s, H = s / 2, H3 = H * H * H, S3 = S * S * S; }
 
@@ -343,7 +347,30 @@ static int way(const float *uv, const int64_t e[3], const int64_t c[3], int64_t 
     for (int a = 0; a < 3; a++) f[a] /= r;
     return 1;
 }
-/* a random window of list q; aug: turned about, scaled, its greys changed. 0: made */
+/* the part of a window that is shown: within R voxels of c, by the largest of the three distances or (ball) the straight one; soft: over how many voxels what is beyond comes in; other: another window's CT, null: nothing */
+typedef struct { double c[3], R, soft; int ball; const uint8_t *other; } part;
+static double beyond(const part *p, double z, double y, double x)   /* voxels beyond its rim; under 0: inside */
+{
+    const double a = fabs(z - p->c[0]), b = fabs(y - p->c[1]), c = fabs(x - p->c[2]);
+    return (p->ball ? sqrt(a * a + b * b + c * c) : fmax(a, fmax(b, c))) - p->R;
+}
+static int make(win *w, int q, uint64_t seed, int aug, double conv);
+static int choose(part *p, uint64_t seed, int q, double conv)   /* 1: a part is to be shown */
+{
+    static _Thread_local win o;
+    uint64_t r = seed ^ 0x6e656172ull;
+    if (ru(&r) >= NEAR) return 0;
+    const double hi = fmin(80, .42 * (double)S), lo = fmin(20, hi / 2);
+    p->R = lo + ru(&r) * (hi - lo), p->ball = (int)(rn(&r) & 1), p->soft = rn(&r) & 1 ? 2 + 14 * ru(&r) : 0, p->other = nullptr;
+    for (int a = 0; a < 3; a++) p->c[a] = p->R + ru(&r) * ((double)(S - 1) - 2 * p->R);
+    if (rn(&r) & 1) {
+        if (!o.u) o = walloc(1);
+        for (int k = 0; make(&o, q, rn(&r) | 1ull << 63, 2, conv); k++) if (atomic_load(&STOP)) return 0; else if (k > 200) die("no windows with papyrus", nullptr);
+        p->other = o.u;
+    }
+    return 1;
+}
+/* a random window of list q; aug: turned about, scaled, its greys changed (2: and never shown in part). 0: made */
 static int make(win *w, int q, uint64_t seed, int aug, double conv)
 {
     uint64_t r = seed;
@@ -447,6 +474,13 @@ static int make(win *w, int q, uint64_t seed, int aug, double conv)
         }
         for (int a = 0; a < 3; a++) free(ix[a]), free(fx[a]);
         free(row);
+        part pt;
+        const int some = aug == 1 && NEAR > 0 && choose(&pt, seed, q, conv);
+        int64_t in = 0;
+        if (some) for (int64_t i = 0; i < S3; i++) {
+            const double d = beyond(&pt, (double)(i / (S * S)), (double)(i / S % S), (double)(i % S)), f = d < pt.soft ? d / pt.soft : 1;
+            if (d > 0) w->u[i] = (uint8_t)(w->u[i] + f * ((pt.other ? pt.other[i] : 0) - w->u[i]) + .5);
+        }
         /* labels */
         const int64_t hs[3] = {eh[1] * eh[2], eh[2], 1};
         double mt = 0, sw = 0, gr[3] = {0};
@@ -468,7 +502,7 @@ static int make(win *w, int q, uint64_t seed, int aug, double conv)
                 else v += (k >> 2 ? f[0] : 1 - f[0]) * (k >> 1 & 1 ? f[1] : 1 - f[1]) * (k & 1 ? f[2] : 1 - f[2]) * u;
             }
             if (!ok) v = v0;
-            const int m = mk[j], seen = w->u[(2 * z * S + 2 * y) * S + 2 * x] > 0, has = !isn(v0) && !(m & M_FLAKE), pap = m & M_PAP && !(m & M_MISSING), tch = pap && m & (M_IN | M_OUT);
+            const int m = mk[j], shown = !some || beyond(&pt, 2 * (double)z + .5, 2 * (double)y + .5, 2 * (double)x + .5) <= -.87 /* all eight voxels */, seen = shown && w->u[(2 * z * S + 2 * y) * S + 2 * x] > 0, has = !isn(v0) && !(m & M_FLAKE), pap = m & M_PAP && !(m & M_MISSING), tch = pap && m & (M_IN | M_OUT);
             const float sf = (float)see[j] / 255, fr = has ? v - rintf(v) : 0;
             w->t[i] = has ? v : 0, w->pap[i] = (uint8_t)(has && pap && seen && see[j] >= 32), w->tch[i] = (uint8_t)tch;
             w->w[i] = !has || !seen ? 0 : pap ? sf * (float)((tch ? TOUCH : 1) * (m & M_CRUSHED ? .5 : 1)) : (float)GAP * sf;
@@ -487,6 +521,7 @@ static int make(win *w, int q, uint64_t seed, int aug, double conv)
                 if (w->wf[i] > 0) for (int a = 0; a < 3; a++) b3[a] = fl >> a & 1 ? -fb[pm[a]] : fb[pm[a]];
                 w->f[i] = b3[0] * b3[0], w->f[H3 + i] = b3[1] * b3[1], w->f[2 * H3 + i] = b3[2] * b3[2], w->f[3 * H3 + i] = b3[0] * b3[1], w->f[4 * H3 + i] = b3[0] * b3[2], w->f[5 * H3 + i] = b3[1] * b3[2];
             }
+            in += shown;
             if (w->pap[i]) { np++; for (int a = 0; a < 3; a++) gr[a] += nn[a] / 127; }
             mt += (double)w->w[i] * w->t[i], sw += w->w[i];
         }
@@ -496,6 +531,7 @@ static int make(win *w, int q, uint64_t seed, int aug, double conv)
         const double al = (.33 * gr[0] + .56 * gr[1] + .76 * gr[2]) / (double)(np ? np : 1), pr = conv * 4 * fmin(2 * fabs(al), 1);
         w->pen[0] = (float)(al < 0 ? pr : 0), w->pen[1] = (float)(al < 0 ? 0 : pr);
         stats(w->u, S3, w->ms);
+        if (some) np = np * (H3 / 20 + 1) / (in / 20 + 1);
     }
     free(ct), free(mk), free(see), free(nv), free(ph), free(T), free(uv), free(dp);
     return rc || np < H3 / 20;   /* (the axis inside, or nearly empty: draw again) */
@@ -652,8 +688,9 @@ static losses loss(const outs *o, const win *w, int64_t B, const float *circ)
 
 /* ---- the scores ---- */
 /* a phase against the true turns, on pairs of sound papyrus along the axes, 12, 32, 64 and 128 voxels apart: the share over half a turn off; of pairs over .75 of a turn apart, 12 voxels, the share within a half,
-   all and those that touch; and the turns kept 32 voxels on */
-enum { J_N, J_OFF = 4, J_NEXT = 8, J_RIGHT, J_TN, J_TR, J_T, J_P, J_W, J_BI, J_BU, J_ANG, J_NA, J_LOSS, J_WAY, J_NW, NJ };
+   all and those that touch; and the turns kept 32 voxels on. odd: from every seventh cell of papyrus straight along the normal to where the turn has changed by one: only where that way is over 1.3 times the window's own mean spacing (wide)
+   or under 1 / 1.3 of it (tight), the share within half a turn. A net that lays down one rate of turns over the window does no better there than distance alone */
+enum { J_N, J_OFF = 4, J_NEXT = 8, J_RIGHT, J_TN, J_TR, J_T, J_P, J_W, J_BI, J_BU, J_ANG, J_NA, J_LOSS, J_WAY, J_NW, J_TI, J_TIR, J_WI, J_WIR, NJ };
 static const int JD[4] = {6, 16, 32, 64};
 /* ph null: plain distance: a pair's way along the mean of its two true normals, times the box's best one number of turns a voxel */
 static void judge(const float *ph, const win *w, double o[NJ])
@@ -679,12 +716,35 @@ static void judge(const float *ph, const win *w, double o[NJ])
         if (k == 0 && fabs(dt) > .75) { const int t = w->tch[i] | w->tch[j]; o[J_NEXT]++, o[J_RIGHT] += e < .5, o[J_TN] += t, o[J_TR] += t && e < .5; }
         if (k == 1 && fabs(dt) > 1) o[J_T] += fabs(dt), o[J_P] += dt < 0 ? -dp : dp;
     }
+    for (int64_t i = 3; i < H3; i += 7) {
+        const double n[3] = {w->n[3 * i], w->n[3 * i + 1], w->n[3 * i + 2]}, l = sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+        if (!w->pap[i] || l < 60) continue;
+        const int64_t c[3] = {i / st[0], i / H % H, i % H};
+        int64_t j = i, b = i;
+        double r = 1;
+        for (; r < 30; r += .5) {   /* cells */
+            int64_t q[3];
+            int in = 1;
+            for (int a = 0; a < 3; a++) q[a] = llrint((double)c[a] + r * n[a] / l), in &= q[a] >= 0 && q[a] < H;
+            if (!in) { r = 99; break; }
+            j = q[0] * st[0] + q[1] * H + q[2];
+            if (!w->pap[j] && !(w->w[j] > 0)) { r = 99; break; }
+            if (fabs(w->t[j] - w->t[i]) >= 1) break;
+            b = j;
+        }
+        if (r >= 30 || b == i) continue;
+        const double d0 = fabs(w->t[b] - w->t[i]), d1 = fabs(w->t[j] - w->t[i]), L = r - .5 * (d1 - 1) / fmax(d1 - d0, 1e-6), x = L * fabs(dens), dt = w->t[j] - w->t[i], dp = ph ? hand * (ph[j] - ph[i]) : L * dens;
+        if (d1 > 1.4 || (x < 1.3 && x > 1 / 1.3)) continue;
+        const int ok = fabs(dp - (ph ? dt : dt < 0 ? -1 : 1)) < .5;
+        if (x < 1) o[J_TI]++, o[J_TIR] += ok; else o[J_WI]++, o[J_WIR] += ok;
+    }
 }
 static void row(FILE *f, int64_t step, const char *nm, const double *o)
 {
-    char l[600];
+    char l[700];
     snprintf(l, sizeof l, "%s %lld %-9s boxes %2.0f loss %.4f | over 1/2 turn off at 12 32 64 128 voxels %.4f %.4f %.4f %.4f | next sheet right %.4f touching %.4f | turns kept %.3f | papyrus IoU %.3f normals off %.1f deg\n", f ? "val" : "check", (long long)step, nm, o[J_W], o[J_LOSS] / o[J_W],
              o[J_OFF] / fmax(o[J_N], 1), o[J_OFF + 1] / fmax(o[J_N + 1], 1), o[J_OFF + 2] / fmax(o[J_N + 2], 1), o[J_OFF + 3] / fmax(o[J_N + 3], 1), o[J_RIGHT] / fmax(o[J_NEXT], 1), o[J_TR] / fmax(o[J_TN], 1), o[J_P] / fmax(o[J_T], 1e-9), o[J_BI] / fmax(o[J_BU], 1), o[J_ANG] / fmax(o[J_NA], 1));
+    snprintf(l + strlen(l) - 1, sizeof l - strlen(l), " | odd %.4f tight %.4f wide %.4f\n", (o[J_TIR] + o[J_WIR]) / fmax(o[J_TI] + o[J_WI], 1), o[J_TIR] / fmax(o[J_TI], 1), o[J_WIR] / fmax(o[J_WI], 1));
     if (o[J_NW] > 0) snprintf(l + strlen(l) - 1, sizeof l - strlen(l), " | fibres' way off %.1f deg\n", o[J_WAY] / o[J_NW]);
     fputs(l, stdout);
     if (f) fputs(l, f), fflush(f);
@@ -831,7 +891,7 @@ static int cmd_train(int argc, char **argv)
     for (int i = 4; i < argc; i += 2) {
         const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : nullptr;
         if (!v) die("no value for", a);
-        const struct { const char *n; double *d; int64_t *l; int *i; } O[] = {{"--steps", .l = &STEPS}, {"--lr", .d = &lr}, {"--batch", .l = &BATCH}, {"--side", .l = &sd}, {"--w", .i = &WID}, {"--att", .i = &ATT}, {"--bridge", .i = &BRIDGE}, {"--eps", .d = &eps}, {"--way", .d = &WAY}, {"--minutes", .d = &mins},
+        const struct { const char *n; double *d; int64_t *l; int *i; } O[] = {{"--steps", .l = &STEPS}, {"--lr", .d = &lr}, {"--batch", .l = &BATCH}, {"--side", .l = &sd}, {"--w", .i = &WID}, {"--att", .i = &ATT}, {"--bridge", .i = &BRIDGE}, {"--eps", .d = &eps}, {"--way", .d = &WAY}, {"--near", .d = &NEAR}, {"--minutes", .d = &mins},
             {"--warmup", .l = &warm}, {"--hard", .d = &HARD}, {"--touch", .d = &TOUCH}, {"--gap", .d = &GAP}, {"--circ", .d = &CIRC}, {"--perm", .i = &PERM}, {"--grey", .i = &GREY}, {"--val-n", .i = &VN}, {"--val-every", .l = &ve},
             {"--save", .l = &save}, {"--workers", .i = &nw}, {"--fixed", .i = &FIXED}, {"--pool", .i = &NPOOL}, {"--fresh", .i = &FRESH}, {"--round", .i = &ROUND}, {"--wd", .d = &wd}, {"--ema", .d = &ema}};
         size_t k = 0;
@@ -851,7 +911,7 @@ static int cmd_train(int argc, char **argv)
     snprintf(p, sizeof p, "%s/net.txt", out);
     FILE *f = fopen(p, "w");
     if (!f) die("cannot write", p);
-    fprintf(f, "w %d\natt %d\nbridge %d\nway %g\nside %lld\nsteps %lld\ntrained on %d synthetic boxes or scrolls: %s\n", WID, ATT, BRIDGE, WAY, (long long)S, (long long)STEPS, NB[0], argv[2]), fclose(f);
+    fprintf(f, "w %d\natt %d\nbridge %d\nway %g\nnear %g\nside %lld\nsteps %lld\ntrained on %d synthetic boxes or scrolls: %s\n", WID, ATT, BRIDGE, WAY, NEAR, (long long)S, (long long)STEPS, NB[0], argv[2]), fclose(f);
     snprintf(p, sizeof p, "%s/last.nwc", out), snprintf(nn, sizeof nn, "%s/net.nwc", out);
     for (int i = 0; i < NQ; i++) WQ[i].w = walloc(BATCH), atomic_store(&WQ[i].left, (int)BATCH);
     if (VN) valwins(1);
@@ -957,7 +1017,7 @@ static void opts(int argc, char **argv, int i0, int *vn)
     int64_t sd = 192;
     for (int i = i0; i < argc; i += 2) {
         if (i + 1 >= argc) die("no value for", argv[i]);
-        if (!strcmp(argv[i], "--val-n")) *vn = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--side")) sd = atoll(argv[i + 1]); else if (!strcmp(argv[i], "--w")) WID = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--att")) ATT = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--way")) WAY = atof(argv[i + 1]); else die("option", argv[i]);
+        if (!strcmp(argv[i], "--val-n")) *vn = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--side")) sd = atoll(argv[i + 1]); else if (!strcmp(argv[i], "--w")) WID = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--att")) ATT = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--way")) WAY = atof(argv[i + 1]); else if (!strcmp(argv[i], "--near")) NEAR = atof(argv[i + 1]); else die("option", argv[i]);
     }
     side(sd);
 }
