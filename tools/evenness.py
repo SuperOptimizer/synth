@@ -2,6 +2,8 @@
 evenness.py dump LABEL DIR..            the same for windows as training sees them (folders of `cube dump`), and how thick papyrus is where sheets touch: a turn's width there, voxels
 evenness.py tiles LABEL TILES..         the same by a net's phase (folders of `cube tiles` or `wsm tiles`), for real boxes, where nothing else is known: a net that counts wrongly or smoothly gives wrong or smooth
     spacings, so run it on drawn boxes too and compare that with their truth
+evenness.py thick MAX BOX..             papyrus a turn, voxels, in each drawn box: its volume over the sheets' area. Prints the boxes up to MAX, for a list to train on, and tells of the others on the error stream. Real pressed sheets
+    are up to 17 at 9.6 um; a box of 24 was read by every net, WSM v3 too, as if each sheet were two
 From random places a straight line along the phase's slope: L1 to where it has grown by one turn, L2 for the turn after that.
     neighbours   L2 / L1, 10/50/90 %            spread   L1 over the window's middle L1, 10/90 %, the middle over windows
     halves       the middle L1 in one half of a window over that in the other, larger over smaller, the largest of the three ways to halve it: the middle and the 90 % over windows
@@ -32,6 +34,8 @@ def drawn(b):
     n = np.array([int(x) for x in [l.split()[1:4] for l in open(b + "/box.txt") if l.startswith("n ")][0]]) // 2; o = (n - H) // 2; s = tuple(slice(a, a + H) for a in o); ph = np.memmap(b + "/ph.f32", "<f4", "r", shape=tuple(n))[s]; T = np.memmap(b + "/T.f32", "<f4", "r", shape=tuple(n))[s]; m = np.memmap(b + "/m.u8", "u1", "r", shape=tuple(n))[s]
     # T runs on but turns with the angle, by at most 1 / (2 pi r) a voxel: far less than a sheet's slope away from the core
     return window(np.array(T), (np.array(m) & 1 > 0) & np.isfinite(np.array(ph)), 1)
+def thick(b):
+    n = tuple(int(x) // 2 for x in [l.split()[1:4] for l in open(b + "/box.txt") if l.startswith("n ")][0]); m = np.fromfile(b + "/m.u8", "u1").reshape(n) & 1 > 0; g = np.sqrt((np.stack(np.gradient(np.fromfile(b + "/T.f32", "<f4").reshape(n))) ** 2).sum(0)); ok = (g > 1 / 60) & (g < .5); return 2 * m[ok].sum() / max(g[ok].sum(), 1e-9)
 def dumped(f):
     p = f[:-7]; t = np.fromfile(p + ".t.f32", "<f4"); h = round(len(t) ** (1 / 3)); s = (h,) * 3; t = t.reshape(s); g = lambda k, d: np.fromfile(f"{p}.{k}", d).reshape(s); pap = g("pap.u8", "u1") > 0; ph = np.where(pap | (g("w.f32", "<f4") > 0), t, np.nan); r = window(ph, pap, 1)
     if not r: return None
@@ -40,7 +44,13 @@ def tile(f):
     b = np.fromfile(f, np.uint8); h = round((len(b) / 4) ** (1 / 3)); ph = b[:2 * h ** 3].view("<i2").reshape(h, h, h).astype("f4") / 2048; fg = b[2 * h ** 3:].reshape(2, h, h, h); on = fg[1] if set(np.unique(fg[1][::7])) <= {0, 1, 255} else fg[0]; return window(gaussian_filter(ph, .7), on > 0, 1)
 if __name__ == "__main__":
     a = sys.argv[1:]
-    if len(a) < 3 or a[0] not in ("truth", "tiles", "dump"): sys.exit(__doc__)
+    if len(a) < 3 or a[0] not in ("truth", "tiles", "dump", "thick"): sys.exit(__doc__)
+    if a[0] == "thick":
+        with Pool(int(os.environ.get("NP", 8))) as p: X = p.map(thick, a[2:])
+        for b, x in zip(a[2:], X):
+            if x <= float(a[1]): print(b)
+            else: print(f"left out, {x:.1f} voxels of papyrus a turn: {b}", file=sys.stderr)
+        print(f"{len(X)} boxes, papyrus a turn 10/50/90 % " + "/".join(f"{x:.1f}" for x in np.percentile(X, [10, 50, 90])) + f", {sum(x > float(a[1]) for x in X)} left out", file=sys.stderr); sys.exit()
     L = a[2:] if a[0] == "truth" else [f for d in a[2:] for f in sorted(glob.glob(d + ("/t*.bin" if a[0] == "tiles" else "/w*.tb.f32")))]
     with Pool(int(os.environ.get("NP", 8))) as p: X = [x for x in p.imap({"truth": drawn, "tiles": tile, "dump": dumped}[a[0]], L) if x]
     if not X: sys.exit("no window with sheets enough")
