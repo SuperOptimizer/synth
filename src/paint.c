@@ -8,7 +8,7 @@
      paint styles FILE                        the styles a net knows
    --whole 1: the box is one tile. No overlaps to pay for, so several times cheaper for boxes of 256^3 cut out for training; neighbours then only nearly agree. Sides: multiples of 16
    STYLE: a style's name as in data/painter.tsv; or SCROLL or SCROLL:SCANNER, freely mixed; or any
-   DIR of the training: a folder a box, STYLE_rRANK, as `realbox.py painter` fetches them
+   DIR of the training: a folder a box, STYLE_rRANK, as `realbox.py painter` fetches them. Every scroll of the list gives the same share of the patches, whatever number of scans and boxes it has
 
    A diffusion net learns p(real CT | R(real CT), style); in use it is given R(simple render). R keeps where papyrus and air are and drops everything finer:
      a = (grey - air) / (papyrus - air), clipped; smoothed by .8 voxels; an S curve of steepness k about the middle grey; smoothed by s voxels; a little noise.
@@ -18,13 +18,16 @@
    The noise e at a voxel is a function of (seed, the voxel's place in the scroll), tiles lie on a lattice fixed in the scroll, and the net has no statistics over a tile: a tile that two boxes share
    whole comes out the same in both. */
 #include <math.h>
+#include <fcntl.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <time.h>
+#include <unistd.h>
 #include "nt.h"
 #include "nt_data.h"
 
@@ -284,6 +287,17 @@ static uint8_t *slurp(const char *path, size_t n)
     return b;
 }
 static void spit(const char *path, const void *b, size_t n) { FILE *f = fopen(path, "wb"); if (!f || fwrite(b, 1, n, f) != n || fclose(f)) die("cannot write", path); }
+static int MAPPED;   /* 1: a box's picture is mapped, not read: many boxes, more than the memory holds */
+static uint8_t *mapped(const char *path, size_t n)
+{
+    const int f = open(path, O_RDONLY);
+    struct stat sb;
+    if (f < 0 || fstat(f, &sb) || (size_t)sb.st_size < n) die("cannot read, or too short", path);
+    void *b = mmap(nullptr, n, PROT_READ, MAP_SHARED, f, 0);
+    if (b == MAP_FAILED) die("cannot map", path);
+    close(f);
+    return b;
+}
 static box box_load(const char *dir)
 {
     box b = {0};
@@ -302,7 +316,7 @@ static box box_load(const char *dir)
     if (at && b.text[at - 1] != '\n') strcat(b.text, "\n");
     if (b.n[0] < 1 || b.n[1] < 1 || b.n[2] < 1 || b.um <= 0) die("box.txt lacks n or um", p);
     snprintf(p, sizeof p, "%s/ct.u8", dir);
-    b.ct = slurp(p, (size_t)(b.n[0] * b.n[1] * b.n[2]));
+    b.ct = (MAPPED ? mapped : slurp)(p, (size_t)(b.n[0] * b.n[1] * b.n[2]));
     return b;
 }
 /* the greys of air and papyrus, from a histogram of the smoothed picture (so that noise does not widen it): Otsu's cut; papyrus: the median above it; air: the lowest three thousandths, which is air also
@@ -363,7 +377,7 @@ static void qt_init(void)
 }
 static inline float qg(uint64_t b) { const int i = (int)(b & 4095); return QT[i] + (QT[i + 1] - QT[i]) * (float)(b >> 12 & 511) * (1.f / 512); }
 
-typedef struct { uint8_t *u; int64_t n[3]; int s, c; double air, pap; } vol;
+typedef struct { uint8_t *u; int64_t n[3]; int s, c; double air, pap, wt; } vol;   /* wt: the share of the patches cut from it */
 static struct { vol *v; int n; double tot; } DV;
 static struct { int B, P, codec; uint64_t seed; } TR;
 typedef struct { float *x, *c, *w, *e, *rp, *ss, *sc; int64_t step; } batch;
@@ -378,7 +392,7 @@ static void sample(void *cx, int64_t i)   /* sample i of a step: a function of (
     rng r = {mix(TR.seed ^ mix((uint64_t)b->step * 1000003u + (uint64_t)i + 1))};
     double pick = ru(&r) * DV.tot;
     int q = 0;
-    while (q + 1 < DV.n && (pick -= (double)DV.v[q].n[0] * (double)DV.v[q].n[1] * (double)DV.v[q].n[2]) > 0) q++;
+    while (q + 1 < DV.n && (pick -= DV.v[q].wt) > 0) q++;
     const vol *v = &DV.v[q];
     int64_t o[3];
     for (int d = 0; d < 3; d++) o[d] = (int64_t)(ru(&r) * (double)(v->n[d] - P + 1));
@@ -484,7 +498,9 @@ static void list_load(const char *path, const char *data)   /* data/painter.tsv:
         char q[2100];
         snprintf(q, sizeof q, "%s/box.txt", p);
         if (stat(q, &sb)) { gone++; continue; }
+        MAPPED = 1;
         const box b = box_load(p);
+        MAPPED = 0;
         if (strstr(b.text, "PHerc0332")) die("PHerc0332 is the test scroll", p);
         scanner_of(col[c[2]], col[c[3]], sc);
         vol v = {.u = b.ct, .n = {b.n[0], b.n[1], b.n[2]}, .s = intern(ST.s, &ST.ns, col[c[1]]), .c = intern(ST.c, &ST.nc, sc)};
@@ -502,6 +518,11 @@ static void list_load(const char *path, const char *data)   /* data/painter.tsv:
     for (int k = 0; k < ST.nk; k++) greys(hist[k], &ST.k[k].air, &ST.k[k].pap), printf("%s (%s, %s): air %.0f papyrus %.0f\n", ST.k[k].nm, ST.s[ST.k[k].s].nm, ST.c[ST.k[k].c].nm, ST.k[k].air, ST.k[k].pap);
     for (int i = 0; i < DV.n; i++) DV.v[i].air = ST.k[vk[i]].air, DV.v[i].pap = ST.k[vk[i]].pap;
     printf("%d boxes (%d more in the list are not there), %.2f billion voxels, %d styles, %d scrolls, %d scanners\n", DV.n, gone, DV.tot / 1e9, ST.nk, ST.ns, ST.nc);
+    /* every scroll gives as many patches as any other, however many scans and boxes it has; within a scroll by voxels */
+    double sv[MAXSTY] = {0};
+    for (int i = 0; i < DV.n; i++) DV.v[i].wt = (double)DV.v[i].n[0] * (double)DV.v[i].n[1] * (double)DV.v[i].n[2], sv[DV.v[i].s] += DV.v[i].wt;
+    DV.tot = 0;
+    for (int i = 0; i < DV.n; i++) DV.v[i].wt /= sv[DV.v[i].s], DV.tot += DV.v[i].wt;
     free(hist), free(vk);
 }
 static int cmd_train(void)

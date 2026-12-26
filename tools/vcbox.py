@@ -1,7 +1,7 @@
 """vcbox.py ZARR LEVEL Z Y X NZ NY NX OUT [--threads N (6)]: a box of a volcomp zarr on dl.ash2txt.org as a small zarr of its own, its 128^3 chunks copied as stored
 (nt_arr reads it; tools/box.sh makes it raw). ZARR: SCROLL/volumes/NAME.zarr under the server's community-uploads/forrest/volcomp. The box is in that level's voxels
 and is widened to whole chunks; OUT/box.txt says where it lies. REFUSED: a box that touches the 3D Ink Detection Prize's reserved regions (the highest-z third of the 13
-Grand Prize volumes and every other scan of those scrolls), PHerc0332 (the test scroll; --test allows it) and the DLS scans of the first five scrolls."""
+Grand Prize volumes and every other scan of those scrolls), PHerc0332 (the test scroll; --test allows it) and the DLS scans of the first five scrolls, but for one: PHerc0172 in its new reconstruction, released for training by the project's owner."""
 import json, os, struct, sys, threading, time, urllib.error, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 B = "https://dl.ash2txt.org/community-uploads/forrest/volcomp/"
@@ -12,6 +12,7 @@ GP = {"PHerc0125": ("20250821151825", 13893), "PHerc0191": ("20250821151635", 12
 def allowed(z, lv, z1, test):
     s, v = z.split("/")[0], z.split("/")[-1]
     if s in GP and (not v.startswith(GP[s][0]) or z1 << lv > GP[s][1]): return "reserved by the prize"
+    if s == "PHerc0172" and v.startswith("20261206143101-7.910um-53keV-vctomo"): return None
     if s in ("PHercParis4", "PHercParis3", "PHerc0332", "PHerc1667", "PHerc0172") and not any(k in v for k in ("0.2m-78keV", "0.2m-137keV", "0.2m-59keV", "11.0m-")): return "a DLS scan, or not known to be an ESRF one"
     if s == "PHerc0332" and not test: return "the test scroll"
 def get(u, a=None, n=None):

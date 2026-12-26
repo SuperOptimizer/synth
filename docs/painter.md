@@ -27,7 +27,7 @@ faces do not count in the training loss, so the net does not learn to draw them.
 
 ## Training
 
-    python tools/realbox.py painter 6 DATA                          # data/painter.tsv through vcbox.py's rule
+    python tools/realbox.py painter --raw 6 DATA; python tools/realbox.py painter 6 DATA     # data/painter.tsv through vcbox.py's rule: the open raw scans, then what is not open there as volcomp copies
     out/paint train --list data/painter.tsv --data DATA --out RUN --patch 96 --batch 8 --steps 40000 --lr 2e-4 --warm 1000 --save 1000 --threads 8
 
 - **Data:** the list's boxes of 8 .. 10.5 um: 211 boxes of 384^3, 36 styles, 31 scrolls; 12 GB, all held in memory. `--ranks 2` takes a third of it. `--um 2,2.6` for the 2.4 um painter later.
@@ -80,3 +80,9 @@ finds sheets by itself, which is less sure.
 - How far the look gets with the real training. The figures above are from minutes of it.
 - Whether what the net draws inside sheets (fibres, layers) is right where the simple render is plain: R of a plain sheet is plainer than R of any real one. More noise in R is the dial for it.
 - 2.4 um: nothing run.
+
+## All scrolls there are (26 December 2026)
+
+`data/painter.tsv` has boxes of 39 scrolls, every one that may be used: 46 have a 3D scan, out stay PHerc0332, the ladder's five and PHerc0500P2. New are the wrapped pieces PHerc0525, 1482p, 1585p, 1592p, 1756p and cass94snumero (boxes only where there is no wrapping), PHerc0608p, which is pressed nearly solid, PHercMAN5 with its bright filler (under a third of a box), and PHerc0172 in one reconstruction. Six boxes a scan, drawn by chance among the places that hold papyrus. Every scroll gives the same share of the training patches, whatever number of scans it has.
+
+`tools/looks.py` gives each drawn box a look of its own: every scroll as often as any other, in half of the boxes the papyrus of one scan and the scanner of another.
