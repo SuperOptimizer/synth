@@ -18,10 +18,12 @@ i=0; : > "$T/same"
 for s in A B C D; do for k in 1 2; do
   printf '%d\t%d\t%s_x\t%s\n' $((i / 2)) $((i % 2)) $s "$T/b/${s}_x_r$k" >> "$T/same"; done; i=$((i + 1)); done
 tr="--fold 0 --levels 1 --width 8 --patch 24 --batch 8 --steps 200 --say 100 --tests 8 --lr 3e-3"
-run() { o=$1 l=$2; shift 2; mkdir -p "$T/$o"; cp "$l" "$T/$o/list"; $C train "$l" --out "$T/$o/0" $tr "$@" > "$T/$o.log"; sed -n 's/^AUC: unseen \([0-9.]*\).*/\1/p' "$T/$o.log"; }
+run() { o=$1 l=$2; shift 2; mkdir -p "$T/$o"; cp "$l" "$T/$o/list"; $C train "$l" --out "$T/$o/0" "$@" $tr > "$T/$o.log"; sed -n 's/^AUC: unseen \([0-9.]*\).*/\1/p' "$T/$o.log"; }
 say() { awk -v a="$1" -v lo="$2" -v hi="$3" -v w="$4" 'BEGIN { print w, a; exit !(a >= lo && a <= hi) }'; }
 a=$(run bare "$T/same" --guard 0 --plant grey); say "$a" .8 1 "another gain and offset, guards off:"
 a=$(run kept "$T/same" --plant grey); say "$a" .3 .7 "the same, guards on:"; ok "it learns, and a mark in the grey is found without the guards and not with them"
+run whole "$T/same" --steps 40 > /dev/null; rm -f "$T/parts/0/state.nwc"; run parts "$T/same" --steps 40 --stop 13 > /dev/null; grep -q "stopped at step 13" "$T/parts.log"; run parts "$T/same" --steps 40 --stop 30 > /dev/null; run parts "$T/same" --steps 40 > /dev/null
+grep -q "goes on from step 30" "$T/parts.log"; cmp "$T/whole/0/critic.net" "$T/parts/0/critic.net"; [ ! -e "$T/parts/0/state.nwc" ]; ok "a training in three pieces ends in the same net, bit for bit"
 $C maps "$T/same" "$T/bare/maps" --net "$T/bare/0/critic.net" --fold 0 --patch 48 --draws 1 --plant grey > "$T/maps.log"
 $PY tools/critic.py score "$T/bare" | tee "$T/score.log"
 $PY - "$T" <<'X'

@@ -1,7 +1,7 @@
 /* critic.c: a small 3D net that says of every place of a CT box whether it is real papyrus or one of our drawings (docs/critic.md).
 
      critic train LIST --out DIR --fold K [--view ct|shape|grain|gap|body|coarse] [--levels 3] [--half 0] [--um 9.6] [--patch 64] [--batch 32] [--steps 4000] [--width 16] [--lr 1e-3] [--wd .02] [--seed 1]
-                  [--guard 1] [--plant WHAT,..] [--tests 24] [--threads 8]
+                  [--guard 1] [--plant WHAT,..] [--tests 24] [--threads 8] [--from NET] [--stop N: save all and end at step N; the same call again goes on]
      critic score LIST --net DIR/critic.net --out FILE [--fold K] [--tests 24]        the same places' answers by a net that is there; no --fold: every box of the list
      critic map BOX OUT --net DIR/critic.net [--draws 2] [--grey AIR,PAP]              OUT.f32: an answer (a logit, over 0: ours) every few voxels, then the share of papyrus at each; OUT.txt: how many, where, how far apart
      critic maps LIST DIR --net DIR/critic.net [--fold K]                              the same for every box of the fold
@@ -702,16 +702,24 @@ static int cmd_train(const char *list)
     balance(&b[0], 2000 / TR.B + 1);
     char nf[1200], lg[1200];
     snprintf(nf, sizeof nf, "%s/critic.net", out), snprintf(lg, sizeof lg, "%s/loss.tsv", out);
-    FILE *L = fopen(lg, "w");
+    /* a run in pieces: with --stop N it saves all of its state at step N and ends; the same call without it, or with a later stop, goes on from there. A step's windows are drawn from the seed and the step alone */
+    char st[1200], tm[1210];
+    struct stat sb;
+    int64_t at0 = 0;
+    const int64_t stop = (int64_t)optd("--stop", 0);
+    snprintf(st, sizeof st, "%s/state.nwc", out), snprintf(tm, sizeof tm, "%s.tmp", st);
+    if (!stat(st, &sb)) { if (nt_load_opt(st, &o)) die("cannot read", st); at0 = o.t, printf("goes on from step %lld\n", (long long)at0); }
+    if (at0 >= steps) die("already at its last step", st);
+    FILE *L = fopen(lg, at0 ? "a" : "w");
     if (!L) die("cannot write", lg);
     float *yo = xm((size_t)(TR.B * C3) * 4);
     enum { KEEP = 200000 };
     sw *run = xm(KEEP * sizeof *run); size_t nr = 0;
     double sl = 0, tl = now(), wait = 0; int nl = 0;
-    b[0].step = 0, fill(&b[0]);
+    b[at0 & 1].step = at0, fill(&b[at0 & 1]);
     const int say = (int)optd("--say", 250);
     const int64_t s5[5] = {TR.B, 1, TR.P, TR.P, TR.P}, sc[5] = {TR.B, 1, C, C, C}, s1[5] = {TR.B, 1, 1, 1, 1};
-    for (int64_t at = 0; at < steps; at++) {
+    for (int64_t at = at0; at < steps; at++) {
         batch *q = &b[at & 1], *nx = &b[(at + 1) & 1];
         pthread_t th;
         nx->step = at + 1, pthread_create(&th, nullptr, fill, nx);
@@ -747,8 +755,15 @@ static int cmd_train(const char *list)
             sl = wait = 0, nl = 0, nr = 0, tl = now();
         }
         if ((at + 1) % (steps / 4) == 0 && at + 1 < steps) { const double a = score(ema, fold, 1, 6, 99, nullptr); printf("  not seen: %.4f\n", a), fprintf(L, "# %lld unseen %.4f\n", (long long)at + 1, a), fflush(stdout), tl = now(); }
+        if (at + 1 == stop && stop < steps) {
+            if (nt_save_opt(tm, &o)) die("cannot write", tm);
+            remove(st);
+            if (rename(tm, st)) die("cannot write", st);
+            printf("stopped at step %lld, state saved\n", (long long)stop), fclose(L);
+            return 0;
+        }
     }
-    net_save(nf, ema, steps);
+    net_save(nf, ema, steps), remove(st);
     char p[1300];
     snprintf(p, sizeof p, "%s/unseen.f32", out);
     const double a = score(ema, fold, 1, per, 4711, p);
