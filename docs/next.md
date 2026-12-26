@@ -288,6 +288,20 @@ Order: `simple`, `frayed`, `old`, `painted`, each as soon as its boxes are there
         - *What counts as moved* (17:09 UTC, before the reading): of the broad shades their strength at 30, 60 and 120 um, not how far they carry on along the sheet. On the first 8 boxes the strength is as before (.040 .071 .077 for .039 .070 .076), but at .6 mm on they are less alike (.007 for .066); that is the slant itself, for it is measured along the sheet.
         - **And v3 itself** (added 16:52 UTC, still before any net has read a slanted box). In solid places it has 1.8 % wrong on the boxes as they are and 15 % on real ones, a gap of 13 points. At 100 um per mm our ground counts as *nearly as hard as real* if v3 gets worse by at least two thirds of that gap: 9 points, to 11 % or more. If it gets worse by under 3 points, or by less than two errors, the slant may explain why our nets fail, not why v3 does, and something else is missing too. Between the two it explains a part, and the part is named. The expected +4.6 would be a third of the gap: by our own guess the slant alone does not make our ground as hard as the real one.
         - If part of the 15 % turns out to be the trace's error and not v3's (measured on `r3` to `r5` without new data, below), the gap shrinks by that part and the two thirds are taken of what is left.
+    - **Result (17:24 UTC): shown, and by far more than expected** (as long as broad shades and reduced lines turn out not to have moved; they are still being measured). 47 boxes, 6,550 solid and 12,250 loose ways, the same in all three drawings; wrong %, in brackets the rise over the boxes as they are:
+
+        | | solid: as is | 50 um per mm | 100 um per mm | loose: as is | 50 | 100 |
+        |---|---|---|---|---|---|---|
+        | layers lead off (96 um) | 8.7 | 19.1 | 37.6 (**`A` 28.9** +- 4.4) | 3.1 | 12.4 | 23.4 |
+        | ours | 11.2 | 22.8 (+11.5 +- 3.1) | **41.2 (+30.0 +- 4.3)** | 5.3 | 14.9 | 25.6 (+20.3 +- 4.2) |
+        | v3 | 1.8 | 3.5 (+1.7 +- 2.0) | **8.5 (+6.7 +- 2.6)** | 2.6 | 4.8 | 10.8 (+8.2 +- 3.2) |
+        | `rollsm-1` | 15.5 | 23.2 | 37.9 (+22.4 +- 5.4) | 10.8 | 18.1 | 27.5 |
+        | `drawnm-1` | 11.5 | 24.0 | 41.4 (+29.9 +- 5.0) | 5.1 | 15.2 | 26.4 |
+
+        - *At 100:* ours lose 1.04 +- .11 for a point of `A` (shown from .22), and 23.3 +- 3.7 points more than v3, .81 a point (shown from .11). 50 lies between none and 100. The seams over .47 stayed (35, 37, 37 %), and so did the turns counted.
+        - *Where the layers lead off* our nets are wrong in 70 % of the solid ways and v3 in 18; where they keep to the sheet 24 and 3. All five of our nets do it, whatever drawing they learned from. They have learned to follow the layers, because in every drawing so far that was right.
+        - *Our nets on this drawing* (41 % solid, 26 loose) are about as bad as on real scrolls (35 to 42 and 28 to 36 on `r3` to `r5`).
+        - *v3* gets worse by 6.7 +- 2.6 points, between the marks of 3 and 9: the slant explains a part of what makes real ground hard for it, about half of the 13 points. The other half is not in our drawing yet, or is in the judge.
     - *The size of the slant* is not taken from the ladder. It is measured on scrolls outside it, with traces that neither UFSM nor v3 made; how, is said here before the drawing that counts.
     - If shown, the slant goes into the drawing with a mark from those scrolls, and then `allm-1`. If refuted, `allm-1` as it is, once the seams' rule lets it.
 - **painted:** the painter over the frayed boxes, or over the simple ones if there are none; it is to be compared with the arm it was painted from.
