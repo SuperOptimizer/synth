@@ -7,7 +7,7 @@
      critic map BOX OUT --net DIR/critic.net [--draws 2] [--grey AIR,PAP]              OUT.f32: an answer (a logit, over 0: ours) every few voxels, then the share of papyrus at each; OUT.txt: how many, where, how far apart
      critic maps LIST DIR --net DIR/critic.net [--fold K]                              the same for every box of the fold
      critic view LIST OUT --n N [..]                                                  the first N windows as the net gets them, raw u8, for the eye
-     critic depth LIST PIECES OUT.tsv --net DIR/critic.net [--fold K] [--solid .95]   where in the sheet a drawn place gives itself away: the picture changed at one depth at a time (docs/critic.md)
+     critic depth LIST PIECES OUT.tsv --net DIR/critic.net [--fold K] [--solid .95] [--changes 5]   where in the sheet a drawn place gives itself away: the picture changed at one depth at a time (docs/critic.md)
      critic at LIST POINTS OUT.tsv --net DIR/critic.net                               the answer at given places. LIST: KIND FOLD SCAN BOXDIR; POINTS: BOXDIR Z Y X (voxels) and anything more; OUT: its lines with the answer and the share of papyrus behind them. --grey box: air and papyrus from the boxes' `grey` lines; --greys FILE: from a line a scan, SCAN AIR PAPYRUS (every command)
      critic selftest                                                                  its own checks, no files
 
@@ -78,10 +78,10 @@ static double rg(rng *r) { return qg(ri(r)); }
 static void smooth(float *a, float *t, int Q, double s)   /* a becomes a smoothed by s voxels, edges repeated; t: as much room */
 {
     if (s < .05) return;
-    float k[32];
+    float k[64];
     int r = (int)ceil(3 * s);
     double w = 0;
-    if (r > 15) die("smoothing too wide", nullptr);
+    if (r > 31) die("smoothing too wide", nullptr);
     for (int i = -r; i <= r; i++) w += exp(-.5 * i * i / (s * s));
     for (int i = -r; i <= r; i++) k[i + r] = (float)(exp(-.5 * i * i / (s * s)) / w);
     const int64_t P = (int64_t)Q * Q;
@@ -986,12 +986,25 @@ static void change(const float *v, const float *m1, const float *m2, const float
         o[i] = (uint8_t)(f + .5f);
     }
 }
-typedef struct { boxt *b; float *x, *ok, *sh; int first; } depthj;
+typedef struct { boxt *b; float *x, *ok, *sh; int at; const float *v, *m1, *m2, *w; uint8_t **u; double unit, (*say)[3]; } depthj;
 static void depth_window(void *c, int64_t i)
 {
     const depthj *j = c;
     const int64_t P3 = (int64_t)TR.P * TR.P * TR.P, C = cells_n(), C3 = C * C * C;
     const boxt *b = &j->b[i];
+    const int e = j->at + (int)i - 1;   /* -1: unchanged */
+    if (e < 0) for (size_t k = 0; k < (size_t)DQ * DQ * DQ; k++) j->u[i][k] = (uint8_t)j->v[k];
+    else {
+        change(j->v, j->m1, j->m2, j->w, e / NB, e % NB, (float)j->unit / 10, j->u[i]);
+        /* what was changed, and what the band looks like, over the piece's middle */
+        double q2 = 0, W = 0, gm = 0, fi = 0; int64_t nv = 0;
+        for (int z = DQ / 6; z < DQ * 5 / 6; z++) for (int q = DQ / 6; q < DQ * 5 / 6; q++) for (int x = DQ / 6; x < DQ * 5 / 6; x++) {
+            const size_t k = ((size_t)z * DQ + (size_t)q) * DQ + (size_t)x;
+            const double h = band_of(j->w + 8 * k, e % NB), d = (double)j->u[i][k] - j->v[k], fn = j->v[k] - j->m1[k];
+            q2 += d * d, nv++, W += h, gm += h * (j->m1[k] - b->air), fi += h * fn * fn;
+        }
+        j->say[i][0] = sqrt(q2 / (double)nv) / j->unit, j->say[i][1] = gm / W / j->unit, j->say[i][2] = sqrt(fi / W) / j->unit;
+    }
     double at[3];
     for (int d = 0; d < 3; d++) at[d] = ((double)(DQ - 1) - (double)(TR.P - 1) * TR.um / b->um) / 2;
     rng r = {mix((uint64_t)optd("--seed", 5))};   /* the same noise for every change */
@@ -1001,7 +1014,9 @@ static void depth_window(void *c, int64_t i)
 }
 static int cmd_depth(const char *list, const char *pieces, const char *out)
 {
-    enum { AT = 8 };
+    enum { AT = 12 };
+    const int DN = 1 + NB * (int)optd("--changes", 5);
+    if (DN < 1 + NB || DN > DV) die("--changes 1 .. 5: the first so many of grain, shade, both, up, down", nullptr);
     const int fold = (int)optd("--fold", -1);
     const float solid = (float)optd("--solid", .95);
     map_net(), list_load(list, fold);
@@ -1044,15 +1059,12 @@ static int cmd_depth(const char *list, const char *pieces, const char *out)
         for (int z = 0, i = 0; z < DQ / 4; z++) for (int q = 0; q < DQ / 4; q++) for (int x = 0; x < DQ / 4; x++, i++) one.z[i] = b->z[((z + o[0] / 4) * b->m[1] + q + o[1] / 4) * b->m[2] + x + o[2] / 4];
         const float unit = b->pap - b->air;
         double base = 0; int ns = 0;
-        for (int at = 0; at < DV; at += AT) {
-            const int m = DV - at < AT ? DV - at : AT;
-            for (int i = 0; i < m; i++) {
-                const int c = at + i - 1;   /* -1: unchanged */
-                change(v, m1, m2, w, c < 0 ? 0 : c / NB, c < 0 ? 0 : c % NB, c < 0 ? 0 : unit / 10, u[i]);
-                if (c < 0) for (size_t j = 0; j < N; j++) u[i][j] = (uint8_t)v[j];
-                B[i] = one, B[i].u = u[i];
-            }
-            pfor(m, depth_window, &J);
+        double sy[AT][3];
+        J.v = v, J.m1 = m1, J.m2 = m2, J.w = w, J.u = u, J.unit = unit, J.say = sy;
+        for (int at = 0; at < DN; at += AT) {
+            const int m = DN - at < AT ? DN - at : AT;
+            for (int i = 0; i < m; i++) B[i] = one, B[i].u = u[i];
+            J.at = at, pfor(m, depth_window, &J);
             for (int i = 0; i < m; i++) {
                 const int c = at + i - 1;
                 if (c < 0) {   /* what each place counts: its share of the mean; asked for seams: of the mean at seams less the mean at joints */
@@ -1071,15 +1083,7 @@ static int cmd_depth(const char *list, const char *pieces, const char *out)
                 double a = 0;
                 for (int j = 0; j < C3; j++) if (sel[j] != 0) a += (double)sel[j] * y[j];
                 if (c < 0) { base = a; continue; }
-                /* what was changed, and what the band looks like, over the piece's middle */
-                double q2 = 0, W = 0, gm = 0, fi = 0; int64_t nv = 0;
-                const int bd8 = c % NB;
-                for (int z = DQ / 6; z < DQ * 5 / 6; z++) for (int q = DQ / 6; q < DQ * 5 / 6; q++) for (int x = DQ / 6; x < DQ * 5 / 6; x++) {
-                    const size_t j = ((size_t)z * DQ + (size_t)q) * DQ + (size_t)x;
-                    const double h = band_of(w + 8 * j, bd8), d = (double)u[i][j] - v[j], fn = v[j] - m1[j];
-                    q2 += d * d, nv++, W += h, gm += h * (m1[j] - b->air), fi += h * fn * fn;
-                }
-                fprintf(g, "%s\t%s\t%d\t%d\t%.5f\t%.5f\t%.5f\t%.4f\t%.4f\n", strrchr(bd, '/') ? strrchr(bd, '/') + 1 : bd, CHANGES[c / NB], bd8, ns, base, a, sqrt(q2 / (double)nv) / unit, gm / W / unit, sqrt(fi / W) / unit);
+                fprintf(g, "%s\t%s\t%d\t%d\t%.5f\t%.5f\t%.5f\t%.4f\t%.4f\n", strrchr(bd, '/') ? strrchr(bd, '/') + 1 : bd, CHANGES[c / NB], c % NB, ns, base, a, sy[i][0], sy[i][1], sy[i][2]);
             }
             if (!ns) break;
         }

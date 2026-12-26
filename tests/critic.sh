@@ -54,6 +54,7 @@ os.makedirs(o + "/b", exist_ok=True); os.makedirs(o + "/l", exist_ok=True); np.c
 p.reshape(96, 2, 96, 2, 96, 2).mean((1, 3, 5)).astype("<f4").tofile(o + "/l/ph.f32"); np.broadcast_to((m * 127).round().astype("i1"), (96, 96, 96, 3)).tofile(o + "/l/n.i8")
 open(o + "/list", "w").write(f"1\t0\tflat\t{o}/b\n"); open(o + "/pieces", "w").write(f"{o}/b\t0,0,0\t{o}/l\n")
 X
+sed -i "s/^um 9.6/um 8.64/" "$T/sheet/b/box.txt"; $C depth "$T/sheet/list" "$T/sheet/pieces" "$T/sheet/d8.tsv" --net "$T/bare/0/critic.net" --patch 48 --solid .3 --changes 1 > "$T/depth8.log"; [ "$(wc -l < "$T/sheet/d8.tsv")" -eq 12 ]; ok "boxes of 8.64 um are read by depth too"; sed -i "s/^um 8.64/um 9.6/" "$T/sheet/b/box.txt"
 $C depth "$T/sheet/list" "$T/sheet/pieces" "$T/sheet/d.tsv" --net "$T/bare/0/critic.net" --patch 48 --solid .3 > "$T/depth.log"
 awk -F'\t' 'NR > 1 { v[$2, $3] = $7; m[$2, $3] = $8; k++ } END { print "seam", m["up", 4], "beside it", m["up", 3], m["up", 5], "middle", m["up", 0], "; changed by up", v["up", 0], v["up", 4], v["up", 8], ", grain", v["grain", 0]
   a = m["up", 3] - m["up", 5]; b = v["up", 0] - v["up", 4]; exit !(k == 55 && m["up", 4] < m["up", 3] - .1 && m["up", 0] > m["up", 3] + .1 && a * a < .0025 && b * b < 1e-5 && v["up", 0] > .025 && v["up", 0] < .033 && v["up", 8] > .09 && v["up", 8] < .11) }' "$T/sheet/d.tsv"; ok "the bands lie at their depth, and each is changed as much"

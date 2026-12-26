@@ -142,6 +142,7 @@ def depth(files, least=200):   # critic depth's files: how far the answer falls,
     print(f"{len(B)} pieces, {ax[0].max() + 1} scans, {ax[1].max() + 1} rolls; the unchanged answer {V[:, 0, 0, 1].mean():.2f} (over 0: ours), pieces {np.sort(V[:, 0, 0, 1]).round(1).tolist()}"); print(f"{'band: 0 the middle, 4 the seam':34s}" + "".join(f"{x:>9s}" for x in [*map(str, range(8)), "all", "3-5", "7-1"]))
     say("mean grey, air 0, papyrus 1", V[:, 0, :, 4].mean(0)); say("rms of the fine part", V[:, 0, :, 5].mean(0))
     for i, o in enumerate(O):
+        if np.isnan(fall[:, i]).any(): continue
         F, G = fall[:, i], V[:, i, :, 3]; say(f"{o}: the answer falls by", F.mean(0)); say("  error", [err(F[:, k]) for k in range(11)]); say("  grey changed", G.mean(0)); d = near(F) - mid(F); m = F[:, :8].mean(1); e = near(F).mean() / near(G).mean() - mid(F).mean() / mid(G).mean(); q = W @ np.stack([near(F), near(G), mid(F), mid(G)], 1)
         print(f"  the three bands at once: round the seam {F[:, 9].mean():.3f}, round the joint {F[:, 10].mean():.3f}, difference {(F[:, 9] - F[:, 10]).mean():+.3f} +- {err(F[:, 9] - F[:, 10]):.3f}")
         print(f"  round the seam {near(F).mean():.3f}, round the joint {mid(F).mean():.3f}, difference {d.mean():+.3f} +- {err(d):.3f}; mean of the bands {m.mean():.3f}; for a tenth of grey changed: seam {near(F).mean() / near(G).mean() / 10:.3f}, joint {mid(F).mean() / mid(G).mean() / 10:.3f}, difference {e / 10:+.3f} +- {float((q[:, 0] / q[:, 1] - q[:, 2] / q[:, 3]).std()) / 10:.3f}")

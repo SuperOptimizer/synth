@@ -272,6 +272,8 @@ Our unrolling nets find the sheets in our solid ground by something real ground 
 - **They go by the seams** if the answer falls more when `both` is done round the seam (bands 3 to 5) than round the joint (7, 0, 1), by over two errors (rolls and scans drawn anew) and 1.5 times or more, and still does when each fall is divided by how much grey was changed. **By the inside** the other way round. **Depth does not matter** if the difference with two errors to either side stays within a third of the mean fall. Else open.
 - *What it cannot say:* a changed band is itself something no papyrus has, at every depth alike; so only the differences between depths count. And what gives ours away to a critic need not be what our unrolling nets hold on to: that is asked of the nets themselves (docs/next.md, "both ends of it").
 
+*Answer (22:18 UTC): nothing to read.* On the solid places of 9b66387 the four finished critics score **.736 +- .057** (parts .55, .81, .87, .72), under the .75 set before. They learned the drawing before this one, on whose solid places they score .895. Two of the four are over the mark; to read only those would be to choose after looking. So the critics there are do not say which part of a solid sheet looks drawn; one trained on the drawing in question is needed.
+
 ### A mistake found: whose air and papyrus (26 December 2026, 21:25 UTC)
 
 Every scan is brought to air 0 and papyrus 1 by two greys found in its boxes. They were found for each kind in its own boxes, "by the same rule for both". But the two greys hang on how solid the boxes are: in solid ones the papyrus found is greyer or brighter than in open ones, and where there is no air at all the rule parts papyrus from papyrus. The boxes of 9b66387 are far more solid than the real ones of a scan; their two greys came out 1.26 times as far apart as the real scan's on average, from .5 to 2.3 by scan. So ours was shown to a critic with another contrast than it has, mostly less.
@@ -289,6 +291,8 @@ Every scan is brought to air 0 and papyrus 1 by two greys found in its boxes. Th
 | fibres all one way | .10 | | .15 | +.05 +- .01 |
 | air in slits | .014 | | .006 | -.008 +- .001 |
 
+**Solid ground of ours is too bright as a whole too.** Mean grey over .43 mm, solid places, by the levels the drawing itself is given (air to papyrus = 1): ours over real by +.09 +- .01 in the middle scan, in 27 of 30 scans. (The one far outlier, PHercMANB, has the bright even body there that is not papyrus.) Nine tenths of it is one shift of every tone (the darkest 2 % +.07, the middle +.075); the rest is the bright end (+.12 at the 90th percentile, +.17 at the 98th), which by the labels lies in the middles of the layers. All seams and joints together take .020 off the mean, so darker seams would not mend it. In the style files' terms solid places have a density of .627 where real ones have .562; by scan, with the factor each needs (.75 to 1.03): `data/solid-grey.tsv`.
+
 **Ours does not lack the darkest tones; its bright lines are too bright.** That row alone tells ours from real in .91 +- .02 of all pairs of places, more than any other, as a shift of nearly every place: only 8 % lie beyond what one real place in twenty is.
 
 ### Seam or joint? A meter for the mark our drawing leaves (what counts, written 21:20 UTC, before a step is trained)
@@ -303,6 +307,26 @@ Every scan is brought to air 0 and papyrus 1 by two greys found in its boxes. Th
 - *What pulls the real figure towards .5:* a traced place may be called wrong (a trace that changes layer, a sheet folded back). How often is estimated from places that two traces call, and given beside it.
 - *By how faint the seam is drawn* (asked for by the agent that draws, 21:20 UTC): the figure piece by piece against the box's own dial (`press`'s second figure, 0 to .25), and the line through them at 0, where the seam is drawn at nothing. If it stays over .55 there by two errors, the mark is something else than the seam's dark line.
 - *What it cannot see:* a net that learned from drawings knows only our marks. One that only real papyrus has goes unseen; that would take a second net, trained on real seams.
+
+**Result (22:47 UTC).** Error: rolls drawn anew for ours, scrolls for real.
+
+| read at | seam or joint, AUC | places |
+|---|---|---|
+| ours, all unseen places | .546 +- .013 | 126,964 in 8 rolls (.49 to .60) |
+| ours, places spread as the real ones | .558 +- .009 | 12,075 |
+| real, solid by the traces (seam's grey over .47) | **.475 +- .009** | 3,465 in 18 scrolls |
+| real, over 95 % papyrus | .422 +- .034 | 359 in 6 scrolls |
+| *control:* ours with a line of 5 hundredths planted at every seam, same training and steps | **.739 +- .072** (seen boxes .91) | 4 rolls, one net |
+| ours without the thin pieces (below) | .571 +- .012 | 29 of the 37 pieces, 7 rolls |
+
+- **The nets can find a mark, but not in thin sheets.** The planted line is found where a turn is 126 um or more, .65 to .95 by piece, .88 in the middle, and missed in the five pieces with 107 to 115 um, .48 to .61. So the trace is weak and not merely unlearnt; and the meter says nothing where a turn is under some 120 um (13 voxels of 9.36). Eight of our 37 pieces are so thin. Without them ours is at .571, the real places whose fibres lie 60 um apart or more at .466 +- .012. *This was seen after the figures; the rule was judged on all pieces.*
+- **Open between "a mark" and "no mark"** by the rule: with two errors .52 to .57, and the line was .55. A weak trace, no more.
+- **Ours says too much, by the rule:** .08 over real solid papyrus, over six errors. What our seams have more of, real seams have not; if anything it lies at real joints.
+- **It is not the seam's dark line alone.** Boxes whose seams are drawn at nothing give .539 +- .029, those at .25 give .572; the slope is +.13 +- .18. The grey itself, no net: our seams are darker than our joints by .020 +- .003 of papyrus less air, in all eight rolls; real ones by -.009 +- .009. That alone tells .524.
+- **It is not the bend.** In bent ground the way outward shows, and with it the order of the layers, which would give a seam away without a mark (the rule above had overlooked it). By the exact labels the figure is .543 where the sheets are flat, .562 and .542 where they bend most, the one way and the other.
+- *Looked at afterwards, no rule for it:* the trace adds up. One mean over a whole piece of 1.8 mm puts seams over joints in 31 of our 37 pieces (.84 +- .07), in 8 of 26 real boxes. A net that sees far could use it in ours. Whether ours do is asked of them, not of this meter (docs/next.md: evening the seams costs them little).
+- *Read once more, on the altered copies of the agent that trains the short net* (docs/next.md; roll 21, the layers' broad grey taken away; the same places in every copy, paired by box): plain .563, wholly taken away -.051 +- .019, partly -.037 +- .012 and -.018 +- .010 in solid places, and further down in loose ones (plain .673, -.180 +- .022, -.133 +- .019, -.061 +- .024). None says more than the plain one. A new kind of mark could go unseen: these nets know only the plain drawing's.
+- *Not seen by it:* a mark that only real papyrus has; anything over .43 mm; sheets thinner than 120 um a turn.
 
 ### The next drawing: a lean plan (26 December 2026, 21:30 UTC; not begun)
 
