@@ -247,9 +247,9 @@ Without `--keep` every arm waited .34 to .45 s more for data, since each window 
 
 | stage | what | hours on one 5090 |
 |---|---|---|
-| 0 | 560 boxes of 1088^3: 35 rolls, 16 each, half with pressed places, 63 of 100 as a coarser scanner sees them; 80 GB. Rolls 203, 216, 222, 226 and 239 only to be judged by, 40 strongly pressed boxes of 384^3 each, in both kinds of look | 1.6 |
+| 0 | 560 boxes of 1088^3: 35 rolls, 16 each, half with pressed places, 63 of 100 as a coarser scanner sees them; 80 GB. Rolls 203, 216, 222, 226 and 239 only to be judged by, 40 strongly pressed boxes of 576^3 each, in both kinds of look, so that 256^3 and 512^3 are asked about the same places | 1.6 |
 | a | 256^3, batch 32, 6,000 steps from random weights; three arms: the net as it is, with `--way .5`, 1.5 times as wide | 1.3 |
-| **gate P** | the 200 pressed boxes, each roll a group, by equal turns: next sheets and pairs 32 voxels apart no worse than plain distance, error of the difference under .05 | .1 |
+| **gate P** | the 200 pressed places in both kinds of look, each roll a group, by equal turns (`tools/pressgate.py`): next sheets and pairs 32 voxels apart no worse than plain distance, error of the difference under .05 | .1 |
 | b | the arm that passed, 512^3, batch 8, to 18,000 steps | 1.5 (wide 2.0) |
 | **gate P again, gate R** | R: see below | .3 |
 | c | 1024^3, batch 1, 24,000 steps more | 2.0 (wide 2.6) |
@@ -267,6 +267,8 @@ Without `--keep` every arm waited .34 to .45 s more for data, since each window 
 2. Rolls: 17 of the 40 were crushed by 07:53 UTC, all good by their own measure, not quite two an hour. So the 40 are there at about 20:00 UTC on 26 December. The crushing does not hang on the drawing and is no waste.
 3. Boxes in the looks of 8 to 9.4 um scans, enlarged to 2.4 um: **built on 26 December,** see below. 63 of 100 boxes are to be of this kind.
 4. A yes to the cost.
+
+The run itself is written and was rehearsed small on a laptop on 26 December (3 + 2 rolls, windows of 128, 192 and 256): drawing, three arms, both looks at gate P, growing twice and the scores ran through. The rehearsal found a fault: `--cell 4` beside a net of other widths reset them; now a net's own `net.txt` counts.
 
 **What would make me not start it, though all that is there:** the small 9.6 um net trained on the mended drawing (`drawnm-1`, docs/next.md) is no better in real solid places than those before it, by the 5 points set there. It asks the same question for a few dollars less, and v3 shows that 1.2 mm at 9.6 um is enough for the answer.
 
@@ -288,16 +290,22 @@ Every scan is brought to 2.4 um before a net of `--cell 4` sees it. Of the 46 sc
 - **At the right place:** against the same boxes drawn straight at 2.4 um the enlarged picture is off by .07 of a 2.4 um voxel at most (4 boxes); the labels are the same bytes.
 - **Size and time:** a box of 1088^3 takes 98 MB instead of 205; drawn and packed in 26 s instead of 24 on a laptop's RTX 5080.
 
-**The present nets do not read them well.** 72 places of roll 203, half of them pressed, today's drawing, the same press; the 256^3 net trained with pressed boxes in looks of 2.4 um scans alone ("Pressed papyrus" above):
+- **From a scan's own voxel on, as in use:** three places of roll 203 drawn at 9.362 um and read by `bignet tiles --um 9.362 --at` (eight 256^3 windows each, the net of the table below): 99.95, 99.5 and 96.8 % of next sheets right.
 
-| | looks of 2.4 um scans | of coarser ones, enlarged |
-|---|---|---|
-| next sheets wrong | .017 +- .008 | **.054 +- .019** (paired +.038 +- .014) |
-| pairs 32 voxels apart over half a turn off | .083 +- .013 | .096 +- .020 |
-| turns counted for one | 1.03 | .91 |
-| plain distance, next sheets wrong | .009 +- .005 | .009 +- .004 |
+**What a net does with them** (26 December, laptop). 72 places of roll 203, half of them strongly pressed, f5df962's drawing, drawn twice at the same places with the same press: in looks of 2.4 um scans, and in looks of coarser ones, enlarged. The 256^3 net trained with pressed boxes, all in looks of 2.4 um scans ("Pressed papyrus" above); and the same net after 3,000 steps more (batch 8, 7 to 9 minutes on an RTX 5080) on 15 boxes of 1088^3 of eight other rolls, all in fine looks, or the same places with 10 of the 15 enlarged. One run each. "Even": the net's answer in each window multiplied to as many turns as there are (`window --turns 1`), as distance has the spacing that fits best.
 
-So a net that has only seen fine scans loses there, as it has to be expected; whether training on both mends it, and what it costs on fine ones, stage a will show, since gate P is scored in both kinds. One net, one roll; and the two kinds take their papyrus from other scrolls too, not only their sharpness. The boxes of the check had looks of coarser scans drawn at 2.4 um without this step, much sharper than any such scan, so its figures say nothing about them either.
+| | fine looks: next sheets wrong | even | turns for one | enlarged: next sheets wrong | even | turns for one |
+|---|---|---|---|---|---|---|
+| before | .017 +- .008 | .003 | 1.03 | **.054 +- .019** | .005 | .91 |
+| 3,000 steps on fine looks | .003 +- .001 | .001 | 1.01 | **.105 +- .031** | .003 | .76 |
+| **3,000 steps on both** | .007 +- .004 | .002 | 1.11 | **.007 +- .004** | .002 | 1.03 |
+| plain distance | | .009 +- .005 | .96 | | .009 +- .004 | .96 |
+
+- **Without enlarged boxes in training a net miscounts on enlarged scans, and more so the longer it trains on fine ones.** With them it does not, after 3,000 steps. It pays a little on fine looks: 1.11 turns for one there, and pairs 32 voxels apart .073 +- .017 wrong instead of .017.
+- **What fails is the count, not the sheets:** made even, all three hold the sheets better than distance in both kinds of look (32 voxels apart .001 to .015 wrong, distance .07).
+- **So gate P is a low bar on this drawing:** it is asked with even turns, and a net of 15 minutes passes it. It should be harder once solid papyrus is drawn as real papyrus is; `tools/pressgate.py`, which asks it, therefore says beside it how many turns the net counts by itself.
+
+The boxes of the growing check had looks of coarser scans drawn at 2.4 um without this step, much sharper than any such scan, so its figures say nothing about enlarged ones.
 
 ## Memory and time of a training step
 
@@ -325,6 +333,7 @@ A window of 1024^3 voxels at 2.4 um is the trial's best, 2.46 mm. Every scan is 
 - **Loss on differences only:** no term knows a turn's number, only how far apart two cells are, in turns, up to one sign for the window.
 - **`boxpack BOX OUT.syn`:** a box as one file, read by crops: labels exact (the turn to 1/512, the normals to about 2 degrees), the picture at volcomp's step `--q`. The turn is stored unwound, so a box that holds the winding's axis is refused. A frayed box of 1088^3 (one box, volcomp's step 1): 1.55 GB to 111 MB, the picture off by .80 grey rms; at step 2 the picture is 50 MB instead of 73, off by 1.19. That box was an easy one: 41 boxes in the styles of many scans, at step 1, took 100 to 550 MB, .29 GB on average, the noisy scans most. So 40 rolls of 22 boxes need some 250 GB, not 100. Reading a crop of 520^3 with its labels: .74 s on one thread.
 - **`window --split 160,200`** adds rows for the pairs where the true way from one turn to the next is under 160 um (*pressed*: all three pressed boxes of the ladder lie there on average, 129 - 157), between, and over 200 (*loose*; the ladder's loose boxes: 173 - 177). It is fitted from the labels over cubes of .4 mm. In seven synthetic boxes of 1.4 to 2.6 mm it ran from 40 to 800 um; split at 140 and 180, plain distance got 34, 10 and 4 % of the next sheets wrong. `tools/bigscore.py` also gives the turns counted over the true ones: over 1, too many.
+- **`window --turns 1`** adds the rows "net, even": the net's answer in each window multiplied so that pairs 32 voxels and over a turn apart add up to as many turns as there are. Plain distance is given the spacing that fits best, so this is the fair comparison of who holds the sheets; how far the count itself is off stands in "turns counted" of the plain rows. `tools/pressgate.py` reads both.
 - **`window --uneven .3`** adds rows for the pairs where the local way from turn to turn is under 70 %, within, and over 130 % of the window's own mean; `tools/bigscore.py` puts the first and last together as *uneven*. **`--mid N`** scores the middle N cells alone, `--rad 0` leaves the unreadable places out.
 - **`--near P`** (training; off): in a share P of the windows the scan is seen only within a random distance, `--nearr 250,0` um (0: up to half the window), of a random place. Beyond it lies nothing, or another box, by equal chance, and no label counts there. The net cannot take its rate from far away, it has to count. The other box comes from a slot no loader is at; with `--serve 1` there is none, and all is blank. Checked against the same windows without it: the scan and labels within are the same, nothing beyond is learnt. A new net then begins with small random biases in its first layer: with none, an empty cell is 0 at every level, each norm on the way multiplies its gradient by up to 316, and the first step's was no number. Tried once, small (RTX 5080 laptop, 256^3, batch 8, 3,000 steps, 3 boxes of one roll, one seed; 15 windows of each roll): on the other roll .58 of the next sheets wrong with `--near .5 --nearr 120,0`, .53 without (difference .05 +- .11), on its own roll none either way. That says no more than that it does no plain harm.
 - **Seen on the way, not mended:** empty cells (cut sides, air) make the same spikes in ordinary runs, only rarer. After step 300, .3 to 3 % of the steps had a gradient over five times the median one in nine runs, 4 and 7 % in the trial's net begun at 512^3 and its mended repeat, the largest there some 900 times the median. Every step's gradient is scaled to length 1, so in those steps few cells steer the net. What that costs is not known. At the start the same: steps 2 to 8 of a run at 256^3 had 170 to 860, with the random biases (and `--near .5`) 7 to 10.
@@ -336,6 +345,7 @@ A window of 1024^3 voxels at 2.4 um is the trial's best, 2.46 mm. Every scan is 
   | `--inb .1` | 10, 14 | .9, 1.0 % | 22, 46 | .551, .577 | .41, .42 |
 
   The biases calm the first steps and nothing after them. So the later spikes have another cause; most fall in the last thousand steps. They do little harm that can be seen: in no run was the turns' loss of the 20 steps after a spike higher than of the 20 before by twice its error. The other roll's score is higher in both seeds, but two seeds do not settle that, and distance alone gets .70 on the same places. It stays off, but for `--near`, whose first steps cannot do without it.
+- **`tiles --at PLACES`** gives one tile about each place of a list, in the middle of a window of its own, instead of a grid (`tools/hold.py`, gate R).
 - **`tiles --um U`** takes a scan of any voxel: up to 2.4 um by the cubic of `src/up24.h` (the same file as in max), the answer back to the scan's cells of 2 voxels, all on the card. For a 2.4 um scan the tables count in half cells, as `wsm tiles`' readers do.
 
 Memory and the step's computed floor on a laptop's RTX 5080 (a dry plan for a 32 GB card; a 5090 took .47 of that floor in the trial):

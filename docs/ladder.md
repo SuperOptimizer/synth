@@ -53,6 +53,7 @@ with the net, so it comes second, for nets that did not lose the rule above.
 **A use to come: gate R of the full 2.4 um run** (written down on 26 December 2026, before any net of that run exists; docs/bignet.md, "The full run"). Once, after the 512^3 stage and before the 1024^3 one, that stage's one net is run on `r3`, `r4` and `r5`, for scoring only.
 
 - **What counts:** the share of wrong ways of 120 voxels along traced fibres (one sheet), each net brought to equal turns first, mean of the three boxes; the same ways and cubes as in docs/next.md, "The view", where WSM v3 has 15.3 +- .6 % with as wide a view (1.23 mm) and our 9.6 um nets 35 to 38.
+- **How it is measured:** `tools/hold.py prep`, `run`, `read`: 120 cubes a box of 128 voxels of the scan, 10,413 ways, a window of the net about the middle of each. WSM v3 scored again with it gives 15.4 +- .7 % (8, 15, 24 on the three boxes; 14 13 14 14 14 by fifths), as before.
 - **What follows:** 25 % or less: the 1024^3 stage runs. Over 30 %: the run stops there. Between: it is decided by hand, and the reason is written here.
 - **Shown beside it, deciding nothing:** the same by fifths of how grey the fainter seam stays (open to solid), the turns counted, WSM v3 and distance.
 - It picks no dial, no arm and no step of the net, and it is no try at the ladder: the rule above and its verdict stay as they are, and the finished net is judged by them. But a run that was let go on because of these boxes proves less on them; the sealed box is there for that. The day it is used is added here.
