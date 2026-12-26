@@ -498,8 +498,8 @@ __device__ static __forceinline__ void point(const dev *D, int i, int a, v3 *g_,
         q[e] = ld(D->x, nb[e]);
         const float K = e < 2 ? D->ks : e < 4 ? D->kv : D->kg, L = e < 4 ? D->h : 1.41421356f * D->h;
         const v3 d = sub(q[e], p);
-        const float l = fmax2(len(d), 1e-6f), more = e < 4 && l > 1.02f * L ? 9 * K : 0;   /* fibres: ten times as stiff past 2 % */
-        const float pull = K * (l - L) + more * (l - 1.02f * L), ht = fmax2(0, pull / l), q2 = (K + more - ht) / (l * l);
+        const float l = fmax2(len(d), 1e-6f), more = e < 4 && l > 1.02f * L ? 9 * K : 0, most = e < 4 && l > 1.035f * L ? 90 * K : 0;   /* fibres: ten times as stiff past 2 %, a hundred times past 3.5 */
+        const float pull = K * (l - L) + more * (l - 1.02f * L) + most * (l - 1.035f * L), ht = fmax2(0, pull / l), q2 = (K + more + most - ht) / (l * l);
         const float m[6] = {ht + q2 * d.x * d.x, ht + q2 * d.y * d.y, ht + q2 * d.z * d.z, q2 * d.x * d.y, q2 * d.x * d.z, q2 * d.y * d.z};
         g = mad(g, d, pull / l);
         for (int k = 0; k < 6; k++) { H[k] += m[k]; if (e == 2 * a) E[k] -= m[k]; }
@@ -610,6 +610,7 @@ HD float noise(float x, float y, unsigned s)   /* smooth, about -1..1, one swing
     const int i = (int)fx, j = (int)fy;
     return (rnd2(i, j, s) * (1 - u) + rnd2(i + 1, j, s) * u) * (1 - v) + (rnd2(i, j + 1, s) * (1 - u) + rnd2(i + 1, j + 1, s) * u) * v;
 }
+__global__ void k_toward(int n, float *t, const float *to, float part) { const int i = blockIdx.x * blockDim.x + threadIdx.x; if (i < n) t[i] += part * (to[i] - t[i]); }
 __global__ void k_yield(dev D, unsigned seed, float crinkle, float wave, float fine)
 {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -760,9 +761,9 @@ typedef struct {
     double z;                  /* where along the height, 0..1 */
     double crinkle;
 } event;
-/* pad: the sheets are rolled and pressed this many times as thick as their papyrus: so far apart do their loosened faces keep them */
-typedef struct { double ks, kv, kg, kb, ktw, kd, mu, p0, yield, floor, tau, push, wave, fine, fold, hard, crinkle, pad; int iters, rest; } options;
-static options opt = {15, 12, 1, .09, .03, .002, .4, .005, .15, -1, .5, .15, 1.8, 1, 3, 8, 3, 1, 8, 150};   /* bending soft: how short the wrinkles are depends on it (docs/style-measured.md, bending) */
+/* pad: the sheets are rolled and pressed this many times as thick as their papyrus: so far apart do their loosened faces keep them. uneven: how much that changes from place to place, the spread of its logarithm */
+typedef struct { double ks, kv, kg, kb, ktw, kd, mu, p0, yield, floor, tau, push, wave, fine, fold, hard, crinkle, pad, uneven; int iters, rest; } options;
+static options opt = {15, 12, 1, .09, .03, .002, .4, .005, .15, -1, .5, .15, 1.8, 1, 3, 8, 3, 1, -1, 8, 150};   /* bending soft: how short the wrinkles are depends on it (docs/style-measured.md, bending) */
 typedef struct {   /* all that changes and is not a point; saved with the points */
     int64_t version, level, ev, step, done, nev, total;
     uint64_t seed;
@@ -987,7 +988,12 @@ static void program(state *s, const char *list)
         if (rnd() < .9) s->e[s->nev++] = ev(SHRINK, between(.05, .16));   /* the way round gets too long: wrinkles in the slice */
         if (rnd() < .4) s->e[s->nev++] = ev(SQUEEZE, between(.0005, .002));
         if (rnd() < .6) { event b = ev(SIDE, between(.05, .25)); b.angle = s->e[0].angle + between(-40, 40); s->e[s->nev++] = b; }
-        if (rnd() < .5) { event b = ev(LEAN, between(15, 75)); b.angle = s->e[0].angle; s->e[s->nev++] = b; }
+        if (rnd() < .8) {   /* a fifth of the papyrus in real boxes leans over 45 degrees; some lean in two places, the one another way than the other */
+            event b = ev(LEAN, between(25, 85)), c = ev(LEAN, between(20, 65));
+            b.angle = s->e[0].angle, c.angle = b.angle + between(60, 300), c.z = b.z < .5 ? b.z + .42 : b.z - .42;
+            s->e[s->nev++] = b;
+            if (rnd() < .4) s->e[s->nev++] = c;
+        }
         s->e[s->nev++] = ev(SETTLE, between(.0002, .001));
         if (opt.pad > 1) { event b = ev(POCKET, between(.25, .8)); b.z = between(.03, .12); s->e[s->nev++] = b; }
         return;
@@ -1102,7 +1108,7 @@ static void save(state *s, grid *g)
     FILE *f = fopen(p, "wb");
     const size_t n = (size_t)g->nu * g->nv;
     const int64_t dim[2] = {g->nu, g->nv};
-    int ok = f && fwrite("crushck5", 8, 1, f) == 1 && fwrite(s, sizeof *s, 1, f) == 1 && fwrite(dim, 16, 1, f) == 1 && fwrite(&g->h, 8, 1, f) == 1 && fwrite(g->x, 12, n, f) == n && fwrite(g->t, 4, n, f) == n
+    int ok = f && fwrite("crushck6", 8, 1, f) == 1 && fwrite(s, sizeof *s, 1, f) == 1 && fwrite(dim, 16, 1, f) == 1 && fwrite(&g->h, 8, 1, f) == 1 && fwrite(g->x, 12, n, f) == n && fwrite(g->t, 4, n, f) == n
         && fwrite(g->t0, 4, n, f) == n && fwrite(g->kap, 8, n, f) == n && fwrite(g->press, 4, n, f) == n && fwrite(g->fl, 1, n, f) == n;
     if (f) ok &= !fclose(f);
     remove(ckpt);
@@ -1114,7 +1120,7 @@ static int load(const char *path, state *s, grid *g)
     char m[8];
     int64_t dim[2];
     double h;
-    if (!f || fread(m, 8, 1, f) != 1 || memcmp(m, "crushck5", 8) || fread(s, sizeof *s, 1, f) != 1 || s->version != 1 || fread(dim, 16, 1, f) != 1 || fread(&h, 8, 1, f) != 1) return 1;
+    if (!f || fread(m, 8, 1, f) != 1 || memcmp(m, "crushck6", 8) || fread(s, sizeof *s, 1, f) != 1 || s->version != 1 || fread(dim, 16, 1, f) != 1 || fread(&h, 8, 1, f) != 1) return 1;
     galloc(g, (int)dim[0], (int)dim[1], h);
     const size_t n = (size_t)g->nu * g->nv;
     const int ok = fread(g->x, 12, n, f) == n && fread(g->t, 4, n, f) == n && fread(g->t0, 4, n, f) == n && fread(g->kap, 8, n, f) == n && fread(g->press, 4, n, f) == n && fread(g->fl, 1, n, f) == n;
@@ -1124,17 +1130,50 @@ static int load(const char *path, state *s, grid *g)
 static void times(void) { for (int i = 0; i < 32 && spent[i].k; i++) printf("  %-9s %6ld x %8.3f ms, least %8.3f\n", spent[i].k, spent[i].n, 1e3 * spent[i].t / (double)spent[i].n, 1e3 * spent[i].least); }
 static void fit(void)
 {
-    if (D.own) RUN(k_copy, D.n, D.t, D.t0, D.n);
     find(0);
     for (int k = 0; k < 2; k++) { RUN(k_fit, D.n, D); RUN(k_copy, D.n, D.t, D.x0, D.n); }
 }
+/* how much thicker or thinner than the others a place of the sheet is while it is pressed, 1 in the middle. A part of it belongs to the sheet, stretches of some millimetres; the greater part to the place in the roll before it was pressed,
+   so that packs of a few turns lie close and the next few loose. It is there while the pile is made, and is divided out when the papyrus is written */
+static float *rough;
+#define SHEETS .6   /* shares of the two parts of it */
+#define PLACES 1.
+static double noise3(double x, double y, double z, unsigned s)
+{
+    const double p[3] = {x, y, z};
+    double w[3], r = 0;
+    int i[3];
+    for (int d = 0; d < 3; d++) { const double f = floor(p[d]), a = p[d] - f; i[d] = (int)f, w[d] = a * a * a * (a * (a * 6 - 15) + 10); }
+    for (int k = 0; k < 8; k++) r += (k >> 2 ? w[0] : 1 - w[0]) * (k >> 1 & 1 ? w[1] : 1 - w[1]) * (k & 1 ? w[2] : 1 - w[2]) * rnd2(i[0] + (k >> 2), i[1] + (k >> 1 & 1), s + 7919u * (unsigned)(i[2] + (k & 1)));
+    return r;
+}
+static void uneven(const scr *s, unsigned seed)
+{
+    const int64_t n = scr_n(s);
+    rough = (float *)malloc((size_t)n * 4);
+    if (!rough) { fprintf(stderr, "crush: no memory\n"); exit(1); }
+    for (int64_t i = 0; i < s->h.nu; i++) for (int64_t j = 0; j < s->h.nv; j++) {
+        const int64_t k = i * s->h.nv + j;
+        const double u = (double)i * s->h.step, v = (double)j * s->h.step, a = (.75 * noise((float)(u / 3.5), (float)(v / 9), seed ^ 0x3131u) + .66 * noise((float)(u / 1.6), (float)(v / 4), seed ^ 0x3232u)) / .42,
+            b = (.85 * noise3(s->x[3 * k] / 4, s->x[3 * k + 1] / 1.5, s->x[3 * k + 2] / 1.5, seed ^ 0x3333u) + .53 * noise3(s->x[3 * k] / 9, s->x[3 * k + 1] / 3.5, s->x[3 * k + 2] / 3.5, seed ^ 0x3434u)) / .36;
+        rough[k] = (float)fmax(fmax(1.02 / opt.pad, .75), fmin(2.4, exp(opt.uneven * (SHEETS * a + PLACES * b) - .35 * opt.uneven * opt.uneven)));
+    }
+}
+#define TOWARD 20   /* steps over which the sheet takes on its uneven thickness */
 static int put_out(const char *path, scr *s, grid *g, const state *S)   /* the finest level as a scroll, without the added ends */
 {
+    /* the papyrus alone: it has air on its faces now, and gives way only where even so it does not fit */
     get_grid(g);
+    for (int64_t i = 0; i < g->nu; i++) for (int64_t j = 0; j < g->nv; j++) {
+        const int64_t o = i * g->nv + j;
+        g->t[o] = (float)((D.own ? g->t0[o] : g->t[o]) / (opt.pad * (rough && i < s->h.nu && j < s->h.nv ? rough[i * s->h.nv + j] : 1)));
+    }
+    up(D.t, g->t, (size_t)g->nu * g->nv);
+    fit(), get_grid(g);
     for (int64_t i = 0; i < s->h.nu; i++) for (int64_t j = 0; j < s->h.nv; j++) {
         const int64_t k = i * s->h.nv + j, o = i * g->nv + j;
         for (int d = 0; d < 3; d++) s->x[3 * k + d] = g->x[3 * o + d] + S->shift[d];
-        s->t[k] = (float)(g->t[o] / opt.pad), s->press[k] = g->press[o];
+        s->t[k] = g->t[o], s->press[k] = g->press[o];
     }
     const double thick = s->h.thick;
     s->h.thick = thick / opt.pad;
@@ -1150,6 +1189,7 @@ static int usage(void)
         "  [--ckpt FILE --every STEPS] [--resume FILE] [--stop STEPS | --seconds S: save, stop, write what there is, exit 3] [--iters N a step] [--rest N at the end] [--push MM a step] [--check: look for crossings after every step]\n"
         "  [--soft S: 1 as papyrus, less is softer] [--floor F: thickness left at most pressure] [--yield K 1/mm] [--mu M] [--wave MM: of the crinkles]\n"
         "  [--pad F: the sheets come in F times as thick as their papyrus (roll --pad F), so far apart do their loosened faces keep them; written is the papyrus. Pockets are drawn too, and --floor is .9]\n"
+        "  [--uneven S: that thickness changes from place to place, S the spread of its logarithm; .5 with --pad, else 0]\n"
         "  [--crinkle K: times the crinkles' strength] [--fine F: share of a second, finer crinkle] [--fold 1/mm: the sharpest rest shape kept] [--hard H: the sheet stiffens where it is bent over .5/mm]\n");
     return 2;
 }
@@ -1172,10 +1212,11 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--seconds")) seconds = atof(v);
         else if (!strcmp(a, "--iters")) opt.iters = atoi(v); else if (!strcmp(a, "--rest")) opt.rest = atoi(v); else if (!strcmp(a, "--push")) opt.push = atof(v); else if (!strcmp(a, "--soft")) soft = atof(v);
         else if (!strcmp(a, "--floor")) opt.floor = atof(v); else if (!strcmp(a, "--yield")) opt.yield = atof(v); else if (!strcmp(a, "--wave")) opt.wave = atof(v); else if (!strcmp(a, "--mu")) opt.mu = atof(v);
-        else if (!strcmp(a, "--fine")) opt.fine = atof(v); else if (!strcmp(a, "--fold")) opt.fold = atof(v); else if (!strcmp(a, "--hard")) opt.hard = atof(v); else if (!strcmp(a, "--crinkle")) opt.crinkle = atof(v); else if (!strcmp(a, "--pad")) opt.pad = atof(v);
+        else if (!strcmp(a, "--fine")) opt.fine = atof(v); else if (!strcmp(a, "--fold")) opt.fold = atof(v); else if (!strcmp(a, "--hard")) opt.hard = atof(v); else if (!strcmp(a, "--crinkle")) opt.crinkle = atof(v); else if (!strcmp(a, "--pad")) opt.pad = atof(v); else if (!strcmp(a, "--uneven")) opt.uneven = atof(v);
         else return usage();
     }
     if (!in || !out || levels < 1 || levels > 4 || !(opt.pad >= 1)) return usage();
+    if (opt.uneven < 0) opt.uneven = opt.pad > 1 ? .5 : 0;
     if (opt.floor < 0) opt.floor = opt.pad > 1 ? .9 : .38;   /* loosened papyrus is not pressed thinner than so; bare sheets are */
     opt.kb *= soft, opt.ktw *= soft, opt.p0 *= soft;
     static scr s;
@@ -1193,11 +1234,13 @@ int main(int argc, char **argv)
     if (resume) {
         if (load(resume, &S, &g)) { fprintf(stderr, "crush: cannot read %s\n", resume); return 1; }
         opt = S.o, n_iter = S.rounds, device_for(&g);
+        if (opt.uneven > 0) uneven(&s, (unsigned)(S.seed * 2654435761u + 12345u));
         for (int64_t i = 0; i < S.ev; i++) D.own |= S.e[i].kind == POCKET;
         printf("going on from step %lld\n", (long long)S.done);
     } else {
         for (int d = 0; d < 3; d++) S.shift[d] = (float)(.5 * (s.h.lo[d] + s.h.hi[d]));
         program(&S, list);
+        if (opt.uneven > 0) uneven(&s, (unsigned)(S.seed * 2654435761u + 12345u));
         for (S.level = levels - 1;; S.level--) {   /* the coarsest start that does not cross itself */
             const int m = 1 << S.level, nu = (int)((s.h.nu - 2) / m) + 2, nv = (int)((s.h.nv - 2) / m) + 2;
             galloc(&g, nu, nv, s.h.step * m);
@@ -1205,7 +1248,7 @@ int main(int argc, char **argv)
                 const int64_t a = (int64_t)i * m, b = (int64_t)j * m, a1 = a < s.h.nu ? a : s.h.nu - 1, b1 = b < s.h.nv ? b : s.h.nv - 1, k = a1 * s.h.nv + b1, ku = a > a1 ? k - s.h.nv : k, kv = b > b1 ? k - 1 : k;
                 const size_t o = (size_t)i * nv + j;
                 for (int d = 0; d < 3; d++) g.x[3 * o + d] = s.x[3 * k + d] - S.shift[d] + (float)(a - a1) * (s.x[3 * k + d] - s.x[3 * ku + d]) + (float)(b - b1) * (s.x[3 * k + d] - s.x[3 * kv + d]);
-                g.t[o] = g.t0[o] = s.t[k], g.press[o] = s.press[k];
+                g.t0[o] = s.t[k] * (rough ? rough[k] : 1), g.t[o] = s.t[k] < g.t0[o] ? s.t[k] : g.t0[o], g.press[o] = s.press[k];
             }
             mark(&g, cuts, &s, (int)S.level), bends(&g), device_for(&g), find(1);
             const unsigned bad = cnt(C_MEET);
@@ -1260,6 +1303,7 @@ int main(int argc, char **argv)
             }
             if (e->kind == LEAN) lean_table(&S, e, e->amount * M_PI / 180 * S.at, e->amount * M_PI / 180 * (S.at + part), &L);
             if (e->kind == SHRINK) L.shz = (float)(e->amount * e->z * part), L.shr = (float)(e->amount * (1 - .5 * e->z) * part), L.shk = (float)(2 * M_PI / 40), L.shp = (float)(e->angle * M_PI / 90), L.shc = V(.5f * (float)(S.zlo + S.zhi), 0, 0);
+            if (rough && S.done < TOWARD) RUN(k_toward, D.n, D.n, D.t, D.t0, 1.f / (float)(TOWARD - S.done));
             if (e->kind == POCKET) RUN(k_pocket, D.n, D, seed, (float)e->amount, from, (float)(S.at + part));
             if (e->kind == SQUEEZE) L.squeeze = (float)(e->amount * g.h * g.h / .09);
             if (e->kind == SETTLE) L.g = mul(S.pl[0].n, (float)(-e->amount * g.h * g.h / .09));
@@ -1300,7 +1344,7 @@ int main(int argc, char **argv)
                 if (check && cnt(C_MEET)) return 1;
             }
             if (ckpt && every && S.done % every == 0) save(&S, &g);
-            if ((stop && S.done >= stop) || (seconds > 0 && now() - t00 > seconds)) { if (ckpt) save(&S, &g); if (!S.level) fit(), put_out(out, &s, &g, &S); times(); printf("stopped at step %lld\n", (long long)S.done); return 3; }
+            if ((stop && S.done >= stop) || (seconds > 0 && now() - t00 > seconds)) { if (ckpt) save(&S, &g); if (!S.level) put_out(out, &s, &g, &S); times(); printf("stopped at step %lld\n", (long long)S.done); return 3; }
         }
         if (e->kind == POCKET) RUN(k_copy, D.n, D.t, D.t0, D.n);   /* open: what held the turns apart is gone again, and the stretched sheet may go back a little */
     }
@@ -1322,7 +1366,6 @@ int main(int argc, char **argv)
         }
     }
     printf("rest: longest move %.5f mm at first, %.5f mm after %d rounds\n", first, mv, k);
-    fit();
     if (put_out(out, &s, &g, &S)) return 1;
     times();
     printf("%s: %ld rounds, %ld searches, %.1f s\n", out, n_iter, n_find, now() - t00);

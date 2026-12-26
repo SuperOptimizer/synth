@@ -43,6 +43,8 @@ P=side=.4:angle=30:$F,pocket=.6:z=.12:steps=12
 out/crush $O/s.scr $O/x.scr --seed 1 --loads side=.4:angle=30:$F --rest 60 --pad 1.3 > /dev/null
 c "pressed as thick sheets, with pockets" $O/s.scr $P --rest 60 --pad 1.3; cp $O/b.scr $O/once.scr
 "${PYTHON:-python3}" tests/crushstat.py $O/s.scr $O/x.scr --pockets $O/b.scr 1.3 || { echo "FAILED: pockets"; exit 1; }
+out/crush $O/s.scr $O/x.scr --seed 1 --loads side=.4:angle=30:$F --rest 60 --pad 1.6 > /dev/null; out/crush $O/s.scr $O/y.scr --seed 1 --loads side=.4:angle=30:$F --rest 60 --pad 1.6 --uneven 0 > /dev/null
+"${PYTHON:-python3}" tests/crushstat.py $O/s.scr $O/x.scr --uneven $O/y.scr || { echo "FAILED: uneven sheets"; exit 1; }
 out/crush $O/s.scr $O/b.scr --seed 1 --loads $P --rest 60 --pad 1.3 --ckpt $O/ck --stop 14 > /dev/null || true; out/crush $O/s.scr $O/b.scr --resume $O/ck > /dev/null
 cmp $O/b.scr $O/once.scr; echo "ok: stopped among the pockets and gone on: the same bytes"
 c "crinkled, then leaning" $O/s.scr side=.3:angle=0:crinkle=.3,lean=50:angle=0:z=.5 --rest 60
