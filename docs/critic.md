@@ -212,6 +212,14 @@ The critic learns from this many boxes and finds a changed length of lines at on
 
 What the painter is given (`--view coarse`), critics started from the first ones: **.931 +- .018**, over 95 % papyrus .990 +- .008; real against real, reduced, .479 +- .042. These critics had twice the training of the first ones (.888), so the two do not compare yet. What gives ours away is in what the painter is given: the drawing must mend it.
 
+### The drawing with faint seams (c1c1561): what counts (written 11:45 UTC, two of four parts seen)
+
+The 62 boxes of the first set drawn again: same rolls 1001 to 1004, same places, same scans' looks, only the drawing differs. Critics trained afresh on them, from the same weights as those of the old drawing (v0f plain, r1f reduced), in the same four parts and with the same 1500 steps. The rule for stuck critics stands: under .6 on *seen* boxes, again with the next seed.
+
+- Solid places (over 95 % papyrus) are the figure for the drawing, given first; then all places. Plain and reduced view count the same.
+- **The starting weights know the old drawing, not the new one, and the reduced critic was still learning when it stopped** (part 1: loss .69 to .64, seen .65). So a low score may be a critic that is not done. Every critic of the new drawing therefore trains 3000 steps more. If its score on seen boxes rises by over .02, the longer-trained score is the one that counts. The old drawing's critics get no more steps (seen .98 and .96), which can only make the gain look smaller.
+- A gain counts if it is over two errors of the paired difference.
+
 ### Painted boxes (11:06 UTC)
 
 23 of our boxes (drawing of 25 December), unpainted and painted by three painters (docs/painter.md), critics trained afresh on each. The gain is paired, box by box; its error comes from drawing boxes and scans anew and leaves out what another start of the critic would change.
