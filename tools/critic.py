@@ -7,6 +7,7 @@ critic.py score RUN.. [--boot 1000] [--share 0,.95]                    RUN: a fo
 critic.py worst RUN OUT [--by RUN2 ..] [--n 20] [--at .1,1.01]                     from RUN/maps (critic maps): the places it is surest are ours, each beside an ordinary real place of the same scan with as much papyrus: OUT-ours1.jpg, -ours2.jpg; the real places least
                                                                      like ours: OUT-real.jpg; OUT.tsv: where they are. --at: only places with that share of papyrus. --by: runs of other views with maps: how far up each place stands among real ones there, %
 critic.py inside [--real DIR..] [--made DIR..] [--at .95,1.01] [--cubes 24] [--all 1]   no net: how uneven the grey is inside places with that share of papyrus (cubes of .43 mm), real beside ours, scan by scan
+critic.py depth A.tsv ..                                             from critic depth, a file a part: how far the answer falls when the picture is changed at one depth of the sheet; errors: scans and rolls drawn anew
 critic.py rolls N SCAN..                                             which rolls go with which fold's scans, for drawing"""
 import os, re, sys, warnings, zlib, numpy as np
 scan = lambda d: re.sub(r"(_s\d+_\d+|_r\d+)$", "", os.path.basename(d.rstrip("/"))); scroll = lambda s: re.match(r"[^_]+", s)[0]
@@ -125,9 +126,21 @@ def inside(real, made, at, cubes, every):   # greys in parts of papyrus - air, b
     print(f"{'papyrus %g to %g' % tuple(at):32s}" + "".join(f"{x:>9s}" for x in INSIDE)); say = lambda n, v: print(f"{n:32s}" + "".join(f"{x:9.3f}" for x in v)); both = [k for k, y in R if y == 0 and (k, 1) in R]
     if every or not both: [say(f"{re.sub('^PHerc', '', k)} {'ours' if y else 'real'}", v) for (k, y), v in R.items()]
     if both: a, b = (np.array([R[k, y] for k in both]) for y in (0, 1)); say(f"real, median of {len(both)} scans", np.median(a, 0)); say("ours", np.median(b, 0)); say("scans in which ours is less, %", 100 * (b < a).mean(0))
+def depth(files, least=200):   # critic depth's files: how far the answer falls, band by band
+    R = {}; O = ("grain", "shade", "both", "up", "down")
+    for f in files:
+        for l in open(f).read().splitlines()[1:]: t = l.split("\t"); R.setdefault(t[0], np.full((5, 9, 6), np.nan))[O.index(t[1]), int(t[2])] = [float(x) for x in t[3:9]]
+    B = [b for b in R if R[b][0, 0, 0] >= least]; V = np.array([R[b] for b in B]); fall = V[..., 1] - V[..., 2]; g = np.random.default_rng(3); ax = [np.unique([k(b) for b in B], return_inverse=True)[1] for k in (scan, lambda b: re.search(r"_s(\d+)_", b)[1])]
+    W = np.array([np.prod([np.bincount(g.integers(0, i.max() + 1, i.max() + 1), minlength=i.max() + 1)[i] for i in ax], 0) for _ in range(2000)], float); W = W[W.sum(1) > 0]; W /= W.sum(1)[:, None]; near = lambda x: x[..., 3:6].mean(-1); mid = lambda x: x[..., [7, 0, 1]].mean(-1)
+    say = lambda n, x: print(f"{n:34s}" + "".join(f"{v:9.3f}" for v in x)); err = lambda x: float((W @ x).std())
+    print(f"{len(B)} pieces, {ax[0].max() + 1} scans, {ax[1].max() + 1} rolls; the unchanged answer {V[:, 0, 0, 1].mean():.2f} (over 0: ours), pieces {np.sort(V[:, 0, 0, 1]).round(1).tolist()}"); print(f"{'band: 0 the middle, 4 the seam':34s}" + "".join(f"{x:>9s}" for x in [*map(str, range(8)), "all"]))
+    say("mean grey, air 0, papyrus 1", V[:, 0, :, 4].mean(0)); say("rms of the fine part", V[:, 0, :, 5].mean(0))
+    for i, o in enumerate(O):
+        F, G = fall[:, i], V[:, i, :, 3]; say(f"{o}: the answer falls by", F.mean(0)); say("  error", [err(F[:, k]) for k in range(9)]); say("  grey changed", G.mean(0)); d = near(F) - mid(F); m = F[:, :8].mean(1); e = near(F).mean() / near(G).mean() - mid(F).mean() / mid(G).mean(); q = W @ np.stack([near(F), near(G), mid(F), mid(G)], 1)
+        print(f"  round the seam {near(F).mean():.3f}, round the joint {mid(F).mean():.3f}, difference {d.mean():+.3f} +- {err(d):.3f}; mean of the bands {m.mean():.3f}; for a tenth of grey changed: seam {near(F).mean() / near(G).mean() / 10:.3f}, joint {mid(F).mean() / mid(G).mean() / 10:.3f}, difference {e / 10:+.3f} +- {float((q[:, 0] / q[:, 1] - q[:, 2] / q[:, 3]).std()) / 10:.3f}")
 def main():
     a = sys.argv[1:]
-    if not a or a[0] not in ("deal", "halves", "scanners", "score", "rolls", "worst", "inside"): sys.exit(__doc__)
+    if not a or a[0] not in ("deal", "halves", "scanners", "score", "rolls", "worst", "inside", "depth"): sys.exit(__doc__)
     K = int(arg(a, "--folds", 4)); out = left_out(); real = [d for d in arg(a, "--real", [], True) if os.path.basename(d.rstrip("/")) not in out]; made = arg(a, "--made", [], True); f = fold_of(K)
     if a[0] == "deal":
         L = [(0, f(scroll(scan(d))), scan(d), d) for d in real] + [(1, f(scroll(scan(d))), scan(d), d) for d in made]; R = {}
@@ -142,6 +155,7 @@ def main():
         um = {d: next(l.split()[1] for l in open(d + "/box.txt") if l.startswith("um ")) for d in real}; write(a[1], [(int(um[d] == "9.3620"), f(scroll(scan(d))), scan(d), d) for d in real if um[d] in ("9.3620", "8.6400")])
     elif a[0] == "worst": worst(a[1].rstrip("/"), a[2], arg(a, "--by", [], True), int(arg(a, "--n", 20)), [float(x) for x in arg(a, "--at", ".1,1.01").split(",")])
     elif a[0] == "inside": inside(real, made, [float(x) for x in arg(a, "--at", ".95,1.01").split(",")], int(arg(a, "--cubes", 24)), "--all" in a)
+    elif a[0] == "depth": depth(a[1:])
     elif a[0] == "rolls":
         n = int(a[1])
         for s in a[2:]: k = f(scroll(s)); print(s, k, *[i for i in range(n) if i % K == k])

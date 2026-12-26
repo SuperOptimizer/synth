@@ -2,10 +2,12 @@
 
      critic train LIST --out DIR --fold K [--view ct|shape|grain|gap|body|coarse] [--levels 3] [--half 0] [--um 9.6] [--patch 64] [--batch 32] [--steps 4000] [--width 16] [--lr 1e-3] [--wd .02] [--seed 1]
                   [--guard 1] [--plant WHAT,..] [--tests 24] [--threads 8] [--from NET] [--stop N, --seconds S: save all and end at step N or after S seconds; the same call again goes on]
+     critic train LIST --ask seam ..                                                  another question, of our drawings alone: does a place lie at the seam between two sheets (1) or at the joint inside one (0)? LIST: KIND 1, BOXDIR with its labels (ph.f32)
      critic score LIST --net DIR/critic.net --out FILE [--fold K] [--tests 24]        the same places' answers by a net that is there; no --fold: every box of the list
      critic map BOX OUT --net DIR/critic.net [--draws 2] [--grey AIR,PAP]              OUT.f32: an answer (a logit, over 0: ours) every few voxels, then the share of papyrus at each; OUT.txt: how many, where, how far apart
      critic maps LIST DIR --net DIR/critic.net [--fold K]                              the same for every box of the fold
      critic view LIST OUT --n N [..]                                                  the first N windows as the net gets them, raw u8, for the eye
+     critic depth LIST PIECES OUT.tsv --net DIR/critic.net [--fold K] [--solid .95]   where in the sheet a drawn place gives itself away: the picture changed at one depth at a time (docs/critic.md)
      critic selftest                                                                  its own checks, no files
 
    LIST: a line a box, by tabs: KIND FOLD SCAN BOXDIR. KIND 0: real, 1: ours. Trained on the lines whose fold is not K, tested on those whose fold is: tools/critic.py deals the folds, whole scrolls and whole rolls.
@@ -143,12 +145,30 @@ static void reach8(uint8_t *a, sums *S, int r, int most)   /* of 0 and 1: each v
     }
 }
 
+/* how deep in the sheet a place lies, 0 .. 1 of a turn, 0 the sheet's middle and .5 the seam: cos and sin of the labels' cells (2 voxels wide) round it, by distance; NAN where one of them has no turn */
+static float depth_at(const float *ph, const int64_t n[3], const double at[3])
+{
+    double co = 0, si = 0;
+    int64_t e[3]; double t[3];
+    for (int d = 0; d < 3; d++) { const double q = (at[d] - .5) / 2, m = (double)n[d] - 1.001; t[d] = q < 0 ? 0 : q > m ? m : q, e[d] = (int64_t)t[d], t[d] -= (double)e[d]; }
+    for (int k = 0; k < 8; k++) {
+        const int a = k >> 2, b = k >> 1 & 1, c = k & 1;
+        const float p = ph[((e[0] + a) * n[1] + e[1] + b) * n[2] + e[2] + c];
+        if (!isfinite(p)) return NAN;
+        const double g = (a ? t[0] : 1 - t[0]) * (b ? t[1] : 1 - t[1]) * (c ? t[2] : 1 - t[2]), f = 2 * PI * (double)(p - floorf(p));
+        co += g * cos(f), si += g * sin(f);
+    }
+    if (co * co + si * si < .04) return NAN;
+    const double f = atan2(si, co) / (2 * PI);
+    return (float)(f < 0 ? f + 1 : f);
+}
+
 /* ---- boxes ---- */
-typedef struct { char path[512], scan[96]; int kind, fold, sc; int64_t n[3], m[3]; double um; uint8_t *u, *z; float air, pap; } boxt;   /* z: a cell of 4^3 is masked, or beside one that is */
+typedef struct { char path[512], scan[96]; int kind, fold, sc; int64_t n[3], m[3]; double um; uint8_t *u, *z; float air, pap, *ph; } boxt;   /* z: a cell of 4^3 is masked, or beside one that is */
 static struct { boxt *b; int n; } DB;
 static struct { char nm[96]; int kind, fold, n, *b; int64_t h[256]; float air, pap; } SC[512];   /* a scan (or our boxes in its look): its boxes, its levels */
 static int NSC;
-static struct { int B, P, L, H, J, M, thick, view, half, guard, W; double um, sm, least; uint64_t seed; char plant[64]; } TR = {.B = 32, .P = 64, .L = 3, .guard = 1, .W = 16, .um = 9.6, .seed = 1};
+static struct { int B, P, L, H, J, M, thick, view, half, guard, W, ask; double um, sm, least; uint64_t seed; char plant[64]; } TR = {.B = 32, .P = 64, .L = 3, .guard = 1, .W = 16, .um = 9.6, .seed = 1};
 static int planted(const char *w) { return strstr(TR.plant, w) != nullptr; }
 static float BW[2][NBIN];   /* what a place counts, by kind and share of papyrus */
 static void geometry(void)   /* reach H to every side, J voxels from answer to answer */
@@ -175,9 +195,16 @@ static void box_load(void *c, int64_t i)
     FILE *f = fopen(p, "r");
     if (!f) die("no box", p);
     b->n[0] = 0;
-    while (fgets(l, sizeof l, f)) { long long x, y, z; if (sscanf(l, "n %lld %lld %lld", &x, &y, &z) == 3) b->n[0] = x, b->n[1] = y, b->n[2] = z; sscanf(l, "um %lf", &b->um); if (strstr(l, "PHerc0332")) die("PHerc0332 is the test scroll", p); }
+    while (fgets(l, sizeof l, f)) { long long x, y, z; if (sscanf(l, "n %lld %lld %lld", &x, &y, &z) == 3) b->n[0] = x, b->n[1] = y, b->n[2] = z; sscanf(l, "um %lf", &b->um), sscanf(l, "grey %f %f", &b->air, &b->pap); if (strstr(l, "PHerc0332")) die("PHerc0332 is the test scroll", p); }
     fclose(f);
     if (b->n[0] < 1 || b->um <= 0) die("box.txt lacks n or um", p);
+    if (TR.ask) {   /* its labels, a cell 2 voxels wide; its air and papyrus as the renderer had them: a solid piece has no air to tell them from */
+        const size_t K = (size_t)(b->n[0] / 2 * (b->n[1] / 2) * (b->n[2] / 2));
+        if (!b->kind || TR.half || !(b->pap > b->air)) die("--ask seam: drawn boxes with a line `grey AIR PAPYRUS`, no --half", b->path);
+        snprintf(p, sizeof p, "%s/ph.f32", b->path), f = fopen(p, "rb"), b->ph = xm(4 * K);
+        if (!f || fread(b->ph, 4, K, f) != K) die("cannot read, or too short", p);
+        fclose(f);
+    }
     size_t N = (size_t)(b->n[0] * b->n[1] * b->n[2]);
     snprintf(p, sizeof p, "%s/ct.u8", b->path);
     f = fopen(p, "rb");
@@ -333,7 +360,7 @@ static void list_load(const char *path, int fold)   /* every box of the list; sc
     int64_t (*H)[256] = calloc((size_t)DB.n, sizeof *H);
     pfor(DB.n, hist, H);
     for (int i = 0; i < DB.n; i++) for (int j = 0; j < 256; j++) SC[DB.b[i].sc].h[j] += H[i][j];
-    for (int s = 0; s < NSC; s++) levels(SC[s].h, &SC[s].air, &SC[s].pap);
+    for (int s = 0; s < NSC; s++) if (TR.ask) SC[s].air = DB.b[SC[s].b[0]].air, SC[s].pap = DB.b[SC[s].b[0]].pap; else levels(SC[s].h, &SC[s].air, &SC[s].pap);
     for (int i = 0; i < DB.n; i++) DB.b[i].air = SC[DB.b[i].sc].air, DB.b[i].pap = SC[DB.b[i].sc].pap;
     if (!TR.guard) for (int i = 0; i < DB.n; i++) DB.b[i].air = 60, DB.b[i].pap = 130;
     free(H);
@@ -464,7 +491,7 @@ static void window(room *R, const boxt *b, rng *r, int aug, const double *at, fl
 }
 
 /* ---- batches ---- */
-typedef struct { float *x, *y, *w, *ok, *sh; int *box; place *pl; int64_t step; int test, *from; uint64_t seed; int fold; } batch;
+typedef struct { float *x, *y, *w, *ok, *sh; /* x: the windows; the others: a figure an answer */ int *box; place *pl; int64_t step; int test, *from; uint64_t seed; int fold; } batch;
 static int bin_of(float s) { return s < .95f ? s <= 0 ? 0 : (int)(s * 20) : s < .97f ? 19 : s < .99f ? 20 : s < .999f ? 21 : 22; }   /* in steps of .05; near whole papyrus finer: drawings have more places without any hole */
 static int pick(rng *r, int kind, int fold)   /* a scan of that kind not in the fold, evenly; one of its boxes, evenly */
 {
@@ -486,11 +513,21 @@ static void sample(void *cx, int64_t i)
     room *R = room_take();
     float *x2 = R->x, *o2 = R->ok, *s2 = R->sh;
     for (int t = 0, got = 0; t < 200 && (t < tries || !got); t++) {   /* a window with nothing that counts is drawn again */
-        const int q = b->from ? b->from[i] : pick(&r, kind, b->fold);
+        const int q = b->from ? b->from[i] : pick(&r, TR.ask ? 1 : kind, b->fold);
         place p;
         float *x = tries > 1 ? x2 : b->x + i * P3, *o = tries > 1 ? o2 : b->ok + i * C3, *s = tries > 1 ? s2 : b->sh + i * C3;
         window(R, &DB.b[q], &r, 1, nullptr, x, o, s, &p);
         float m = 0, n = 0;
+        for (int j = 0; j < C3; j++) b->y[i * C3 + j] = kind ? 1 : -1;
+        if (TR.ask) for (int j = 0, lo = cells_lo(); j < C3; j++) {   /* a place counts within .08 of a turn of a seam or of a joint */
+            if (o[j] <= 0) continue;
+            const int c[3] = {j / (C * C), j / C % C, j % C};
+            const boxt *B = &DB.b[q];
+            double at[3];
+            for (int d = 0; d < 3; d++) at[p.ax[d]] = p.o[d] + (double)((c[d] + lo) * TR.J) * p.st[d];
+            const float f = depth_at(B->ph, (int64_t[]){B->n[0] / 2, B->n[1] / 2, B->n[2] / 2}, at);
+            if (fabsf(f - .5f) < .08f) b->y[i * C3 + j] = 1; else if (f < .08f || f > .92f) b->y[i * C3 + j] = -1; else o[j] = 0;
+        }
         for (int j = 0; j < C3; j++) n += o[j], m += o[j] * s[j];
         if (n == 0) { if (b->from && t > 20) { b->box[i] = q, b->pl[i] = p; break; } continue; }
         m = kind ? m / n : 1 - m / n;
@@ -499,14 +536,13 @@ static void sample(void *cx, int64_t i)
         got = 1;
     }
     room_give(R);
-    b->y[i] = kind ? 1.f : -1.f;
-    for (int j = 0; j < C3; j++) b->w[i * C3 + j] = b->ok[i * C3 + j] * BW[kind][bin_of(b->sh[i * C3 + j])];
+    for (int64_t j = i * C3; j < (i + 1) * C3; j++) b->w[j] = b->ok[j] * BW[b->y[j] > 0][bin_of(b->sh[j])];
 }
 static void *fill(void *a) { pfor(TR.B, sample, a); return nullptr; }
 static batch batch_new(void)
 {
     const size_t C = (size_t)cells_n(), B = (size_t)TR.B, c = B * C * C * C;
-    return (batch){.x = nt_host_alloc(B * (size_t)TR.P * (size_t)TR.P * (size_t)TR.P * 4), .y = xm(B * 4), .w = xm(c * 4), .ok = xm(c * 4), .sh = xm(c * 4), .box = xm(B * sizeof(int)), .pl = xm(B * sizeof(place)), .fold = -1};
+    return (batch){.x = nt_host_alloc(B * (size_t)TR.P * (size_t)TR.P * (size_t)TR.P * 4), .y = xm(c * 4), .w = xm(c * 4), .ok = xm(c * 4), .sh = xm(c * 4), .box = xm(B * sizeof(int)), .pl = xm(B * sizeof(place)), .fold = -1};
 }
 /* at every share of papyrus both kinds are to count alike: from what `n` batches hold, the lesser of the two over each. Bins that only one kind has count nothing */
 static void balance(batch *b, int n)
@@ -514,7 +550,7 @@ static void balance(batch *b, int n)
     double h[2][NBIN] = {0}, t = 0;
     const int C = cells_n(), C3 = C * C * C;
     for (int k = 0; k < NBIN; k++) BW[0][k] = BW[1][k] = 1;
-    for (int s = 0; s < n; s++) { b->step = -1 - s, fill(b); for (int i = 0; i < TR.B; i++) for (int j = 0; j < C3; j++) h[b->y[i] > 0][bin_of(b->sh[i * C3 + j])] += b->ok[i * C3 + j]; }
+    for (int s = 0; s < n; s++) { b->step = -1 - s, fill(b); for (int i = 0; i < TR.B; i++) for (int j = 0; j < C3; j++) h[b->y[i * C3 + j] > 0][bin_of(b->sh[i * C3 + j])] += b->ok[i * C3 + j]; }
     double a[2] = {0};
     for (int k = 0; k < NBIN; k++) a[0] += h[0][k], a[1] += h[1][k];
     if (a[0] < 1 || a[1] < 1) die("no places that count", nullptr);
@@ -643,8 +679,8 @@ static double score(const nt *p, int fold, int in, int per, uint64_t seed, const
             const int c[3] = {j / (C * C), j / C % C, j % C};
             float r[REC] = {(float)b.box[i]};
             for (int a = 0; a < 3; a++) r[1 + b.pl[i].ax[a]] = (float)((b.pl[i].o[a] + (double)((c[a] + lo) * TR.J) * b.pl[i].st[a]) * bx->um);
-            r[4] = y[i * C3 + j], r[5] = b.sh[i * C3 + j], r[6] = b.w[i * C3 + j], r[7] = (float)bx->kind;
-            v[m++] = (sw){r[4], r[6], bx->kind};
+            r[4] = y[i * C3 + j], r[5] = b.sh[i * C3 + j], r[6] = b.w[i * C3 + j], r[7] = b.y[i * C3 + j] > 0;
+            v[m++] = (sw){r[4], r[6], r[7] > 0};
             if (f) fwrite(r, 4, REC, f);
         }
     }
@@ -719,7 +755,7 @@ static int cmd_train(const char *list)
     double sl = 0, tl = now(), wait = 0; int nl = 0;
     b[at0 & 1].step = at0, fill(&b[at0 & 1]);
     const int say = (int)optd("--say", 250);
-    const int64_t s5[5] = {TR.B, 1, TR.P, TR.P, TR.P}, sc[5] = {TR.B, 1, C, C, C}, s1[5] = {TR.B, 1, 1, 1, 1};
+    const int64_t s5[5] = {TR.B, 1, TR.P, TR.P, TR.P}, sc[5] = {TR.B, 1, C, C, C};
     for (int64_t at = at0; at < steps; at++) {
         batch *q = &b[at & 1], *nx = &b[(at + 1) & 1];
         pthread_t th;
@@ -729,7 +765,7 @@ static int cmd_train(const char *list)
         const float dec = (float)fmin(.998, (1 + (double)at) / (10 + (double)at));
         float l = 0, gn = 0;
         nt_step_begin();
-        nt z = inner(net(nt_input_ref(NT_F32, 5, s5, q->x))), w = nt_input(NT_F32, 5, sc, q->w), m = nt_mul(z, nt_input(NT_F32, 5, s1, q->y));
+        nt z = inner(net(nt_input_ref(NT_F32, 5, s5, q->x))), w = nt_input(NT_F32, 5, sc, q->w), m = nt_mul(z, nt_input(NT_F32, 5, sc, q->y));
         /* log(1 + e^-m), sound at either end */
         nt li = nt_add(nt_relu(nt_neg(m)), nt_log(nt_adds(nt_exp(nt_neg(nt_abs(m))), 1)));
         nt loss = nt_div(nt_sum_all(nt_mul(li, w)), nt_adds(nt_sum_all(w), 1));
@@ -747,7 +783,7 @@ static int cmd_train(const char *list)
         const double tw = now();
         pthread_join(th, nullptr), wait += now() - tw;
         if (!(l < 1e4f)) die("the loss blew up", nullptr);
-        for (int i = 0; i < TR.B; i++) for (int j = (int)(at % 7); j < C3; j += 7) if (q->w[i * C3 + j] > 0 && nr < KEEP) run[nr++] = (sw){yo[i * C3 + j], q->w[i * C3 + j], q->y[i] > 0};
+        for (int i = 0; i < TR.B; i++) for (int j = (int)(at % 7); j < C3; j += 7) if (q->w[i * C3 + j] > 0 && nr < KEEP) run[nr++] = (sw){yo[i * C3 + j], q->w[i * C3 + j], q->y[i * C3 + j] > 0};
         sl += l, nl++;
         if ((at + 1) % say == 0 || at + 1 == steps) {
             char t[256];
@@ -875,6 +911,156 @@ static int cmd_maps(const char *list, const char *dir)
     }
     return 0;
 }
+/* The answer when the picture is changed at one depth of the sheet. PIECES: a line a piece, by tabs: BOXDIR (of the list), Z,Y,X (its corner in the box, voxels, multiples of 4), LABELDIR (its labels: ph.f32 and n.i8, a cell 2 voxels).
+   Eight bands of an eighth of a turn, one fading into the next, that sum to 1: 0 the sheet's middle, 4 the seam. m1: the picture smoothed in the sheet's plane (sd 56 um), m2: all ways (sd 112 um).
+   grain: v + w (m1 - v); shade: v + w (m2 - m1); both: v + w (m2 - v); up, down: v +- w (papyrus - air) / 10. The places that count are those over --solid papyrus in the unchanged picture, the same for all; so is the noise.
+   OUT.tsv: a line a piece, change and band (8: all at once): box, change, band, places, answer unchanged, answer changed, grey changed (rms over the piece's middle, of papyrus less air), mean grey and rms of the fine part there */
+enum { DQ = 192, DC = DQ / 2, DV = 1 + 5 * 9 };
+static const char *const CHANGES[5] = {"grain", "shade", "both", "up", "down"};
+typedef struct { const float *v, *n; const float *ph; float *m1, *w; double sd; } sheetj;
+static float at3(const float *v, float z, float y, float x)
+{
+    const float m = DQ - 1.001f;
+    z = z < 0 ? 0 : z > m ? m : z, y = y < 0 ? 0 : y > m ? m : y, x = x < 0 ? 0 : x > m ? m : x;
+    const int a = (int)z, b = (int)y, c = (int)x;
+    const float f = z - (float)a, g = y - (float)b, h = x - (float)c, *u = v + ((int64_t)a * DQ + b) * DQ + c;
+    enum { X = DQ, P = DQ * DQ };
+    const float p = (u[0] + (u[1] - u[0]) * h) * (1 - g) + (u[X] + (u[X + 1] - u[X]) * h) * g, q = (u[P] + (u[P + 1] - u[P]) * h) * (1 - g) + (u[P + X] + (u[P + X + 1] - u[P + X]) * h) * g;
+    return p + (q - p) * f;
+}
+static void sheet_slice(void *c, int64_t z)   /* of one slice: the picture smoothed within the sheet, and each band's weight */
+{
+    const sheetj *j = c;
+    const int r = (int)(2.2 * j->sd / 2);
+    for (int y = 0; y < DQ; y++) for (int x = 0; x < DQ; x++) {
+        const size_t i = ((size_t)z * DQ + (size_t)y) * DQ + (size_t)x;
+        const float *n = j->n + 3 * (((size_t)(z / 2) * DC + (size_t)(y / 2)) * DC + (size_t)(x / 2));
+        float *w = j->w + 8 * i;
+        memset(w, 0, 32), j->m1[i] = j->v[i];
+        const float l = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]), f = 8 * depth_at(j->ph, (int64_t[]){DC, DC, DC}, (double[]){(double)z, y, x});
+        if (l < .5f || isnan(f)) continue;
+        const int b = (int)f & 7;
+        w[b] = 1 - (f - floorf(f)), w[(b + 1) & 7] += f - floorf(f);
+        float e[3] = {0, 0, 0}, s[3], t[3];
+        e[fabsf(n[0]) < .7f * l ? 0 : 1] = 1;
+        s[0] = n[1] * e[2] - n[2] * e[1], s[1] = n[2] * e[0] - n[0] * e[2], s[2] = n[0] * e[1] - n[1] * e[0];
+        const float ls = sqrtf(s[0] * s[0] + s[1] * s[1] + s[2] * s[2]);
+        for (int d = 0; d < 3; d++) s[d] /= ls;
+        t[0] = (n[1] * s[2] - n[2] * s[1]) / l, t[1] = (n[2] * s[0] - n[0] * s[2]) / l, t[2] = (n[0] * s[1] - n[1] * s[0]) / l;
+        float o = 0, W = 0;
+        for (int a = -r; a <= r; a++) for (int c2 = -r; c2 <= r; c2++) {
+            if (a * a + c2 * c2 > r * r) continue;
+            const float A = 2.f * (float)a, B = 2.f * (float)c2, g = expf(-(A * A + B * B) / (float)(2 * j->sd * j->sd));
+            o += g * at3(j->v, (float)z + A * s[0] + B * t[0], (float)y + A * s[1] + B * t[1], (float)x + A * s[2] + B * t[2]), W += g;
+        }
+        j->m1[i] = o / W;
+    }
+}
+static void change(const float *v, const float *m1, const float *m2, const float *w, int op, int band, float tenth, uint8_t *o)
+{
+    for (size_t i = 0; i < (size_t)DQ * DQ * DQ; i++) {
+        const float *q = w + 8 * i;
+        float g = band < 8 ? q[band] : q[0] + q[1] + q[2] + q[3] + q[4] + q[5] + q[6] + q[7], f = v[i];
+        if (g > 0) f += g * (op == 0 ? m1[i] - f : op == 1 ? m2[i] - m1[i] : op == 2 ? m2[i] - f : op == 3 ? tenth : -tenth);
+        f = v[i] < 1 ? 0 : f < 1 ? 1 : f > 255 ? 255 : f;
+        o[i] = (uint8_t)(f + .5f);
+    }
+}
+typedef struct { boxt *b; float *x, *ok, *sh; int first; } depthj;
+static void depth_window(void *c, int64_t i)
+{
+    const depthj *j = c;
+    const int64_t P3 = (int64_t)TR.P * TR.P * TR.P, C = cells_n(), C3 = C * C * C;
+    const boxt *b = &j->b[i];
+    double at[3];
+    for (int d = 0; d < 3; d++) at[d] = ((double)(DQ - 1) - (double)(TR.P - 1) * TR.um / b->um) / 2;
+    rng r = {mix((uint64_t)optd("--seed", 5))};   /* the same noise for every change */
+    place pl;
+    room *R = room_take();
+    window(R, b, &r, 0, at, j->x + i * P3, j->ok + i * C3, j->sh + i * C3, &pl), room_give(R);
+}
+static int cmd_depth(const char *list, const char *pieces, const char *out)
+{
+    enum { AT = 8 };
+    const int fold = (int)optd("--fold", -1);
+    const float solid = (float)optd("--solid", .95);
+    map_net(), list_load(list, fold);
+    FILE *f = fopen(pieces, "r"), *g = fopen(out, "w");
+    if (!f || !g) die("cannot open", f ? out : pieces);
+    const size_t N = (size_t)DQ * DQ * DQ, K = (size_t)DC * DC * DC;
+    const int C = cells_n(), C3 = C * C * C;
+    const int64_t P3 = (int64_t)TR.P * TR.P * TR.P;
+    float *v = xm(4 * N), *m1 = xm(4 * N), *m2 = xm(4 * N), *t = xm(4 * N), *w = xm(32 * N), *ph = xm(4 * K), *nn = xm(12 * K), *y = xm(4 * (size_t)C3), *sel = xm(4 * (size_t)C3);
+    int8_t *ni = xm(3 * K);
+    boxt B[AT];
+    depthj J = {.b = B, .x = nt_host_alloc((size_t)(AT * P3) * 4), .ok = xm((size_t)AT * (size_t)C3 * 4), .sh = xm((size_t)AT * (size_t)C3 * 4)};
+    uint8_t *u[AT];
+    for (int i = 0; i < AT; i++) u[i] = xm(N);
+    char l[2048], bd[512], ld[512], p[600];
+    fprintf(g, "box\tchange\tband\tplaces\tanswer\tchanged\tgrey\tmean\tfine\n");
+    while (fgets(l, sizeof l, f)) {
+        int o[3], k = 0;
+        if (sscanf(l, "%511s %d,%d,%d %511s", bd, &o[0], &o[1], &o[2], ld) != 5) die("a line of the pieces is not BOXDIR Z,Y,X LABELDIR", l);
+        while (k < DB.n && strcmp(DB.b[k].path, bd)) k++;
+        if (k == DB.n || (fold >= 0 && DB.b[k].fold != fold)) continue;
+        const boxt *b = &DB.b[k];
+        for (int d = 0; d < 3; d++) if (o[d] % 4 || o[d] < 0 || o[d] + DQ > b->n[d]) die("a piece: 192^3 in the box, its corner a multiple of 4", l);
+        if ((double)TR.P * TR.um / b->um + 2 * TR.M * TR.um / b->um > DQ) die("the piece is too small for --patch", bd);
+        snprintf(p, sizeof p, "%s/ph.f32", ld);
+        FILE *e = fopen(p, "rb");
+        if (!e || fread(ph, 4, K, e) != K) die("cannot read, or too short", p);
+        fclose(e), snprintf(p, sizeof p, "%s/n.i8", ld), e = fopen(p, "rb");
+        if (!e || fread(ni, 1, 3 * K, e) != 3 * K) die("cannot read, or too short", p);
+        fclose(e);
+        for (size_t i = 0; i < 3 * K; i++) nn[i] = (float)ni[i] / 127;
+        for (int z = 0; z < DQ; z++) for (int q = 0; q < DQ; q++) for (int x = 0; x < DQ; x++) v[((size_t)z * DQ + (size_t)q) * DQ + (size_t)x] = b->u[((z + o[0]) * b->n[1] + q + o[1]) * b->n[2] + x + o[2]];
+        sheetj S = {v, nn, ph, m1, w, 56 / b->um};
+        pfor(DQ, sheet_slice, &S);
+        memcpy(m2, v, 4 * N);
+        for (int i = 0; i < 6; i++) smooth(m2, t, DQ, 112 / b->um / sqrt(6));
+        boxt one = *b;
+        for (int d = 0; d < 3; d++) one.n[d] = DQ, one.m[d] = DQ / 4;
+        one.z = xm((size_t)(DQ / 4) * (DQ / 4) * (DQ / 4));
+        for (int z = 0, i = 0; z < DQ / 4; z++) for (int q = 0; q < DQ / 4; q++) for (int x = 0; x < DQ / 4; x++, i++) one.z[i] = b->z[((z + o[0] / 4) * b->m[1] + q + o[1] / 4) * b->m[2] + x + o[2] / 4];
+        const float unit = b->pap - b->air;
+        double base = 0; int ns = 0;
+        for (int at = 0; at < DV; at += AT) {
+            const int m = DV - at < AT ? DV - at : AT;
+            for (int i = 0; i < m; i++) {
+                const int c = at + i - 1;   /* -1: unchanged */
+                change(v, m1, m2, w, c < 0 ? 0 : c / 9, c < 0 ? 0 : c % 9, c < 0 ? 0 : unit / 10, u[i]);
+                if (c < 0) for (size_t j = 0; j < N; j++) u[i][j] = (uint8_t)v[j];
+                B[i] = one, B[i].u = u[i];
+            }
+            pfor(m, depth_window, &J);
+            for (int i = 0; i < m; i++) {
+                const int c = at + i - 1;
+                if (c < 0) for (int j = 0; j < C3; j++) sel[j] = J.ok[j] > 0 && J.sh[j] > solid, ns += sel[j] > 0;
+                if (!ns) break;
+                nt_step_begin(), nt_out(inner(net(nt_input_ref(NT_F32, 5, (int64_t[]){1, 1, TR.P, TR.P, TR.P}, J.x + i * P3))), y), nt_step_end();
+                double a = 0;
+                for (int j = 0; j < C3; j++) if (sel[j] > 0) a += y[j];
+                a /= ns;
+                if (c < 0) { base = a; continue; }
+                /* what was changed, and what the band looks like, over the piece's middle */
+                double q2 = 0, W = 0, gm = 0, fi = 0; int64_t nv = 0;
+                const int bd8 = c % 9;
+                for (int z = DQ / 6; z < DQ * 5 / 6; z++) for (int q = DQ / 6; q < DQ * 5 / 6; q++) for (int x = DQ / 6; x < DQ * 5 / 6; x++) {
+                    const size_t j = ((size_t)z * DQ + (size_t)q) * DQ + (size_t)x;
+                    double h = 0;
+                    if (bd8 < 8) h = w[8 * j + (size_t)bd8]; else for (int e8 = 0; e8 < 8; e8++) h += w[8 * j + (size_t)e8];
+                    const double d = (double)u[i][j] - v[j], fn = v[j] - m1[j];
+                    q2 += d * d, nv++, W += h, gm += h * (m1[j] - b->air), fi += h * fn * fn;
+                }
+                fprintf(g, "%s\t%s\t%d\t%d\t%.5f\t%.5f\t%.5f\t%.4f\t%.4f\n", strrchr(bd, '/') ? strrchr(bd, '/') + 1 : bd, CHANGES[c / 9], bd8, ns, base, a, sqrt(q2 / (double)nv) / unit, gm / W / unit, sqrt(fi / W) / unit);
+            }
+            if (!ns) break;
+        }
+        printf("%s: %d solid places, answer %.2f\n", bd, ns, base), fflush(stdout), free(one.z);
+    }
+    fclose(f), fclose(g);
+    return 0;
+}
 static int cmd_view(const char *list, const char *out)
 {
     const int n = (int)optd("--n", 16);
@@ -954,13 +1140,14 @@ static int cmd_selftest(void)
 int main(int argc, char **argv)
 {
     AC = argc, AV = argv, NTH = (int)optd("--threads", 8), NTH = NTH < 1 ? 1 : NTH > 64 ? 64 : NTH;
-    if (argc < 2) die("train | score | map | maps | view | selftest (see the head of src/critic.c)", nullptr);
+    if (argc < 2) die("train | score | map | maps | view | depth | selftest (see the head of src/critic.c)", nullptr);
     setenv("NWC_TUNE", "0", 0), setenv("NWC_SEARCH", "0", 0), setenv("NWC_GEMM", "bf16", 0), setenv("NWC_PREC", "off", 0);
     qt_init();
     TR.view = view_of(opt("--view", "ct")), TR.L = (int)optd("--levels", TR.view == V_GRAIN ? 1 : 3), TR.half = (int)optd("--half", 0), TR.um = optd("--um", 9.6), TR.guard = optd("--guard", 1) != 0, TR.least = optd("--least", .1), TR.W = (int)optd("--width", 16);
     TR.P = (int)optd("--patch", TR.L == 1 ? 32 : TR.L == 4 ? 128 : 64), TR.B = (int)optd("--batch", TR.L == 4 ? 8 : 32), TR.seed = (uint64_t)optd("--seed", 1);
     if (TR.L < 1 || TR.L > 5 || TR.W < 4) die("--levels 1 .. 5, --width 4 and more", nullptr);
     if (TR.B < 2 || TR.B & 1) die("--batch: an even number", nullptr);
+    if ((TR.ask = !strcmp(opt("--ask", "kind"), "seam")) == 0 && strcmp(opt("--ask", "kind"), "kind")) die("--ask kind | seam", nullptr);
     snprintf(TR.plant, sizeof TR.plant, "%s", opt("--plant", ""));
     if (!strcmp(argv[1], "selftest")) return cmd_selftest();
     if (argc < 3) die("too few words", nullptr);
@@ -970,5 +1157,6 @@ int main(int argc, char **argv)
     if (!strcmp(argv[1], "map")) return cmd_map(argv[2], argv[3]);
     if (!strcmp(argv[1], "maps")) return cmd_maps(argv[2], argv[3]);
     if (!strcmp(argv[1], "view")) return cmd_view(argv[2], argv[3]);
+    if (!strcmp(argv[1], "depth") && argc > 4) return cmd_depth(argv[2], argv[3], argv[4]);
     die("no such command", argv[1]);
 }

@@ -47,5 +47,27 @@ X
 $PY tools/ground.py made "$T/ground.tsv" round="$T/sect/round" three="$T/sect/three" --procs 1 > "$T/ground.log"
 awk -F'\t' '{ v[$1, $2, $3] = $5 } END { print "round: flanks", v["round", "flanks", "number"], "bend times radius", v["round", "round", "0.6"], "gap, mm", v["round", "along", 50], " three-cornered: flanks", v["three", "flanks", "number"]
   exit !(v["round", "flanks", "number"] == 0 && v["three", "flanks", "number"] == 3 && v["round", "round", "0.6"] > .97 && v["round", "round", "0.6"] < 1.03 && v["round", "along", 50] > 5.6 && v["round", "along", 50] < 6.4) }' "$T/ground.tsv"; ok "a section's gaps, flanks and bend come out as made"
+$PY - "$T" <<'X'
+import sys, os, numpy as np   # flat sheets of 14 voxels, aslant, a dark line at each seam, and their labels
+o = sys.argv[1] + "/sheet"; n = 192; g = np.random.default_rng(1); z, y, x = np.mgrid[:n, :n, :n].astype("f4"); m = np.array([.2, .9, .39]); m /= np.linalg.norm(m); p = (z * m[0] + y * m[1] + x * m[2]) / 14
+os.makedirs(o + "/b", exist_ok=True); os.makedirs(o + "/l", exist_ok=True); np.clip(130 - 60 * (abs(p % 1 - .5) < .1) + g.normal(0, 5, p.shape), 1, 255).astype("u1").tofile(o + "/b/ct.u8"); open(o + "/b/box.txt", "w").write("um 9.6\norg 0 0 0\nn 192 192 192\n")
+p.reshape(96, 2, 96, 2, 96, 2).mean((1, 3, 5)).astype("<f4").tofile(o + "/l/ph.f32"); np.broadcast_to((m * 127).round().astype("i1"), (96, 96, 96, 3)).tofile(o + "/l/n.i8")
+open(o + "/list", "w").write(f"1\t0\tflat\t{o}/b\n"); open(o + "/pieces", "w").write(f"{o}/b\t0,0,0\t{o}/l\n")
+X
+$C depth "$T/sheet/list" "$T/sheet/pieces" "$T/sheet/d.tsv" --net "$T/bare/0/critic.net" --patch 48 --solid .3 > "$T/depth.log"
+awk -F'\t' 'NR > 1 { v[$2, $3] = $7; m[$2, $3] = $8; k++ } END { print "seam", m["up", 4], "beside it", m["up", 3], m["up", 5], "middle", m["up", 0], "; changed by up", v["up", 0], v["up", 4], v["up", 8], ", grain", v["grain", 0]
+  a = m["up", 3] - m["up", 5]; b = v["up", 0] - v["up", 4]; exit !(k == 45 && m["up", 4] < m["up", 3] - .1 && m["up", 0] > m["up", 3] + .1 && a * a < .0025 && b * b < 1e-5 && v["up", 0] > .025 && v["up", 0] < .033 && v["up", 8] > .09 && v["up", 8] < .11) }' "$T/sheet/d.tsv"; ok "the bands lie at their depth, and each is changed as much"
+$PY - "$T" <<'X'
+import sys, os, numpy as np; from scipy import ndimage as nd   # solid sheets of two layers, fibres one way in the one and across in the other; `line`: with a faint dark line at the seam, `none`: with nothing that tells a seam from a joint once a box is turned and mirrored
+g = np.random.default_rng(1); n = 96; y = np.arange(n) + .5
+for w in ("none", "line"):
+    L = []
+    for i in range(4):
+        o = f"{sys.argv[1]}/ask/{w}{i}"; os.makedirs(o, exist_ok=True); p = (y + 5 * i) / 14.5; e = g.normal(0, 1, (2, n, n, n)); f = np.where((p * 2 % 2 < 1)[:, None], nd.gaussian_filter(e[0], (4, 0, .6)), nd.gaussian_filter(e[1], (.6, 0, 4)))
+        v = 130 + 60 * f - (25 * (abs(p % 1 - .5) < .07) if w == "line" else 0)[:, None] if w == "line" else 130 + 60 * f; np.clip(v, 1, 255).astype("u1").tofile(o + "/ct.u8")
+        np.broadcast_to(p.reshape(48, 2).mean(1)[:, None], (48, 48, 48)).astype("<f4").tofile(o + "/ph.f32"); open(o + "/box.txt", "w").write("um 9.6\norg 0 0 0\nn 96 96 96\ngrey 60 130\n"); L.append(f"1\t{i % 2}\t{w}{i}\t{o}\n")
+    open(f"{sys.argv[1]}/ask/{w}.list", "w").writelines(L)
+X
+a=$(run ask-line "$T/ask/line.list" --ask seam); say "$a" .9 1 "seam or joint, a faint line at the seam:"; a=$(run ask-none "$T/ask/none.list" --ask seam); say "$a" .4 .6 "nothing there:"; ok "asked for seams, it finds a mark at them, and nothing where there is none"
 sed 's/^um .*/&\nreal PHerc0332/' "$T/b/A_x_r1/box.txt" > "$T/x"; mkdir -p "$T/bad"; cp "$T/b/A_x_r1/ct.u8" "$T/bad/"; cp "$T/x" "$T/bad/box.txt"; printf '0\t0\tA_x\t%s\n' "$T/bad" > "$T/badlist"
 if $C view "$T/badlist" "$T/v" > "$T/no.log" 2>&1; then echo "FAIL: PHerc0332 was taken"; exit 1; fi; grep -q 'test scroll' "$T/no.log"; ok "PHerc0332 is refused"
