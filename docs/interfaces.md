@@ -12,6 +12,7 @@ One file type for scrolls, `NAME.scr` (`include/scroll.h`), and one for boxes. C
     critic train|score|maps LIST ..                                          real or ours, for every place of a box (docs/critic.md); it sees real CT, so no unrolling net learns from it
     python tools/shapes.py boxes OUT.tsv --real DIR .. --made DIR ..            what the shapes at a place are like, real beside ours, without a net; then: shapes.py weigh OUT.tsv (docs/critic.md)
     python tools/pressed.py made OUT.tsv BOX ..                                how much of a scroll is pressed solid, to hold against real scrolls (docs/critic.md)
+    python tools/ground.py made OUT.tsv NAME=BOX .. [--pics DIR]              a whole cross-section: where the open ground lies, how far gaps run, how flat the section and its sheets lie (docs/critic.md)
     python tools/faint.py real='REAL/*_r?' ours='OURS/*'                     how faint the seams between sheets are over 1.15 mm, real beside ours, without a label or a net
     python tools/coarse.py SCROLL.scr LIST                                   boxes at 2.4 um, each as its own scanner sees it: coarser looks drawn at their own voxel and enlarged (docs/bignet.md); LIST from tools/looks24.py and presslist.py
     cube   train|tiles ..                                                    the unrolling net; `tiles` writes max's `wsm tiles` files

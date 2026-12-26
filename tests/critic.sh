@@ -32,5 +32,16 @@ print("mean answer, marked %.2f, not marked %.2f" % (o, r)); sys.exit(not o > r 
 X
 $PY tools/critic.py worst "$T/bare" "$T/w" --by "$T/bare" --n 4 > "$T/worst.log"; [ -s "$T/w-ours1.jpg" ] && [ -s "$T/w-real.jpg" ]; $PY tools/critic.py inside --real "$T"/b/A_x_r? --at .5,1.01 --all 1 | grep -q "A_x real"; ok "maps, scores and pictures agree with each other"
 $PY tools/shapes.py measure "$T/bare" "$T/sh.tsv" --per 10 --mm .3 --procs 2 && $PY tools/shapes.py weigh "$T/sh.tsv" | grep -q "^pitch "; ok "shapes are measured"
+$PY - "$T" <<'X'
+import sys, os, numpy as np   # whole sections with known answers: a round roll with one gap .4 mm high and 6 mm long, and a three-cornered one
+um = 19.2; N = 900; y, x = (np.mgrid[:N, :N].astype(np.float32) - N / 2) * um / 1e3; g = np.random.default_rng(1); e = np.stack([y * np.sin(a) + x * np.cos(a) for a in np.radians([90, 210, 330])]); r = np.hypot(y, x)
+for k, d, L in (("round", r, 7), ("three", np.log(np.exp(e * 2.2).sum(0)) / 2.2, 4.5)):
+    p = (d / .2 % 1 < .8) & (d < L) & (d > .4)
+    if k == "round": p &= ~((abs(r - 5) < .2) & (abs(np.arctan2(y, x)) < .6))
+    v = np.stack([np.clip(np.where(p, 120, 60) + g.normal(0, 8, p.shape).astype(np.float32), 1, 255).astype(np.uint8) for _ in range(16)]); o = f"{sys.argv[1]}/sect/{k}"; os.makedirs(o); v.tofile(o + "/ct.u8"); open(o + "/box.txt", "w").write(f"um {um}\norg 0 0 0\nn 16 {N} {N}\n")
+X
+$PY tools/ground.py made "$T/ground.tsv" round="$T/sect/round" three="$T/sect/three" --procs 1 > "$T/ground.log"
+awk -F'\t' '{ v[$1, $2, $3] = $5 } END { print "round: flanks", v["round", "flanks", "number"], "bend times radius", v["round", "round", "0.6"], "gap, mm", v["round", "along", 50], " three-cornered: flanks", v["three", "flanks", "number"]
+  exit !(v["round", "flanks", "number"] == 0 && v["three", "flanks", "number"] == 3 && v["round", "round", "0.6"] > .97 && v["round", "round", "0.6"] < 1.03 && v["round", "along", 50] > 5.6 && v["round", "along", 50] < 6.4) }' "$T/ground.tsv"; ok "a section's gaps, flanks and bend come out as made"
 sed 's/^um .*/&\nreal PHerc0332/' "$T/b/A_x_r1/box.txt" > "$T/x"; mkdir -p "$T/bad"; cp "$T/b/A_x_r1/ct.u8" "$T/bad/"; cp "$T/x" "$T/bad/box.txt"; printf '0\t0\tA_x\t%s\n' "$T/bad" > "$T/badlist"
 if $C view "$T/badlist" "$T/v" > "$T/no.log" 2>&1; then echo "FAIL: PHerc0332 was taken"; exit 1; fi; grep -q 'test scroll' "$T/no.log"; ok "PHerc0332 is refused"
