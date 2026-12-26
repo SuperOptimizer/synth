@@ -58,11 +58,12 @@ On an RTX 5060 Ti: 1500 steps of 32 x 64^3 in four minutes, 1.7 GB on the card; 
 
 ## First results, 9.6 um (26 December 2026, 04:35 UTC)
 
-205 real boxes of 34 scans; 62 of ours, 4 rolls, drawn at d418291: before the uneven crush (f3e6f51), without litter in the gaps, with 31 fitted styles, 13 of which had far too little noise in the air. **The tests of the guards were not in yet when this was written down**, so .888 is not to be read as exact.
-
+205 real boxes of 34 scans; 62 of ours, 4 rolls, drawn at d418291: before the uneven crush (f3e6f51), without litter in the gaps, with 31 fitted styles, 13 of which had far too little noise in the air. 
 | | AUC |
 |---|---|
 | picture, .43 mm | **.888 +- .021**; by part .901 .902 .877 .872; on seen places .927 |
+| without the places over 95 % papyrus | .857 +- .026 |
+| **real against real, nothing planted** (first deal of three) | **.484 +- .028**; by part .446 .494 .484 .510 |
 | under 60 % papyrus; 60 - 90 %; over 90 % | .78 - .83; .91; .95 - .96 |
 | our boxes with press 0; to .3; .4 - 1 | .877; .876; .897 |
 
@@ -77,4 +78,54 @@ On an RTX 5060 Ti: 1500 steps of 32 x 64^3 in four minutes, 1.7 GB on the card; 
 
 The other places are combs: five to nine sheets of one thickness side by side with one gap for over a millimetre. What each place lacks was judged by eye.
 
-**A weak spot of the guard, since mended:** shares of papyrus were matched in steps of 5 %, and in the topmost step ours mostly had 100 %, real ones 95 to 99.
+**Two mistakes, since mended.** 32 of the real boxes had the holder's wall, foam or glue in them, which no drawing has (`data/critic-leave.txt`); without them the score is .887, so they had not carried it. And shares of papyrus were matched in steps of 5 %, and in the topmost step ours mostly had 100 %, real ones 95 to 99; the second line of the table is without them.
+
+## Part B: the critic as the painter's teacher (a plan; nothing run)
+
+**When.** Only after the painter's first real training has passed its check, and after the critic has scored its painted boxes beside the same boxes unpainted. If painting alone brings the score down to the ceiling, this is not needed.
+
+**What a step is.** The painter as it is, tuned from its trained weights on our drawings, unpaired; the critic trained beside it from scratch.
+
+1. *Paint.* Patches of our drawings, reduced by R as in use, in a style drawn as in training. Four sampling steps in place of eight, from a start drawn among the four; no gradient through the steps before the last one, so memory stays that of one pass.
+2. *The painter's losses,* on the last step's picture:
+   - the critic's answer, through the critic's own guards: the same gain, blur, noise and size at random, which are sums and products and let the gradient through;
+   - **lock 1, what it was given:** the painted picture reduced again by R equals R of the drawing (squared difference, R's own scale);
+   - **lock 2, no sheet moved:** the same after smoothing by a third of a sheet, only on the sheets' faces, where a shift shows first;
+   - **lock 3, nothing in the gaps:** where the labels say air further than two voxels from any papyrus, crumb or strand, what lies over half way to papyrus after smoothing costs;
+   - **the anchor:** the ordinary diffusion loss on a patch of real CT in every step, at full weight.
+3. *The critic's step:* real patches and painted ones of the *same styles* in one batch, so that a painter that forgets a style loses. A cheap brake against it running ahead: its answer may change little when a little noise is added to its input (first-order, no second derivative needed, which nwc has not been asked for yet).
+
+The critic's weight is raised from nothing to the point where its gradient on the painter's last layer is a quarter of the locks' and the anchor's together, and held there by measuring it every 100 steps.
+
+**On nwc.** `src/paint.c` gets a command `tune` that includes the critic's net; both are plain `nt` graphs, two programs a step (painter's, critic's) that share the card's arena. R as a graph is two smoothings and an S curve: fixed convolutions. New code: some 300 lines and a CPU test that the locks catch a planted shift and a planted sheet.
+
+**Cost of a step,** put together from measured pieces (painter: .46 s for 8 x 96^3 forward, backward and update, 7.3 GB; critic: .14 s for 32 x 64^3, 1.7 GB; both on a 5060 Ti; a 5090 has been three times as quick), at 4 painted + 4 real patches of 96^3:
+
+| | 5060 Ti | 5090 |
+|---|---|---|
+| sampling steps without gradient, 1.5 on average | .12 s | .04 s |
+| painter's last step and update | .23 s | .08 s |
+| anchor | .23 s | .08 s |
+| critic on the painted patches, locks | .09 s | .03 s |
+| critic's own step, real and painted | .12 s | .04 s |
+| **a step** | **.8 s** | **.27 s** |
+| memory | about 9 GB of 16 | about 9 GB of 32 |
+| 6000 steps | 1.3 h | .45 h |
+| check and score of one run: 24 boxes painted and checked, 62 painted, a fresh critic in four parts | 1.2 h | .4 h |
+| four runs (critic's weight .1, .25, .5 and the best again with another seed) | 10 h | 3.5 h |
+| price at $.13 and $.46 an hour | **$1.3** | **$1.6** |
+
+Half as much again for what goes wrong: **$2 to $2.5**, one night on the 5060 Ti or half a day on a 5090. These are sums of pieces, not a run: the first 100 steps say.
+
+**What can go wrong, and how it shows**
+
+| | shows in | then |
+|---|---|---|
+| sheets moved, joined, added | `paintcheck.py check` on 24 held-back boxes every 500 steps; one box failing more than before stops the run | back to the last good weights, lock 2 doubled |
+| papyrus-like matter painted into gaps | lock 3's own figure on held-back boxes; critic's `gap` view getting better while `body` does not | lock 3 doubled |
+| it hides R's trace: a picture that passes lock 1 by a faint pattern no eye sees | lock 1 after the picture is rounded to 8 bits and blurred by half a voxel is worse than before | that rounding and blur go into lock 1 |
+| all boxes alike | difference of two seeds, and of two styles, in the same box: must not fall under .9 of the untuned painter's | critic's weight halved |
+| it fools this critic only | a **fresh** critic, trained from nothing on the tuned painter's boxes, on unseen scans: the only score that counts; one that never saw R's voxel pattern | stop: more tuning only chases it |
+| the look improves and the labels get worse | the ladder: a net trained on tuned boxes against one trained on untuned ones, on real boxes. **This decides** | the tuned painter is thrown away |
+
+**Decided before it is run:** it is kept if, on unseen scans, a fresh critic's score falls by more than two errors of the difference, no more boxes fail the check than before, and the net trained on its boxes is no worse on the ladder.
