@@ -241,6 +241,16 @@ How much is pressed solid, these 62 boxes: mean .54, over 80/90/95 % .18/.07/.03
 
 One real box is not what it is taken for: in PHercMANB_20260323_L2_r4 the solid places are a bright even body, not papyrus. It is one of 161 and lies on the real side of both drawings alike.
 
+### Rolls pressed twice and the drawing of 26 December, afternoon (9b66387): what counts (written 17:25 UTC, before a box is drawn)
+
+- **Boxes:** 62 as before, two for each of the 31 scans, laid by `out/boxes` with the roll's seed. Two rolls a part, and of the scan's two boxes one from each: 205 and 209, 202 and 206, 211 and 215, 208 and 212. They are the first two of each part, but for 201, 207 and 210, on which the drawing was tuned, and 204, on which it was tried at 2.4 um. The held-back ones (203, 216, 222, 226, 239) are never read. `tools/presslist.py` with its defaults, seed = the roll's.
+- **Compared with** c1c1561 on rolls 1001 to 1004. Rolls and drawing change together, so a gain is that of both; if there is one worth splitting, the new drawing on the old boxes says which of the two it is.
+- **Critics** begin from the same weights (v0-ct) and take 1500 and then 3000 steps, plain and reduced, on the same real boxes and parts.
+- **To the end:** a view goes on in rounds of 3000 steps, both sets alike, until its mean score on *seen* boxes rises by less than .02 in a round, three more rounds at most. Only scores after the last round are given. If the seen score still rises then, that is said beside the figure.
+- **Given first:** solid places (over 95 % papyrus), then loose ones (under half), then all. A gain or a loss counts from two errors of the difference on, scans drawn anew.
+- The rule for stuck critics stands: under .6 on seen boxes, again with the next seed.
+- What it goes by: every shape measure of the same places, ours less real by scan, with how often a fault occurs and not from the worst places alone.
+
 ### Does a critic that sees further see more? (.86 mm against .43 mm, 16:48 UTC)
 
 The same drawing (c1c1561), boxes, parts and steps (1500 and 3000); the cube an answer hangs on is .86 mm wide in place of .43, read from voxels of 19.2 um. Paired, scans drawn anew:
