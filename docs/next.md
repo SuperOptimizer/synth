@@ -106,6 +106,19 @@ Order: `simple`, `frayed`, `old`, `painted`, each as soon as its boxes are there
 
     Only one of three nets passes the mark for the look, one stays under the mark for the shape: between. But `pressedm-1` counts .63, .62 and .46 of the turns on `r3` to `r5` after R (1.14, 1.04, 1.06 before), more flattened than on the control, and a flat phase makes no one-sheet errors; N did not catch it. So a second reading, **thought of after the first was seen**: every net's phase stretched until it counts one turn from a fibre to the next of its way, plain and R each by its own figure. Then no net's gap to v3 falls by more than 2 points beyond the control (error about 4). **What we take from it:** the look, as far as R takes it away, is not shown to be the main cause, and at most about half the gap at two errors; what R leaves, shape and damage, still separates real boxes from ours.
     - v3 loses nothing on the real boxes by R (-.9 points on `r3` to `r5`; turns kept a tenth fewer): where papyrus is and where air is suffices to read them. On our drawn boxes it loses 3.3 points and 6.4 at the next sheet: ours have more places where the seam between two sheets is too faint to live through R.
+- **All nets once more, with equal turns (26 December 2026, 05:48 UTC): none beats the old generator.** The second reading of docs/ladder.md over every net scored so far. One sheet at 120 voxels, wrong %, round and along together:
+
+    | net | `r3` - `r5`, plain | with equal turns | less `old-1` | `r1`, `r2`, with equal turns |
+    |---|---|---|---|---|
+    | WSM v3 | 13.5 | 13.9 | -20.6 +- 1.0 | 4.8 |
+    | `old-1` | 52.9 | 34.5 | | 10.5 |
+    | `simple-1` | 52.5 | 44.2 | +9.7 +- 1.6 | 12.5 |
+    | `frayed-1`, `frayed-2` | 56.4, 59.4 | 35.3, 37.3 | +.8, +2.8 +- 1.4 | 9.1, 11.9 |
+    | `pressed-1` | 43.0 | 33.1 | -1.3 +- 1.2 | 10.0 |
+    | `pressedm-1` | 43.4 | 34.7 | +.3 +- 1.1 | 11.3 |
+    | `frayedm-1`, `nearm-1` | 57.9, 42.4 | 36.2, 36.4 | +1.7, +1.9 +- 1.2 | 12.2, 13.1 |
+
+    What the drawings, the mended net and `--near` changed on the pressed boxes is how many turns a net counts, not how well it stays on a sheet: there all but `simple-1` lie within 3 points of each other and 20 above v3. All of ours were trained on the same eight rolls (`old-1` on boxes of its own generator).
 - **painted:** the painter over the frayed boxes, or over the simple ones if there are none; it is to be compared with the arm it was painted from.
 - **Judged** by docs/ladder.md's rule on the volcomp copies it was frozen for. The same scores on the raw scan are given beside them and decide nothing.
 - **Compared:** every arm with `old`; `frayed` with `simple`; `painted` with its source. All checked on the simple boxes of 31 and 32.
