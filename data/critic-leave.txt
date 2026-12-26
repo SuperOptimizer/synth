@@ -1,4 +1,4 @@
-# real boxes the critic leaves out (names as realbox.py painter gives them): the holder's wall, strap, foam or glue stands in them, which no drawing of ours has. Picked by eye from one slice a box, 26 December 2026
+# real boxes the critic leaves out (names as realbox.py painter gives them): the holder's wall, strap, foam or glue stands in them, which no drawing of ours has. Picked by eye from three slices of every box, 26 December 2026
 PHerc0125_20250821_L0_r3
 PHerc0175B_20250521_L0_r6
 PHerc0191_20250821_L0_r3
@@ -37,3 +37,10 @@ PHerc1299_20260309_L0_r3
 PHerc1299_20260309_L0_r6
 PHerc1451_20260319_L0_r3
 PHercParis3_20260427_L0_r3
+PHerc0175A_20250521_L0_r6
+PHerc0175B_20250521_L0_r3
+PHerc0257_20250821_L0_r6
+PHerc0826_20250821_L0_r3
+PHerc1447_20250521_L0_r3
+# no sheets to be seen, a mass of slag
+PHerc0826_20250821_L0_r6

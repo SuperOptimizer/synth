@@ -4,8 +4,8 @@ critic.py deal OUT.list --real DIR.. [--made DIR..] [--folds 4]      a line a bo
 critic.py halves OUT.list --real DIR.. --seed N                      real against real: the scrolls dealt into two kinds by chance
 critic.py scanners OUT.list --real DIR..                             real against real: 9.362 um, 113 keV against 8.640 um, 116 keV
 critic.py score RUN.. [--boot 1000] [--share 0,.95]                    RUN: a folder with a run a fold (RUN/0, RUN/1 ..), each with unseen.f32 and seen.f32: AUC, and its error with scans and rolls drawn anew
-critic.py worst RUN OUT [--by RUN2 ..] [--n 20]                     from RUN/maps (critic maps): the places it is surest are ours, each beside an ordinary real place of the same scan with as much papyrus: OUT-ours1.jpg, -ours2.jpg; the real places least
-                                                                     like ours: OUT-real.jpg; OUT.tsv: where they are. --by: runs of other views with maps: how far up each place stands among real ones there, %
+critic.py worst RUN OUT [--by RUN2 ..] [--n 20] [--at .1,1.01]                     from RUN/maps (critic maps): the places it is surest are ours, each beside an ordinary real place of the same scan with as much papyrus: OUT-ours1.jpg, -ours2.jpg; the real places least
+                                                                     like ours: OUT-real.jpg; OUT.tsv: where they are. --at: only places with that share of papyrus. --by: runs of other views with maps: how far up each place stands among real ones there, %
 critic.py inside [--real DIR..] [--made DIR..] [--at .95,1.01] [--cubes 24] [--all 1]   no net: how uneven the grey is inside places with that share of papyrus (cubes of .43 mm), real beside ours, scan by scan
 critic.py rolls N SCAN..                                             which rolls go with which fold's scans, for drawing"""
 import os, re, sys, warnings, zlib, numpy as np
@@ -71,9 +71,9 @@ def cuts(d, i, side=96, px=176):   # the slice across the roll's axis and the on
         a = [k for k in range(3) if k != ax]; lo = [int(round(c[k] - h)) for k in a]; w = int(round(2 * h)); s = np.take(v, int(round(c[ax])), axis=ax); q = np.zeros((w, w), np.float32); y0, x0 = max(0, -lo[0]), max(0, -lo[1]); p = s[max(lo[0], 0):lo[0] + w, max(lo[1], 0):lo[1] + w]; q[y0:y0 + p.shape[0], x0:x0 + p.shape[1]] = p
         g = np.clip(40 + 110 * (q - d["grey"][0]) / (d["grey"][1] - d["grey"][0]), 0, 255).astype(np.uint8); im = Image.fromarray(g).resize((px, px), Image.BICUBIC).convert("RGB"); f = px * d["sees"] / um / (4 * h); ImageDraw.Draw(im).rectangle([px / 2 - f, px / 2 - f, px / 2 + f, px / 2 + f], outline=(255, 190, 0)); O.append(im)
     return O, [int(round(x)) for x in c], um
-def worst(run, out, by, n):
+def worst(run, out, by, n, at=(.1, 1.01)):
     from PIL import Image, ImageDraw
-    out_ = left_out(); D = {k: d for k, d in maps(run + "/maps").items() if k not in out_}; f = {}
+    out_ = left_out(); D = {k: d for k, d in maps(run + "/maps").items() if k not in out_}; [d.update(m=np.where((d["s"] >= at[0]) & (d["s"] < at[1]), d["m"], np.nan)) for d in D.values()]; f = {}
     for l in open(run + "/list"): k, q, sc, d = l.rstrip("\n").split("\t"); f[os.path.basename(d)] = int(q)
     for q in {f[k] for k in D}: r = np.concatenate([d["m"][np.isfinite(d["m"])] for k, d in D.items() if f[k] == q and not d["kind"]]); a, b = r.mean(), r.std(); [d.update(z=(around(d["m"]) - a) / b) for k, d in D.items() if f[k] == q]
     B = {os.path.basename(b.rstrip("/")): maps(b + "/maps") for b in by}; real = {k: d for k, d in D.items() if not d["kind"]}; ours = {k: d for k, d in D.items() if d["kind"]}; rng = np.random.default_rng(1); T = ["what\trank\tbox\tz\ty\tx (voxels)\tmm from the box's corner\tpapyrus\tlogit\t" + "\t".join(B)]
@@ -101,6 +101,8 @@ def worst(run, out, by, n):
     W = pick(ours, 1, n, 2, max(4, n // 4)); h = -(-len(W) // 2)
     plate(W[:h], True, out + "-ours1.jpg", 2); plate(W[h:], True, out + "-ours2.jpg", 2, h); plate(pick(real, -1, n, 2, n), False, out + "-real.jpg", 4); open(out + ".tsv", "w", newline="\n").write("\n".join(T) + "\n"); print("\n".join(T))
 INSIDE = "mean  under_10  10-19  19-38  over_38  dark  bright  1st  99th  whole".split()
+def levels(H):   # air and papyrus in the greys counted in H: the middles on either side of the cut that parts them best
+    w, m = np.cumsum(H), np.cumsum(H * np.arange(256)); u = (m[-1] / max(w[-1], 1) * w - m) ** 2 / np.maximum(w * (w[-1] - w), 1); k = int(np.argmax(u)); med = lambda h: int(np.searchsorted(np.cumsum(h), h.sum() / 2)); air, pap = med(H[:k + 1]), k + 1 + med(H[k + 1:]); return air, max(pap, air + 8)
 def inside1(q):   # one scan's boxes of one kind, the middle 256^3 of each
     from scipy import ndimage as nd
     D, at, cubes = q; V, H, O, W = [], np.zeros(256), [], []
@@ -108,7 +110,7 @@ def inside1(q):   # one scan's boxes of one kind, the middle 256^3 of each
         t = {l.split()[0]: l.split()[1:] for l in open(d + "/box.txt") if l.strip()}; n = [int(v) for v in t["n"]]; um = float(t["um"][0]); k = max(256, 4 * int(432 / um / 2)); v = np.memmap(d + "/ct.u8", np.uint8, "r", shape=tuple(n)); v = np.array(v[tuple(slice(max(a - k, 0) // 2, max(a - k, 0) // 2 + min(a, k)) for a in n)]); n = v.shape; m = [k // 4 for k in n]
         z = v[:m[0] * 4, :m[1] * 4, :m[2] * 4].reshape(m[0], 4, m[1], 4, m[2], 4).max((1, 3, 5)) == 0; z = nd.binary_dilation(z, np.ones((3, 3, 3))).repeat(4, 0).repeat(4, 1).repeat(4, 2); z = np.pad(z, [(0, a - b) for a, b in zip(n, z.shape)], mode="edge")
         f = nd.gaussian_filter(v.astype(np.float32), 1.5 * 9.6 / max(um, 9.6)); H += np.bincount(np.rint(f[~z]).astype(int), minlength=256); V.append((v, f, z, um))
-    w, m = np.cumsum(H), np.cumsum(H * np.arange(256)); u = (m[-1] / max(w[-1], 1) * w - m) ** 2 / np.maximum(w * (w[-1] - w), 1); k = int(np.argmax(u)); med = lambda h: int(np.searchsorted(np.cumsum(h), h.sum() / 2)); air, pap = med(H[:k + 1]), k + 1 + med(H[k + 1:]); pap = max(pap, air + 8)
+    air, pap = levels(H)
     for e, (v, f, z, um) in enumerate(V):
         q = int(round(216 / um)); s = nd.uniform_filter((f > (air + pap) / 2).astype(np.float32), 2 * q + 1); s[nd.uniform_filter(z.astype(np.float32), 2 * q + 1) > 1e-6] = -1; s = s[tuple(slice(q, -q) for _ in range(3))]; W.append(float((s >= .999).sum() / max((s >= 0).sum(), 1)))
         P = np.argwhere(((s >= at[0]) & (s < at[1]))[::4, ::4, ::4]) * 4; P = P[np.random.default_rng(e).permutation(len(P))[:cubes]]
@@ -138,7 +140,7 @@ def main():
         write(a[1], [(kind[scroll(scan(d))], f(scroll(scan(d))), scan(d), d) for d in real])
     elif a[0] == "scanners":
         um = {d: next(l.split()[1] for l in open(d + "/box.txt") if l.startswith("um ")) for d in real}; write(a[1], [(int(um[d] == "9.3620"), f(scroll(scan(d))), scan(d), d) for d in real if um[d] in ("9.3620", "8.6400")])
-    elif a[0] == "worst": worst(a[1].rstrip("/"), a[2], arg(a, "--by", [], True), int(arg(a, "--n", 20)))
+    elif a[0] == "worst": worst(a[1].rstrip("/"), a[2], arg(a, "--by", [], True), int(arg(a, "--n", 20)), [float(x) for x in arg(a, "--at", ".1,1.01").split(",")])
     elif a[0] == "inside": inside(real, made, [float(x) for x in arg(a, "--at", ".95,1.01").split(",")], int(arg(a, "--cubes", 24)), "--all" in a)
     elif a[0] == "rolls":
         n = int(a[1])

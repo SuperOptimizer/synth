@@ -1,6 +1,7 @@
 # The critic
 
 `src/critic.c`: a small 3D net that says of every place of a CT box whether it is real papyrus or one of our drawings. `tools/critic.py`: its lists, scores with errors, and the pictures of the worst places.
+`tools/shapes.py`: what the shapes at a place are like, measured without any net, real beside ours: **the quick check of a drawing.**
 
 It is there for three things: a **map** of what looks false, so that the drawing's next fault can be picked by looking; a **score** to follow from version to version; later perhaps the painter's opponent.
 What decides whether a drawing is good stays the ladder (docs/ladder.md): a net trained on it and scored on real boxes. A critic that is fooled proves nothing about that.
@@ -13,7 +14,8 @@ The critic sees real CT, like the painter. **No unrolling net may ever learn fro
 - **The same way in for both kinds.** Boxes of 384^3 at the scan's own voxel, ours drawn at that voxel too, in the style fitted to that scan. Cut at random places, turned, mirrored, and read at a random size (9.6 um +- 10 %, trilinear).
 - **Only the organisers' raw scans.** The public copies are coded in cubes of 16^3, whose faces a net finds first.
 - **Views** say by what: `ct` the picture; `shape` where papyrus is and where not, cut hard from the smoothed picture; `grain` the picture less its smoothed self, only where the whole cube is papyrus (.1 mm);
-  `gap` whole sheets painted over with one grey, so that only the gaps and what hangs in them are seen; `body` those painted places alone, to compare `gap` with.
+  `gap` whole sheets painted over with one grey, so that only the gaps and what hangs in them are seen; `body` those painted places alone, to compare `gap` with;
+  `coarse` what the painter is given, its R: this says what the painter cannot mend.
 - **Never dead:** a norm in front of every layer, Adam's eps 1e-15, and the share of weights that no gradient reaches is printed at the end of every run.
 
 ## What must not decide, and what is done about it
@@ -22,7 +24,7 @@ The critic sees real CT, like the painter. **No unrolling net may ever learn fro
 |---|---|
 | mean grey, contrast | each scan's own two levels made 0 and 1, by the same rule for both kinds; then gain, offset and a bent curve at random |
 | scanner noise, sharpness | blur up to 1 voxel and noise of 3 to 15 % of the contrast, white or itself blurred, at random |
-| how much of a place is papyrus | places are weighed so that both kinds count alike at every share of papyrus in the cube, in training and in the score |
+| how much of a place is papyrus | places are weighed so that both kinds count alike at every share of papyrus in the cube, in training and in the score; from 10 % on, emptier places say nothing of papyrus |
 | masks, box edges | a place counts only if its whole cube is in the box and off masked ground |
 | voxel size, resampling | the same for both kinds, scan by scan |
 | coder's faces, 16^3 | raw scans only |
@@ -46,17 +48,32 @@ It is always given by a critic trained afresh on the version in question, with t
 **Added later.** 03:25 UTC, before its result: 4. *Real volcomp coding* of one group, coded and decoded in memory as the public copies are (`--plant vc1`, `vc2`: step 1, 2). Where the score stays within .05 of the unplanted deal, scans that are open only as such copies may be used too.
 04:45 UTC, after the first score: shares of papyrus are matched in steps of 5 % up to 95 % and then at 97, 99 and 99.9 % (they were matched in steps of 5 % throughout), and each score is given once more without the places over 95 % (`--share 0,.95`).
 
+06:45 UTC, before its result: 5. *A guard that can fail.* The critics of test 1 never left the start (their loss stayed at .693), so their .484 proves less than it seems. Again, each started from the weights of a critic that has learned ours from real on the same parts (`--from`), and first with something planted that no guard hides: small shallow holes, 40 a mm^3, in one of the two groups (`--plant holes40`).
+There it must reach .65, else the test says nothing and is given more holes until it does. Only then does .5 within two errors on the plain deal mean that these groups do not differ by anything a critic can learn from this many boxes.
+
+**From 06:30 UTC on, the figure for the drawing is the score in solid places (over 95 % papyrus),** beside the overall one: there our unrolling nets hold a sheet in our boxes and lose it in real ones (docs/next.md).
+
 ## Commands
+
+The quick check, no net and no card, some 6 s a box; boxes of the same scans on both sides:
+
+    python tools/shapes.py boxes OUT.tsv --real REAL/*_r? --made OURS/* --at .95,1.01     # solid places; without --at: from 10 % papyrus on
+    python tools/shapes.py weigh OUT.tsv                                                   # each measure: real, ours, how well it alone tells them apart; then all together
+
+The critic:
 
     python tools/critic.py deal RUN/list --real REAL/*_r? --made OURS/*       # our folders are named SCAN_sROLL_N, drawn in that scan's style at its voxel; a roll goes with the scans of one part only (critic.py rolls)
     for k in 0 1 2 3; do out/critic train RUN/list --out RUN/$k --fold $k --steps 1500 --view ct; out/critic maps RUN/list RUN/maps --net RUN/$k/critic.net --fold $k; done
     python tools/critic.py score RUN; python tools/critic.py worst RUN OUT --by RUN-shape RUN-gap RUN-body RUN-grain
     python tools/critic.py inside --real REAL/*_r? --made OURS/*              # no net, some minutes: how uneven and how full of holes the inside of papyrus is, real beside ours
+    python tools/shapes.py measure RUN OUT.tsv; python tools/shapes.py why OUT.tsv WORST.tsv # the same measures at the places of a critic's maps, and what stands out at its worst places
     sh tests/critic.sh                                                       # on the CPU, stand-in boxes, about four minutes
 
 On an RTX 5060 Ti: 1500 steps of 32 x 64^3 in four minutes, 1.7 GB on the card; a map of a box of 384^3 in 1.5 s.
 
-## First results, 9.6 um (26 December 2026, 04:35 UTC)
+## Results, 9.6 um
+
+### First set (26 December 2026, 04:35 UTC)
 
 205 real boxes of 34 scans; 62 of ours, 4 rolls, drawn at d418291: before the uneven crush (f3e6f51), without litter in the gaps, with 31 fitted styles, 13 of which had far too little noise in the air. 
 | | AUC |
@@ -79,6 +96,30 @@ On an RTX 5060 Ti: 1500 steps of 32 x 64^3 in four minutes, 1.7 GB on the card; 
 The other places are combs: five to nine sheets of one thickness side by side with one gap for over a millimetre. What each place lacks was judged by eye.
 
 **Two mistakes, since mended.** 32 of the real boxes had the holder's wall, foam or glue in them, which no drawing has (`data/critic-leave.txt`); without them the score is .887, so they had not carried it. And shares of papyrus were matched in steps of 5 %, and in the topmost step ours mostly had 100 %, real ones 95 to 99; the second line of the table is without them.
+
+### Solid places (06:40 UTC)
+
+Over 95 % papyrus the same critics reach **.974 +- .016** (real against real .474 +- .050), from 10 to 95 % .860 +- .027. The measures of `shapes.py` there, .43 mm cubes, 7258 places in 184 boxes of 34 scans, first set; both ends of the AUC count:
+
+| | real | ours | AUC |
+|---|---|---|---|
+| how alike a layer is .1 mm on along the sheet | .22 | .49 | .958 +- .014 |
+| .2 mm on | .11 | .35 | .943 +- .017 |
+| .4 mm on | .05 | .21 | .900 +- .027 |
+| faces that stand across the sheets: ends, breaks | .28 | .16 | .078 +- .024 |
+| how regularly it repeats from sheet to sheet | .02 | .10 | .893 +- .025 |
+| how parallel all sheets lie, 0 to 1 | .36 | .59 | .853 +- .037 |
+| closed holes a mm^3 | 52 | 15 | .169 +- .028 |
+| lines bright (up) or dark (down) | -.22 | .10 | .678 +- .039 |
+| sheets' thickness, um | 135 | 111 | .363 +- .027 |
+| spread of greys, 10th to 90th of a hundred | .96 | .84 | .377 +- .087 |
+
+**Our lines run about four times too far:** a layer of ours is as alike .4 mm on as a real one .1 mm on. All measures together tell .992, more than the critic. Width of gaps, spacing, slits, thin strands, bend and the share of fine grain hardly differ.
+Over all places from 10 % papyrus on the order is nearly the same and weaker (.874 for the first, .967 for all); there our sheets are also a little too even: thickness varies by .65 against .78 (sd of the logarithm), gaps by .63 against .73, and they lie .128 mm apart against .143.
+
+### Painted boxes (06:26 UTC)
+
+23 of our boxes, painted (docs/painter.md, step 10,000) and not, critics trained afresh on each: **.893 to .849, -.044 +- .022**. The critics of the first set, which had never seen painted boxes, gave .838 to .717: an old critic flatters a new version. The painter had learned from the same real boxes.
 
 ## Part B: the critic as the painter's teacher (a plan; nothing run)
 

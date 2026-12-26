@@ -1,6 +1,6 @@
 /* critic.c: a small 3D net that says of every place of a CT box whether it is real papyrus or one of our drawings (docs/critic.md).
 
-     critic train LIST --out DIR --fold K [--view ct|shape|grain|gap|body] [--levels 3] [--half 0] [--um 9.6] [--patch 64] [--batch 32] [--steps 4000] [--width 16] [--lr 1e-3] [--wd .02] [--seed 1]
+     critic train LIST --out DIR --fold K [--view ct|shape|grain|gap|body|coarse] [--levels 3] [--half 0] [--um 9.6] [--patch 64] [--batch 32] [--steps 4000] [--width 16] [--lr 1e-3] [--wd .02] [--seed 1]
                   [--guard 1] [--plant WHAT,..] [--tests 24] [--threads 8]
      critic score LIST --net DIR/critic.net --out FILE [--fold K] [--tests 24]        the same places' answers by a net that is there; no --fold: every box of the list
      critic map BOX OUT --net DIR/critic.net [--draws 2] [--grey AIR,PAP]              OUT.f32: an answer (a logit, over 0: ours) every few voxels, then the share of papyrus at each; OUT.txt: how many, where, how far apart
@@ -11,11 +11,13 @@
    LIST: a line a box, by tabs: KIND FOLD SCAN BOXDIR. KIND 0: real, 1: ours. Trained on the lines whose fold is not K, tested on those whose fold is: tools/critic.py deals the folds, whole scrolls and whole rolls.
 
    What a place's answer hangs on is a cube of `reach` voxels round it and nothing else: no layer takes a figure over a tile, and only places whose whole cube lies in the box and off masked ground count.
+   A place counts from --least .1 on, that share of its cube being papyrus: emptier ones say nothing of papyrus.
    Guards, the same for both kinds: every box is cut at a random place, turned and mirrored, read at a random size round --um (trilinear), brought to air 0 and papyrus 1 by its own scan's two levels, and then its grey is
    stretched, shifted and bent, blurred and given noise at random. Places are weighed so that at every share of papyrus in the cube both kinds count alike.
    Views: ct: the picture. shape: where papyrus is and where not, cut hard from the picture smoothed by 1.5 voxels. grain: the picture less its smoothed self, only where the whole cube is papyrus.
-   gap: whole sheets (all that a cube of 5 voxels of 9.6 um fits into, and one voxel more) painted over with one grey, so that only the gaps are seen, with what hangs in them. body: just those painted places, to compare gap with.
-   --plant, to test the guards: marks put on kind 1: grey (another gain and offset), noise (4 greys), blur (half a voxel), codec (steps between cubes of 16^3), vcQ (coded by volcomp at step Q and decoded, as the server's copies are), share (windows with much papyrus, kind 0's with little). */
+   gap: whole sheets (all that a cube of 5 voxels of 9.6 um fits into, and one voxel more) painted over with one grey, so that only the gaps are seen, with what hangs in them. coarse: what the painter is given, its R (docs/painter.md) at s 1.5, k 3, noise .05. body: just those painted places, to compare gap with.
+   --plant, to test the guards: marks put on kind 1: grey (another gain and offset), noise (4 greys), blur (half a voxel), codec (steps between cubes of 16^3), vcQ (coded by volcomp at step Q and decoded, as the server's copies are), share (windows with much papyrus, kind 0's with little).
+             And one that must be found, to show that a critic can learn from this many boxes: holesN (N small dark holes a cubic mm). */
 #include <math.h>
 #include <pthread.h>
 #include <stdint.h>
@@ -28,8 +30,8 @@
 #include "../third_party/volcomp/volcomp.h"   /* nwc's */
 
 #define PI 3.14159265358979323846
-enum { V_CT, V_SHAPE, V_GRAIN, V_GAP, V_BODY, NVIEW, NBIN = 23, REC = 8 };
-static const char *const VIEWS[NVIEW] = {"ct", "shape", "grain", "gap", "body"};
+enum { V_CT, V_SHAPE, V_GRAIN, V_GAP, V_BODY, V_COARSE, NVIEW, NBIN = 23, REC = 8 };
+static const char *const VIEWS[NVIEW] = {"ct", "shape", "grain", "gap", "body", "coarse"};
 [[noreturn]] static void die(const char *a, const char *b) { fprintf(stderr, "critic: %s%s%s\n", a, b ? ": " : "", b ? b : ""); exit(1); }
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec + 1e-9 * (double)t.tv_nsec; }
 static void *xm(size_t n) { void *p = malloc(n ? n : 1); if (!p) die("no memory", nullptr); return p; }
@@ -146,7 +148,7 @@ typedef struct { char path[512], scan[96]; int kind, fold, sc; int64_t n[3], m[3
 static struct { boxt *b; int n; } DB;
 static struct { char nm[96]; int kind, fold, n, *b; int64_t h[256]; float air, pap; } SC[512];   /* a scan (or our boxes in its look): its boxes, its levels */
 static int NSC;
-static struct { int B, P, L, H, J, M, thick, view, half, guard, W; double um, sm; uint64_t seed; char plant[64]; } TR = {.B = 32, .P = 64, .L = 3, .guard = 1, .W = 16, .um = 9.6, .seed = 1};
+static struct { int B, P, L, H, J, M, thick, view, half, guard, W; double um, sm, least; uint64_t seed; char plant[64]; } TR = {.B = 32, .P = 64, .L = 3, .guard = 1, .W = 16, .um = 9.6, .seed = 1};
 static int planted(const char *w) { return strstr(TR.plant, w) != nullptr; }
 static float BW[2][NBIN];   /* what a place counts, by kind and share of papyrus */
 static void geometry(void)   /* reach H to every side, J voxels from answer to answer */
@@ -207,6 +209,21 @@ static void box_load(void *c, int64_t i)
                 for (int e = 0; e < 128 * 128; e++) memcpy(b->u + ((z + e / 128) * b->n[1] + y + e % 128) * b->n[2] + x, v + e * 128, 128);
             }
             free(v), free(o);
+        }
+        const char *ho = strstr(TR.plant, "holes");
+        if (ho) {   /* a change of shape, which no guard may hide: small dark holes, two thirds of the way down to 45, 14 um the sd of each */
+            const double vx = 9.6 / b->um * 1.5; const int k = (int)ceil(3 * vx);
+            const int64_t X = b->n[2], P = b->n[1] * X, n = (int64_t)(atof(ho + 5) * (double)N * pow(b->um / 1e3, 3));
+            if (n < 1) die("--plant holesN: N a cubic mm", nullptr);
+            for (int64_t h = 0; h < n; h++) {
+                const int64_t c[3] = {(int64_t)(ru(&r) * (double)b->n[0]), (int64_t)(ru(&r) * (double)b->n[1]), (int64_t)(ru(&r) * (double)b->n[2])};
+                for (int64_t z = c[0] - k; z <= c[0] + k; z++) for (int64_t y = c[1] - k; y <= c[1] + k; y++) for (int64_t x = c[2] - k; x <= c[2] + k; x++) {
+                    if (z < 0 || y < 0 || x < 0 || z >= b->n[0] || y >= b->n[1] || x >= X) continue;
+                    uint8_t *u = b->u + z * P + y * X + x;
+                    const double d = (double)((z - c[0]) * (z - c[0]) + (y - c[1]) * (y - c[1]) + (x - c[2]) * (x - c[2]));
+                    if (*u > 45) *u = (uint8_t)(*u - (*u - 45) * .67 * exp(-d / (2 * vx * vx)) + .5);
+                }
+            }
         }
         float cu[4096];
         for (int j = 0; j < 4096; j++) cu[j] = (float)(1.5 * rg(&r));
@@ -396,6 +413,15 @@ static void window(room *R, const boxt *b, rng *r, int aug, const double *at, fl
             }
         }
     }
+    if (TR.view == V_COARSE) {   /* the painter's R (paint.c: coarse), s 1.5, k 3, noise .05 */
+        const float of = g && aug ? (float)(.05 * (2 * ru(r) - 1)) : 0, q = .5f / tanhf(1.5f);
+        for (int64_t i = 0; i < N; i++) { const float v = R->a[i] + of; R->a[i] = v < -.3f ? -.3f : v > 1.5f ? 1.5f : v; }
+        smooth(R->a, R->t, Q, .8 * 9.6 / TR.um);
+        for (int64_t i = 0; i < N; i++) R->a[i] = .5f + q * tanhf(3 * (R->a[i] - .5f));
+        smooth(R->a, R->t, Q, 1.5 * 9.6 / TR.um);
+        uint64_t s = ri(r);
+        for (int64_t i = 0; i < N; i++) s += 0x9e3779b97f4a7c15u, R->a[i] += .05f * qg(mix(s));
+    }
     if (TR.view == V_GAP || TR.view == V_BODY) {
         memcpy(R->q, R->p, (size_t)N);
         reach8(R->q, &R->S, TR.thick, 0), reach8(R->q, &R->S, TR.thick * 3 / 2, 1);
@@ -410,6 +436,7 @@ static void window(room *R, const boxt *b, rng *r, int aug, const double *at, fl
         case V_CT: for (int i = 0; i < P; i++) o[i] = (a[i] - .6f) * 2; break;
         case V_SHAPE: for (int i = 0; i < P; i++) { const float v = (s[i] - .5f - th) * 3 + .5f; o[i] = 2 * (v < 0 ? 0 : v > 1 ? 1 : v) - 1; } break;
         case V_GRAIN: for (int i = 0; i < P; i++) o[i] = (a[i] - s[i]) * 4; break;
+        case V_COARSE: for (int i = 0; i < P; i++) o[i] = (a[i] - .6f) * 2; break;
         case V_GAP: for (int i = 0; i < P; i++) o[i] = q[i] ? 1.5f : (a[i] - .6f) * 2; break;
         default: for (int i = 0; i < P; i++) o[i] = q[i] ? 1 : -1;
         }
@@ -421,7 +448,7 @@ static void window(room *R, const boxt *b, rng *r, int aug, const double *at, fl
     for (int z = 0, j = 0; z < C; z++) for (int y = 0; y < C; y++) for (int i = 0; i < C; i++, j++) {
         const int c[3] = {(z + lo) * TR.J - H + M, (y + lo) * TR.J - H + M, (i + lo) * TR.J - H + M};
         share[j] = (float)sum_in(&R->S, c, K) / ((float)K * (float)K * (float)K);
-        ok[j] = TR.view == V_GRAIN ? sum_in(&R->B, c, K) == K * K * K : !nbad || !sum_in(&R->B, c, K);
+        ok[j] = share[j] < (float)TR.least ? 0 : TR.view == V_GRAIN ? sum_in(&R->B, c, K) == K * K * K : !nbad || !sum_in(&R->B, c, K);
     }
     for (int a = 0; a < 3; a++) free(ix[a]), free(fx[a]);
 }
@@ -646,7 +673,13 @@ static int cmd_train(const char *list)
     list_load(list, fold);
     for (int s = 0; s < NSC; s++) printf("%s %s fold %d: %d boxes, air %.0f papyrus %.0f\n", SC[s].kind ? "ours" : "real", SC[s].nm, SC[s].fold, SC[s].n, SC[s].air, SC[s].pap);
     NP.seed = TR.seed;
-    build_params();
+    const char *from = opt("--from", nullptr);
+    if (from) {   /* only the weights: what is seen, how, and the matching of the shares stay this run's own */
+        const __typeof__(TR) t = TR; float bw[2][NBIN];
+        memcpy(bw, BW, sizeof bw), net_load(from);
+        if (t.L != TR.L || t.W != TR.W) die("--from: another --levels or --width", from);
+        TR = t, memcpy(BW, bw, sizeof bw), printf("starts from %s\n", from);
+    } else build_params();
     printf("view %s, %.2f M parameters; an answer sees %d voxels of %g um (%.2f mm), one every %d; %d of them a window\n", VIEWS[TR.view], (double)NP.count / 1e6, 2 * TR.H + 1, TR.um, (2 * TR.H + 1) * TR.um / 1e3, TR.J, cells_n() * cells_n() * cells_n());
     nt_opt o;
     nt_opt_init(&o, NT_ADAMW, NP.n, NP.p);
@@ -898,7 +931,7 @@ int main(int argc, char **argv)
     if (argc < 2) die("train | score | map | maps | view | selftest (see the head of src/critic.c)", nullptr);
     setenv("NWC_TUNE", "0", 0), setenv("NWC_SEARCH", "0", 0), setenv("NWC_GEMM", "bf16", 0), setenv("NWC_PREC", "off", 0);
     qt_init();
-    TR.view = view_of(opt("--view", "ct")), TR.L = (int)optd("--levels", TR.view == V_GRAIN ? 1 : 3), TR.half = (int)optd("--half", 0), TR.um = optd("--um", 9.6), TR.guard = optd("--guard", 1) != 0, TR.W = (int)optd("--width", 16);
+    TR.view = view_of(opt("--view", "ct")), TR.L = (int)optd("--levels", TR.view == V_GRAIN ? 1 : 3), TR.half = (int)optd("--half", 0), TR.um = optd("--um", 9.6), TR.guard = optd("--guard", 1) != 0, TR.least = optd("--least", .1), TR.W = (int)optd("--width", 16);
     TR.P = (int)optd("--patch", TR.L == 1 ? 32 : TR.L == 4 ? 128 : 64), TR.B = (int)optd("--batch", TR.L == 4 ? 8 : 32), TR.seed = (uint64_t)optd("--seed", 1);
     if (TR.L < 1 || TR.L > 5 || TR.W < 4) die("--levels 1 .. 5, --width 4 and more", nullptr);
     if (TR.B < 2 || TR.B & 1) die("--batch: an even number", nullptr);
