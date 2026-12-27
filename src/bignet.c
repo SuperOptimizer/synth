@@ -13,7 +13,9 @@
         [--way 0] .5: it learns the way the layer's fibres run as well (f f', on papyrus), by a head that only training uses: in pressed papyrus, where the lines between sheets are gone, the layers' changing direction is what is left to count by
         [--near 0] a share of the windows whose scan is seen, and learnt from, only within a random distance, [--nearr 250,0] um (0: up to half the window), of a random place; beyond it another box or nothing: against a net that lays one rate of turns down everywhere
         To grow a net: copy its last.nwc into a new OUT and train on with a larger --side and --steps
+        [--fall S,F]: the rate falls from --lr at step S to F of it at --steps, half a cosine (0,.02): for a stage that goes on from an older net
      bignet check CKPT LIST [--side 512] [--val-n 4]        the figures of a net
+     bignet mean OUT NET NET ..       the mean of several saves' weights (OUT's folder needs its net.txt)
      bignet window CKPT LIST OUT.tsv [--sides 128,192,256,384,512] [--outer 512] [--empty 1] [--n 16] [--rad 32,64]      does the window help? the same middle 96^3 voxels scored in windows of growing side round them: as they are, made unreadable in
         a ball of radius rad (blank, blur, fuse), and at the most crushed places of the boxes; a row a window, for tools/bigscore.py. A net is only itself at the side it was trained at:
         compare nets trained at several, each run at its own (--sides), all with one --outer: the places, the marks and the greys' standard are then the same.
@@ -539,6 +541,7 @@ static void bjudge(const float *ph, int64_t h, const bwin *w, int64_t hw, int64_
     }
 }
 static bwin *BV;
+static double FALL0 = 0, FALLR = .02;   /* --fall STEP,SHARE: the learning rate falls from --lr at STEP (warm-up first) along half a cosine to that share of it at --steps: a stage that goes on from an older net has a curve of its own */
 static int KEEP = 1;   /* --cell 4: a window made serves so many steps, turned on the card between them. The loader then counts makings, not steps */
 static int CARD, NSLOT = 6;   /* CARD: windows made on the card (src/grid24.h); so many batches of crops kept for it */
 static int EACH;   /* --each 1: a window from each box to check on, in the list's order, and a line of scores for each */
@@ -671,6 +674,7 @@ static void bopts(int argc, char **argv, int i0)
         for (; k < sizeof Q / sizeof *Q && strcmp(a, Q[k].n); k++) ;
         if (k < sizeof Q / sizeof *Q) { if (Q[k].d) *Q[k].d = atof(v); if (Q[k].l) *Q[k].l = atoll(v); if (Q[k].i) *Q[k].i = atoi(v); }
         else if (!strcmp(a, "--cell")) CE = atoi(v);
+        else if (!strcmp(a, "--fall")) { if (sscanf(v, "%lf,%lf", &FALL0, &FALLR) != 2 || FALL0 < 0 || FALLR < 0 || FALLR > 1) die("option", a); }
         else if (!strcmp(a, "--hotr")) { if (sscanf(v, "%lf,%lf", &HLO, &HHI) != 2 || HLO <= 0 || HHI <= HLO) die("option", a); }
         else if (!strcmp(a, "--nearr")) { if (sscanf(v, "%lf,%lf", &NLO, &NHI) != 2 || NLO <= 0 || (NHI && NHI <= NLO)) die("option", a); }
         else if (!strcmp(a, "--w")) LV = ints(v, EW, 8);
@@ -901,7 +905,9 @@ static int cmd_btrain(int argc, char **argv, int plan)
     int64_t s0 = 0;
     if (!plan && !stat(p, &sb)) { if (nt_load_opt(p, &opt)) die("cannot load", p); s0 = opt.t, opt.eps = O.eps; }
     else for (int i = 0; i < n; i++) nt_param_get(P[i], hv[i]), nt_param_set(A[i], hv[i]);
-    printf("bignet: %d boxes or scrolls (%d to check on), net of %.2f M parameters, side %lld, batch %lld; from step %lld of %lld\n", NB[0], NB[1], (double)np / 1e6, (long long)S, (long long)BATCH, (long long)s0, (long long)STEPS), fflush(stdout);
+    printf("bignet: %d boxes or scrolls (%d to check on), net of %.2f M parameters, side %lld, batch %lld; from step %lld of %lld\n", NB[0], NB[1], (double)np / 1e6, (long long)S, (long long)BATCH, (long long)s0, (long long)STEPS);
+    if (FALL0 > 0) printf("bignet: the rate falls from %g at step %.0f to %g at %lld\n", O.lr, FALL0 + (double)O.warm, O.lr * FALLR, (long long)STEPS);
+    fflush(stdout);
     const int64_t m0 = CARD ? s0 / KEEP : s0;
     atomic_store(&NEXT, CARD ? m0 : s0 * BATCH), SFROM = m0, atomic_store(&DONE, m0);
     pthread_t th[64 + 4];
@@ -934,7 +940,8 @@ static int cmd_btrain(int argc, char **argv, int plan)
         while (!plan && (CARD ? make && atomic_load(&GS[m % NSLOT].id) != gid(m) + 1 : !atomic_load(&Q[s % BQ].full))) usleep(200);
         if (CARD && make && !ahead) gdraws(&GS[m % NSLOT].w, &use, m, settle(s));
         tw += now() - t0;
-        opt.lr = O.lr * (s < O.warm ? (double)(s + 1) / (double)O.warm : .02 + .98 * .5 * (1 + cos(M_PI * (double)(s - O.warm) / (double)(STEPS > O.warm ? STEPS - O.warm : 1))));
+        const double sf = (double)s - FALL0, wu = (double)O.warm, len = (double)STEPS - FALL0 - wu;
+        opt.lr = O.lr * (sf < wu ? fmax(sf + 1, 1) / wu : FALLR + (1 - FALLR) * .5 * (1 + cos(M_PI * (sf - wu) / (len > 0 ? len : 1))));
         const float cw = (float)(CIRC * fmin(fmax((double)s / (double)STEPS / .15 - 1, 0), 1)), ek = (float)(1 - fmin(O.ema, ((double)s + 1) / ((double)s + 10)));
         float gn2 = 0;
         nt fg;
@@ -994,7 +1001,7 @@ static int cmd_btrain(int argc, char **argv, int plan)
         if (!CARD || (s + 1) % KEEP == 0) atomic_fetch_add(&DONE, 1);
         const int end = s + 1 == STEPS || s + 1 == UNTIL || flat || (O.mins > 0 && now() - t00 > 60 * O.mins), check = VN && ((s + 1) % O.ve == 0 || s + 1 == STEPS);
         if ((s + 1) % 50 == 0 || end) {
-            fflush(lf), printf("step %lld loss %.4f: turns %.4f (far %.4f; %.3f of a constant's) band %.4f sheet %.4f Q %.4f sure %.4f | %.3f s a step (waits %.3f, makes windows %.3f)\n", (long long)s + 1, av[0] / na, av[1] / na, av[2] / na, av[1] / fmax(av[7], 1e-9), av[3] / na, av[4] / na, av[5] / na, av[6] / na, (now() - tl) / na, tw / na, tm / na);
+            fflush(lf), printf("step %lld loss %.4f: turns %.4f (far %.4f; %.3f of a constant's) band %.4f sheet %.4f Q %.4f sure %.4f | %.3f s a step (waits %.3f, makes windows %.3f) | rate %.3g\n", (long long)s + 1, av[0] / na, av[1] / na, av[2] / na, av[1] / fmax(av[7], 1e-9), av[3] / na, av[4] / na, av[5] / na, av[6] / na, (now() - tl) / na, tw / na, tm / na, opt.lr);
             if (STREAM) pthread_mutex_lock(&SMU), printf("step %lld the stream: %lld boxes came so far, %d with crops left; %lld crops taken, %lld of them from boxes used up; %lld, %lld, %lld from --mix\n", (long long)s + 1, (long long)CAME, fresh(), (long long)GIVEN, (long long)AGAIN, (long long)atomic_load(MIXED), (long long)atomic_load(MIXED + 1), (long long)atomic_load(MIXED + 2)), pthread_mutex_unlock(&SMU);
             if (WAY > 0) printf("step %lld the fibres' way: loss %.4f, right in %.3f (.5: chance)\n", (long long)s + 1, av[8] / na, av[9] / na);
             fflush(stdout);
@@ -1020,6 +1027,34 @@ static int cmd_btrain(int argc, char **argv, int plan)
     pool_stop(), fclose(vf);
     if (wf) fclose(wf);
     return fclose(lf) != 0 ? 1 : flat ? 4 : 0;
+}
+/* the mean of nets of one shape: saves from the end of a run, as each is read (net.nwc is itself a mean over about 1 / (1 - --ema) steps) */
+static int cmd_bmean(int argc, char **argv)
+{
+    if (argc < 5) return fprintf(stderr, "usage: bignet mean OUT.nwc NET.nwc NET.nwc ..\n"), 2;
+    bconf(argv[3], 0), O.side = (int64_t)2 << LV, bopts(argc, argv, argc);   /* (its weights know no window: the smallest will do) */
+    double **m = nullptr;
+    for (int k = 3; k < argc; k++) {
+        if (k == 3) bready(argv[k]), m = xm(sizeof *m * (size_t)NR);
+        else if (nt_load(argv[k])) die("cannot load", argv[k]);
+        for (int i = 0; i < NR; i++) {
+            const int64_t n = nt_numel(REG[i].p);
+            float *v = xm(4 * (size_t)n);
+            nt_param_get(REG[i].p, v);
+            if (k == 3 && !(m[i] = calloc((size_t)n, sizeof(double)))) die("no memory", nullptr);
+            for (int64_t j = 0; j < n; j++) m[i][j] += (double)v[j] / (argc - 3);
+            free(v);
+        }
+    }
+    for (int i = 0; i < NR; i++) {
+        const int64_t n = nt_numel(REG[i].p);
+        float *v = xm(4 * (size_t)n);
+        for (int64_t j = 0; j < n; j++) v[j] = (float)m[i][j];
+        nt_param_set(REG[i].p, v), free(v), free(m[i]);
+    }
+    free(m);
+    if (nt_save(argv[2])) die("cannot write", argv[2]);
+    return printf("%s: the mean of %d nets, %d tensors\n", argv[2], argc - 3, NR), 0;
 }
 static int cmd_bcheck(int argc, char **argv)
 {
@@ -1693,6 +1728,7 @@ int main(int argc, char **argv)
     if (!strcmp(c, "forbidden") && argc == 4) return cmd_forbidden(argv[2], argv[3]);
     if (!strcmp(c, "plan")) return cmd_btrain(argc, argv, 1);
     if (!strcmp(c, "check")) return cmd_bcheck(argc, argv);
+    if (!strcmp(c, "mean")) return cmd_bmean(argc, argv);
     if (!strcmp(c, "parts")) return cmd_bparts(argc, argv);
     if (!strcmp(c, "window")) return cmd_window(argc, argv, 0);
     if (!strcmp(c, "far")) return cmd_window(argc, argv, 1);

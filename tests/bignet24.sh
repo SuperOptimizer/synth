@@ -66,6 +66,13 @@ at S1 20990101000003 0 "0 0 0" "step 1"; refused "nobody has looked at" --forbid
 real f1 S1 20990101000001 0 "0 0 0" "step 1"; grep -v "^at" $T/f1/box.txt > $T/bt; cp $T/bt $T/f1/box.txt; refused "does not say where in it" --forbidden $T/fb
 echo $T/a > $T/fl; refused "does not say whose look" --forbidden $T/fb; for x in "S1 S1:0" "none:0" "S1 S2:1" "S2 S1:1"; do rm -rf $T/f1; cp -r $T/a $T/f1; echo "looks ${x%:*}" >> $T/f1/box.txt; echo $T/f1 > $T/fl; if learns --forbidden $T/fb; then r=0; else r=1; fi; [ $r = "${x#*:}" ] || fail "--forbidden: looks ${x%:*}"; done
 for k in 0 .1 .1b; do out/bignet train $T/lp $T/i$k $W $N --side 96 --steps 2 --inb "${k%b}" > $T/i$k.log 2>&1 || { tail -5 $T/i$k.log; fail "train --inb"; }; cut -f1-8 $T/i$k/train.tsv > $T/i$k.t; done
+# (the rate's own curve: 0,.02 is what it was before there was one; a mean of a net with itself is that net)
+for k in 0,.02 0,1; do out/bignet train $T/lp $T/fa$k $W $N --side 96 --steps 2 --warmup 1 --fall $k > $T/fa.log 2>&1 || { tail -5 $T/fa.log; fail "train --fall"; }; cut -f1-8 $T/fa$k/train.tsv > $T/fa$k.t; done
+out/bignet train $T/lp $T/fq $W $N --side 96 --steps 2 --warmup 1 > $T/fa.log 2>&1 || fail "train --warmup"; cut -f1-8 $T/fq/train.tsv > $T/fq.t; cmp $T/fq.t "$T/fa0,.02.t" || fail "--fall 0,.02 is not the old curve"
+out/bignet train $T/lp $T/fr $W $N --side 96 --steps 50 --warmup 10 --fall 5,.01 --lr 1e-3 > $T/fr.log 2>&1 || { tail -5 $T/fr.log; fail "train --fall 5"; }; grep -q "falls from 0.001 at step 15 to 1e-05 at 50" $T/fr.log || fail "--fall: does not say its curve"
+awk '/^step 50 / { ok = $NF > 1e-5 && $NF < 1.5e-5 } END { exit !ok }' $T/fr.log || { grep "^step 50" $T/fr.log; fail "--fall: another rate at the end"; }
+mkdir $T/me; cp $T/n/net.txt $T/me/; out/bignet mean $T/me/a.nwc $T/n/net.nwc $T/n/net.nwc > /dev/null && out/bignet mean $T/me/b.nwc $T/n/net.nwc $T/n/last.nwc > /dev/null || fail mean
+for k in n/net me/a me/b; do out/bignet check $T/$k.nwc $T/vl --side 96 --val-n 2 2> /dev/null | grep "^check 0 net" > $T/me/$(basename $k).t; done; cmp $T/me/net.t $T/me/a.t || fail "the mean of a net and itself is another net"; if cmp -s $T/me/net.t $T/me/b.t; then fail "the mean of two nets is the first"; fi
 cmp $T/i.1.t $T/i.1b.t || fail "train --inb: not the same run again"; if cmp -s $T/i0.t $T/i.1.t; then fail "train --inb: changes nothing"; fi
 # (--way: one head more, made last; the first step's other losses are those without it, and what it learns goes down)
 out/bignet train $T/lp $T/y $W $N --side 96 --steps 150 --way .5 --val $T/vl --val-n 2 --val-every 150 > $T/y.log 2>&1 || { tail -5 $T/y.log; fail "train --way"; }
