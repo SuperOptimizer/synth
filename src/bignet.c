@@ -655,7 +655,8 @@ static void bopts(int argc, char **argv, int i0)
             {"--minutes", .d = &O.mins}, {"--warmup", .l = &O.warm}, {"--hard", .d = &HARD}, {"--touch", .d = &TOUCH}, {"--gap", .d = &GAP}, {"--circ", .d = &CIRC}, {"--perm", .i = &PERM}, {"--grey", .i = &GREY}, {"--val-n", .i = &VN},
             {"--val-every", .l = &O.ve}, {"--save", .l = &O.save}, {"--workers", .i = &O.nw}, {"--fixed", .i = &FIXED}, {"--serve", .i = &SERVE}, {"--pool", .i = &NPOOL}, {"--fresh", .i = &FRESH}, {"--round", .i = &ROUND}, {"--wd", .d = &O.wd}, {"--eps", .d = &O.eps}, {"--ema", .d = &O.ema},
             {"--keep", .i = &KEEP}, {"--watch", .i = &WATCH}, {"--flat", .d = &FLAT}, {"--flat-steps", .i = &FLATN}, {"--hot", .d = &HOT}, {"--hotw", .d = &HOTW}, {"--cut", .d = &CUT}, {"--far", .d = &FAR}, {"--infer", .i = &O.infer},
-            {"--um", .d = &GUM}, {"--look", .i = &LOOK}, {"--lookum", .d = &WUM}, {"--card", .i = &CARD}, {"--slots", .i = &NSLOT}, {"--near", .d = &GNEAR}, {"--inb", .d = &INB}, {"--way", .d = &WAY}};
+            {"--um", .d = &GUM}, {"--look", .i = &LOOK}, {"--lookum", .d = &WUM}, {"--card", .i = &CARD}, {"--slots", .i = &NSLOT}, {"--near", .d = &GNEAR}, {"--inb", .d = &INB}, {"--way", .d = &WAY},
+            {"--real", .i = &REAL}, {"--uses", .i = &USES}, {"--least", .i = &LEAST}};
         size_t k = 0;
         for (; k < sizeof Q / sizeof *Q && strcmp(a, Q[k].n); k++) ;
         if (k < sizeof Q / sizeof *Q) { if (Q[k].d) *Q[k].d = atof(v); if (Q[k].l) *Q[k].l = atoll(v); if (Q[k].i) *Q[k].i = atoi(v); }
@@ -820,7 +821,8 @@ static int cmd_btrain(int argc, char **argv, int plan)
     char p[1200] = "", tmp[1210], nn[1200];
     noise_init();
     if (!plan) {
-        blist(argv[2], 0);
+        struct stat ds;
+        if (CARD && !stat(argv[2], &ds) && S_ISDIR(ds.st_mode)) sopen(argv[2]); else blist(argv[2], 0);
         if (O.vl) blist(O.vl, 1); else VN = 0;
         if (CARD) gsize();
         mkdir(out, 0755), snprintf(p, sizeof p, "%s/last.nwc", out), snprintf(nn, sizeof nn, "%s/net.nwc", out), bconf(p, 1);
@@ -955,6 +957,7 @@ static int cmd_btrain(int argc, char **argv, int plan)
         const int end = s + 1 == STEPS || s + 1 == UNTIL || flat || (O.mins > 0 && now() - t00 > 60 * O.mins), check = VN && ((s + 1) % O.ve == 0 || s + 1 == STEPS);
         if ((s + 1) % 50 == 0 || end) {
             fflush(lf), printf("step %lld loss %.4f: turns %.4f (far %.4f; %.3f of a constant's) band %.4f sheet %.4f Q %.4f sure %.4f | %.3f s a step (waits %.3f, makes windows %.3f)\n", (long long)s + 1, av[0] / na, av[1] / na, av[2] / na, av[1] / fmax(av[7], 1e-9), av[3] / na, av[4] / na, av[5] / na, av[6] / na, (now() - tl) / na, tw / na, tm / na);
+            if (STREAM) pthread_mutex_lock(&SMU), printf("step %lld the stream: %lld boxes came so far, %d with crops left; %lld crops taken, %lld of them from boxes used up\n", (long long)s + 1, (long long)CAME, fresh(), (long long)GIVEN, (long long)AGAIN), pthread_mutex_unlock(&SMU);
             if (WAY > 0) printf("step %lld the fibres' way: loss %.4f, right in %.3f (.5: chance)\n", (long long)s + 1, av[8] / na, av[9] / na);
             fflush(stdout);
             memset(av, 0, sizeof av), na = 0, tw = tm = 0, tl = now();
@@ -1643,6 +1646,7 @@ static int cmd_bdump(int argc, char **argv)   /* windows as training sees them *
     }
     return 0;
 }
+#ifndef BIGNET_PART   /* src/meshbox.c takes the rest */
 int main(int argc, char **argv)
 {
     const char *c = argc > 1 ? argv[1] : "";
@@ -1659,3 +1663,4 @@ int main(int argc, char **argv)
     if (!strcmp(c, "enlarge")) return cmd_enlarge(argc, argv);
     return fprintf(stderr, "usage: bignet train|plan|check|window|far|hard|dump|tiles|enlarge ... (the head of src/bignet.c)\n"), 2;
 }
+#endif

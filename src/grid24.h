@@ -1,3 +1,4 @@
+#include <dirent.h>
 /* Windows made on the card (bignet --cell 4, for a CT at 2.4 um with labels in cells of 9.6 um; any even cell will do). The loader only reads: a crop of a box goes up as it lies on the disk, and one gather whose indices are
    computed there turns, mirrors, stretches and shifts it, straight into the net's folded input [B][8][S / 2]^3. A voxel between two of the scan's takes one of them at random, by nearness: the mean is the linear
    interpolation's, the scan's noise keeps its strength. Greys, noise, what cannot be read and all labels are made there too. What differs between windows is data: one program serves every turn. */
@@ -11,13 +12,14 @@ static double HLO = 154, HHI = 768;   /* half axes of the unreadable places, um 
 static double GNEAR, NLO = 250, NHI;   /* --near P: so many of the windows show their scan only within a random distance of a random place, --nearr um (NHI 0: up to half the window); beyond lies nothing or another box, and nothing there is learnt.
    Against a net that takes one rate of turns from the whole window and lays it down everywhere. 0: off, and every draw as it was */
 /* the boxes: cube.c's rules for what is ours, labels in cells of CE voxels; wide.u8: the wide look, a cube of wn voxels about the box's middle */
-typedef struct { boxf b; int64_t wn; char look[32]; pk_box *pk; } gbox;   /* pk: the box is one packed file (src/boxpack.h) */
+typedef struct { boxf b; int64_t wn; char look[32]; pk_box *pk; int uses, gone; } gbox;   /* pk: the box is one packed file (src/boxpack.h); uses, gone: of a stream's */
+static int REAL;   /* --real 1: boxes of real scans are let in, whose turns come from surfaces that somebody has laid (src/meshbox.c). Without it every box with a line `real` is refused, so that no net that is to learn from our scrolls alone takes one by mistake */
 static gbox *GL[2];
 static int GN[2];
 static const char *gboxtxt(gbox *g)
 {
     boxf *b = &g->b;
-    char p[1200], l[600], name[300] = "";
+    char p[1200], l[600], name[300] = "", rn_[300] = "";
     snprintf(p, sizeof p, "%s/box.txt", b->path), snprintf(g->look, sizeof g->look, "-");
     const size_t pl = strlen(b->path);
     FILE *f;
@@ -30,14 +32,15 @@ static const char *gboxtxt(gbox *g)
     long long n[3] = {0}, s = -1, wn = 0, cell = 2;
     int real = 0, painted = 0, passed = 0;
     while (fgets(l, sizeof l, f)) {
-        sscanf(l, "um %lf", &b->um), sscanf(l, "n %lld %lld %lld", n, n + 1, n + 2), sscanf(l, "scroll %299s", name), sscanf(l, "seed %lld", &s), sscanf(l, "cell %lld", &cell), sscanf(l, "wide %lld", &wn), sscanf(l, "look %31s", g->look);
+        sscanf(l, "um %lf", &b->um), sscanf(l, "n %lld %lld %lld", n, n + 1, n + 2), sscanf(l, "scroll %299s", name), sscanf(l, "seed %lld", &s), sscanf(l, "cell %lld", &cell), sscanf(l, "wide %lld", &wn), sscanf(l, "look %31s", g->look), sscanf(l, "real %299[^\n]", rn_);
         real |= !strncmp(l, "real", 4), painted |= !strncmp(l, "painted", 7), passed |= !strncmp(l, "checked ok", 10);
     }
     fclose(f), g->wn = wn;
-    if (real) return "is of a real scan";
+    if (real && !REAL) return "is of a real scan (--real 1 lets it in)";
+    if (real && (strcasestr(rn_, "PHerc0332") || strcasestr(rn_, "PHerc1451"))) return "is of a scroll kept for the last test";
     if (painted && !passed) return "is painted and has not passed tools/paintcheck.py check";
-    if (!*name || s < 0) return "has no `scroll` and `seed` line of ours: not a synthetic box";
-    if (!strncasecmp(name, "pherc", 5) || !strncasecmp(name, "paris", 5) || strcasestr(name, "scan")) return "carries a real scroll's name";
+    if (!real && (!*name || s < 0)) return "has no `scroll` and `seed` line of ours: not a synthetic box";
+    if (!real) if (!strncasecmp(name, "pherc", 5) || !strncasecmp(name, "paris", 5) || strcasestr(name, "scan")) return "carries a real scroll's name";
     if (cell != CE) return "has labels in cells of another size than --cell";
     for (int a = 0; a < 3; a++) { b->n[a] = n[a]; if (n[a] < 32 || n[a] % CE) return "has no size, or one that is no whole number of cells"; }
     const int64_t V = n[0] * n[1] * n[2], C = V / (CE * CE * CE);
@@ -76,6 +79,77 @@ static void gload(const char *list, int q)
     if (!GN[q]) die("no boxes in", list);
     NB[q] = GN[q];
 }
+/* a stream: instead of a list a folder, into which another program puts boxes while the run goes on, each whole at once (made elsewhere, then renamed to it). A box that has given USES crops gets a file `done`;
+   the other program then takes it away when it has another. While none comes, the boxes that are here go on being used, and the run says so */
+static const char *STREAM;
+static int USES = 2, LEAST = 8;
+static pthread_mutex_t SMU = PTHREAD_MUTEX_INITIALIZER;
+static int64_t CAME, AGAIN, GIVEN, SNEXT;   /* boxes seen so far, crops from boxes used up, all crops */
+static double SSEEN;
+static int slook(void)   /* the folder looked through; how many boxes are here */
+{
+    DIR *d = opendir(STREAM);
+    int n = 0;
+    if (!d) return 0;
+    for (int i = 0; i < GN[0]; i++) GL[0][i].gone |= 2;   /* 1: no more; 2: not seen this time */
+    for (struct dirent *e; (e = readdir(d));) {
+        if (*e->d_name == '.') continue;
+        char p[900], q[1000];
+        struct stat sb;
+        snprintf(p, sizeof p, "%s/%s", STREAM, e->d_name), snprintf(q, sizeof q, "%s/box.txt", p);
+        int k = 0;
+        while (k < GN[0] && ((GL[0][k].gone & 1) || strcmp(GL[0][k].b.path, p))) k++;
+        if (k < GN[0]) { GL[0][k].gone = 0, n++; continue; }
+        if (stat(q, &sb)) continue;
+        gbox g = {0};
+        snprintf(g.b.path, sizeof g.b.path, "%s", p);
+        const char *why = gboxtxt(&g);
+        if (why) { if (!stat(q, &sb)) printf("bignet: %s %s: left out\n", p, why), fflush(stdout); g.gone = 1; }
+        if (GN[0] && g.b.n[0] != GL[0][0].b.n[0]) g.gone = 1;
+        for (k = 0; k < GN[0] && GL[0][k].gone != 1; k++) ;
+        if (k == GN[0]) { if (GN[0] % 256 == 0 && !(GL[0] = realloc(GL[0], sizeof(gbox) * (size_t)(GN[0] + 256)))) die("out of memory", nullptr); GN[0]++; }
+        GL[0][k] = g;
+        if (!g.gone) n++, CAME++;
+    }
+    for (int i = 0; i < GN[0]; i++) if (GL[0][i].gone & 2) GL[0][i].gone = 1;
+    return closedir(d), n;
+}
+static int fresh(void) { int n = 0; for (int i = 0; i < GN[0]; i++) n += !GL[0][i].gone && GL[0][i].uses < USES; return n; }
+static int spick(uint64_t *r, gbox *o)   /* a box for one crop: one with crops left if there is any. 0: none here at all */
+{
+    pthread_mutex_lock(&SMU);
+    if (now() - SSEEN > 2) slook(), SSEEN = now();
+    int c = 0, k = -1, any = 0;
+    for (int i = 0; i < GN[0]; i++) c += !GL[0][i].gone && GL[0][i].uses < USES, any += !GL[0][i].gone;
+    const int left = c > 0;
+    if (any) { int64_t j = (int64_t)(rn(r) % (uint64_t)(left ? c : any)); for (int i = 0; i < GN[0]; i++) if (!GL[0][i].gone && (!left || GL[0][i].uses < USES) && j-- == 0) { k = i; break; } }
+    if (k >= 0) {
+        *o = GL[0][k], GIVEN++, AGAIN += !left;
+        if (++GL[0][k].uses == USES) { char p[1000]; snprintf(p, sizeof p, "%s/done", o->b.path); FILE *f = fopen(p, "wb"); if (f) fclose(f); }
+    }
+    return pthread_mutex_unlock(&SMU), k >= 0;
+}
+static void sopen(const char *dir)   /* waits for the first LEAST boxes */
+{
+    STREAM = dir;
+    for (int w = 0, n; (n = slook()) < LEAST; w++) { if (w % 30 == 0) printf("bignet: %d boxes in %s, waits for %d\n", n, dir, LEAST), fflush(stdout); sleep(2); }
+    NB[0] = GN[0];
+}
+static int rdsoft(const boxf *b, const char *nm, int k, const int64_t n[3], const int64_t o[3], const int64_t e[3], void *dst)   /* rdbox, but 1 if the box has gone meanwhile */
+{
+    char p[1200];
+    snprintf(p, sizeof p, "%s/%s", b->path, nm);
+    FILE *f = fopen(p, "rb");
+    if (!f) return 1;
+    const size_t row = (size_t)(e[1] * n[2] * k);
+    uint8_t *t = xm(row);
+    int bad = 0;
+    for (int64_t z = 0; z < e[0] && !bad; z++) {
+        bad = fseeko(f, ((o[0] + z) * n[1] + o[1]) * n[2] * k, SEEK_SET) || fread(t, 1, row, f) != row;
+        for (int64_t y = 0; y < e[1] && !bad; y++) memcpy((uint8_t *)dst + (z * e[1] + y) * e[2] * k, t + (y * n[2] + o[2]) * k, (size_t)(e[2] * k));
+    }
+    return fclose(f), free(t), bad;
+}
 static crop_ cropalloc(int64_t B)
 {
     const size_t e = (size_t)(B * GE * GE * GE), c = (size_t)(B * GC * GC * GC);
@@ -85,7 +159,7 @@ static crop_ cropalloc(int64_t B)
     return r;
 }
 static void cfree(crop_ *r) { pthread_mutex_lock(&HMU), nt_host_free(r->ct), nt_host_free(r->mk), nt_host_free(r->see), nt_host_free(r->nv), nt_host_free(r->wd), nt_host_free(r->ph), pthread_mutex_unlock(&HMU), free(r->dir), free(r->lo); }
-static int64_t least(int q) { int64_t m = 1 << 30; for (int i = 0; i < GN[q]; i++) for (int a = 0; a < 3; a++) if (GL[q][i].b.n[a] < m) m = GL[q][i].b.n[a]; return m; }
+static int64_t least(int q) { int64_t m = 1 << 30; for (int i = 0; i < GN[q]; i++) if (!GL[q][i].gone) for (int a = 0; a < 3; a++) if (GL[q][i].b.n[a] < m) m = GL[q][i].b.n[a]; return m; }
 /* the crop's side: the window at its most stretched, or the smallest box */
 static void gsize(void)
 {
@@ -104,7 +178,10 @@ static void gsize(void)
 static int gread(crop_ *w, int64_t b, int q, int64_t line, uint64_t seed)
 {
     uint64_t r = seed;
-    const gbox *G = &GL[q][line < 0 ? (int64_t)(rn(&r) % (uint64_t)GN[q]) : line];
+    gbox sg;
+    const gbox *G = &sg;
+    const int soft = STREAM && !q;
+    if (soft) { if (!spick(&r, &sg)) return sleep(1), 1; } else G = &GL[q][line < 0 ? (int64_t)(rn(&r) % (uint64_t)GN[q]) : line];
     const boxf *x = &G->b;
     const int64_t e[3] = {GE, GE, GE}, c[3] = {GC, GC, GC}, C3 = GC * GC * GC;
     int64_t lo[3], lc[3], nc[3], np = 0;
@@ -122,12 +199,14 @@ static int gread(crop_ *w, int64_t b, int q, int64_t line, uint64_t seed)
         if (bad) die("cannot read", x->path);
     } else {
         float *T = xm(4 * (size_t)C3);
-        rdbox(x, "ph.f32", 4, nc, lc, c, ph), rdbox(x, "T.f32", 4, nc, lc, c, T);
-        const int bad = runon(ph, T, c);
+        int bad = 0;
+        if (soft) bad = rdsoft(x, "ph.f32", 4, nc, lc, c, ph) || rdsoft(x, "T.f32", 4, nc, lc, c, T); else rdbox(x, "ph.f32", 4, nc, lc, c, ph), rdbox(x, "T.f32", 4, nc, lc, c, T);
+        bad = bad || runon(ph, T, c);
         free(T);
         if (bad) return 1;
         for (int64_t i = 0; i < C3; i++) if (isn(ph[i])) ph[i] = NOPH;
-        rdbox(x, "m.u8", 1, nc, lc, c, mk), rdbox(x, "see.u8", 1, nc, lc, c, se), rdbox(x, "n.i8", 3, nc, lc, c, nv);
+        if (soft) { if (rdsoft(x, "m.u8", 1, nc, lc, c, mk) || rdsoft(x, "see.u8", 1, nc, lc, c, se) || rdsoft(x, "n.i8", 3, nc, lc, c, nv)) return 1; }
+        else rdbox(x, "m.u8", 1, nc, lc, c, mk), rdbox(x, "see.u8", 1, nc, lc, c, se), rdbox(x, "n.i8", 3, nc, lc, c, nv);
     }
     double d[3] = {0}, m = 0;
     for (int64_t i = 0; i < C3; i++) {
@@ -142,7 +221,7 @@ static int gread(crop_ *w, int64_t b, int q, int64_t line, uint64_t seed)
         if (pk_read(G->pk, "ct", lo, e, w->ct + b * GE * GE * GE) || (LOOK && pk_read(G->pk, "wide", (int64_t[]){0, 0, 0}, (int64_t[]){GW, GW, GW}, w->wd + b * GW * GW * GW))) die("cannot read", x->path);
         return 0;
     }
-    rdbox(x, "ct.u8", 1, x->n, lo, e, w->ct + b * GE * GE * GE);
+    if (soft) { if (rdsoft(x, "ct.u8", 1, x->n, lo, e, w->ct + b * GE * GE * GE)) return 1; } else rdbox(x, "ct.u8", 1, x->n, lo, e, w->ct + b * GE * GE * GE);
     if (LOOK) rdbox(x, "wide.u8", 1, (int64_t[]){GW, GW, GW}, (int64_t[]){0, 0, 0}, (int64_t[]){GW, GW, GW}, w->wd + b * GW * GW * GW);
     return 0;
 }

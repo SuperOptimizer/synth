@@ -28,6 +28,7 @@ One file type for scrolls, `NAME.scr` (`include/scroll.h`), and one for boxes. C
     fullrun/lists.sh ROLLS OUT                                              the full run's lists of boxes from any folder of rolls (needs no card); PRESSED: the share of strongly pressed boxes. docs/bignet.md
     python tools/hold.py prep|run|read ..                                    does a net hold one sheet over 1.15 mm on the ladder's hard boxes: gate R of docs/ladder.md, for scoring only
     python tools/coarse.py SCROLL.scr LIST                                   boxes at 2.4 um, each as its own scanner sees it: coarser looks drawn at their own voxel and enlarged (docs/bignet.md); LIST from tools/looks24.py and presslist.py
+    meshbox SURF CT OUTDIR --n N [--um 2.4] [--off V] [--measure 1]           a box from a real scan and surfaces laid along its sheets (tools/surfs.py writes SURF): labels where two neighbouring sheets are known, see = 0 elsewhere. Its text must say "real"; bignet takes it only with --real 1
     cube   train|tiles ..                                                    the unrolling net; `tiles` writes max's `wsm tiles` files
 
 `make.sh OUT SEED` runs them all, from a seed to a list of boxes.

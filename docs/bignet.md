@@ -413,3 +413,23 @@ Measured on the same laptop (6 boxes, one run of 150 steps each, times from its 
 So the windows cost over half as much as the net. **Since 25 December 2026** (nwc from 750924c on; the picture held as bytes between the passes; the same windows to the last bit) making them takes a fifth of that: on an RTX 5060 Ti at 512^3, batch 1, the kernels 14 ms instead of 66, the whole step .134 s instead of .200, and at 1024^3 their program needs 5.5 GB of memory instead of 22.7. **`--keep N`** makes one only every Nth step and turns it on the card for the others (two axes swapped, one mirrored; labels exact): at 512^3, batch 2, `--keep 3` took .24 s a step instead of .43 (two runs each, .237 - .247 and .427 - .435; windows .05 instead of .13, the loader never waited for). What it costs in learning has not been tried; it is off. Two cures were tried and left out: the loader putting a crop's axes in order (the gather stayed at 37 ms, 40 before), and fewer random fields and bounds (.11 s, but the test's toy net learnt worse with two seeds of two: next sheets right .78 and .84, against 1.00 and .97; not explained). 1024^3 has not been timed: it does not fit the laptop.
 
 Test: `sh tests/bignet24.sh`, CPU, 4 minutes.
+
+## Boxes from real unwraps, and a folder that fills (26 December 2026)
+
+Until now this net saw drawn scrolls only. The user has lifted that for unwraps that exist already. Drawn boxes join the same net later.
+
+- **`--real 1`** lets in boxes whose `box.txt` says `real`. Without it they are refused as before, so no run on drawn scrolls can take one by mistake. The two scrolls kept for the last test are refused either way.
+- **`train DIR OUT ..`** with a folder in place of the list (only `--cell 4`): another program puts boxes there while the run goes on, each made elsewhere and then renamed into it. The run starts at `--least 8` boxes. A box that has given `--uses 2` crops gets a file `done`, and may then be deleted. While no fresh box is there, the run goes on with used ones; every 50 steps it says how many crops came from those. All boxes must have one size.
+- **`src/meshbox.c`** makes such a box from a scan's voxels and surfaces with counted turns. On a ray from sheet to sheet along the normal the turn is shared out evenly, if the two sheets are one turn apart. Where surfaces contradict each other, a way holds much more papyrus than one sheet, or no sheet follows, `see` is 0.
+
+`tests/meshbox_check.py` holds it against a drawn box (.9 mm, 13 turns, partly pressed), whose labels are exact:
+
+| the surface | papyrus with a turn | on a wrong turn | error of the rest, turns |
+|---|---|---|---|
+| on its sheet | .98 | .000 | .019 |
+| 12 +- 12 um off | .92 | .000 | .14 |
+| 25 +- 10 um off | .96 | .000 | .12 |
+| +- 12 um off, 15 % of it missing | .65 | .000 | .11 |
+| 25 +- 10 um off, each place moved to where the grey stands out (`--snap 14`) | .96 | **.067** | .18 |
+
+Moving each place by itself (`--snap`) puts papyrus on the next sheet, so it is off; `--off V` moves all surfaces of a source by one distance, which `--measure 1` helps to find. This is one box of one scroll: it shows that labels follow the surfaces, not that a given unwrap is right.
