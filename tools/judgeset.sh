@@ -1,10 +1,10 @@
 #!/bin/sh
-# judgeset.sh A|B OUTDIR [ROLL..]: the drawn boxes the second painter is tuned on (A: 136 of 192^3, 14 rolls) or judged on (B: 68 of 320^3, 8 other rolls), at 9.6 um, from nothing but this repo: data/judgeset.tsv says which boxes lie where and whose look they have
+# judgeset.sh A|A2|B OUTDIR [ROLL..]: the drawn boxes the second painter is tuned on (A: 136 of 192^3, 14 rolls; A2: 68 on 2 of these rolls, each look on both) or judged on (B: 68 of 320^3, 8 other rolls), at 9.6 um, from nothing but this repo: data/judgeset.tsv says which boxes lie where and whose look they have
 #   ROLLS (OUTDIR/rolls): a roll's folder there with B.scr is taken as it is, else tools/rolls.sh makes it from its seed (rolled, crushed, pressed, broken up). ROLL..: only the boxes of these rolls, in this order
 #   Drawn: render --fray 1, tools/presslist.py with its defaults, the layers' slant on (askew 60, 1.5 mm, 100, spread 1). OUTDIR/BOX: ct.u8, ph.f32, see.u8, box.txt. ALL=1 keeps the other labels too
 #   PYTHON, GPU, TURN: as for rolls.sh. LISTS=1 only lays out what would be drawn. Needs out/{roll,crush,cross,breakup,render}
 set -eu; cd "$(dirname "$0")/.."; S=$1 O=$2; shift 2; PY=${PYTHON:-python3}; R=${ROLLS:-$O/rolls}; T=data/judgeset.tsv; mkdir -p "$O/l"
-case $S in A) seed=71;; B) seed=72;; *) echo "judgeset.sh A|B OUTDIR [ROLL..]"; exit 2;; esac
+case $S in A) seed=71;; B) seed=72;; A2) seed=73;; *) echo "judgeset.sh A|A2|B OUTDIR [ROLL..]"; exit 2;; esac
 [ $# -gt 0 ] || set -- $(awk -v s="$S" '$1 == s && !($2 in d) { d[$2]; print $2 }' $T)
 for r; do
   [ -n "${LISTS:-}" ] || [ -s "$R/$r/B.scr" ] || { sh tools/rolls.sh "$R" "$r"; [ -s "$R/$r/B.scr" ] || { echo "roll $r was not made: its boxes are missing"; continue; }; }
