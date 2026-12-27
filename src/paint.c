@@ -849,7 +849,7 @@ static uint8_t *paint_box(const box *b, const char *style, uint64_t seed)
     float *x = nt_host_alloc((size_t)(B * PP) * 4), *c = nt_host_alloc((size_t)(B * PP) * 4), *y = nt_host_alloc((size_t)(B * PP) * 4), *x0 = nt_host_alloc((size_t)(B * PP) * 4), *y0 = nt_host_alloc((size_t)(B * PP) * 4), *tn = nt_host_alloc((size_t)(B * PP) * TCH * 4);
     float *rp = xm((size_t)B * NRP * 4), *fr = xm((size_t)B * FOUR * 4), *bs = xm((size_t)B * MAXSTY * 4), *bc = xm((size_t)B * MAXSTY * 4);
     for (int64_t i = 0; i < B; i++) rp_of(&R, rp + i * NRP), memcpy(bs + i * MAXSTY, ss, sizeof ss), memcpy(bc + i * MAXSTY, sc, sizeof sc);
-    const int ord = (int)optd("--order", K < 8 ? 1 : 2);   /* 2: each step also uses how the last one's picture changed (DPM-Solver++ 2M): 16 such give detail its full strength, 32 of the first order .8 of it. A net tuned by `paint tune` learned to paint in a few steps of the first order */
+    const int ord = (int)optd("--order", 2);   /* 2: each step also uses how the last one's picture changed (DPM-Solver++ 2M): 16 such give detail its full strength, 32 of the first order .8 of it. A net tuned by `paint tune` is tuned and used the same way */
     const float gt = (float)optd("--gt", 1);   /* over 1: the turn is followed more firmly than the net would by itself, at twice the time */
     double ph[K + 1];
     sched(K, ph);
