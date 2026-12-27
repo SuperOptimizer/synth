@@ -384,6 +384,16 @@ Only the first setting makes our boxes harder to tell, by two errors. Longer tra
 
 An old critic flatters a new version: those of the first set, which had never seen painted boxes, gave .838 to .717 on the first painter's. The painters had learned from the same real boxes.
 
+### Does a critic of the old scans notice a new reconstruction? (what counts, written 27 December 2026, 02:50 UTC, before a box is scored)
+
+New reconstructions of scans we have (vctomo) are to stand among the real patches that teach the painter. If a critic can tell them from the old ones, it might learn the reconstruction and not the papyrus.
+
+- **Boxes:** the 25 boxes of 320^3 at 8.64 um that the critics know of six scrolls (0175B, 0343, 0343P, 0483A, 0490A, 0490B), and the same places of the new reconstruction. The other scrolls that have one are the prize's or the ladder's; `tools/vcbox.py` refuses them.
+- **Two questions.** *Do they notice:* the four finished critics (c1c1561, 4500 steps), each on scans it never saw, new as "ours" against old as real; .5: no. *Can it be noticed:* two critics trained afresh, new against old, three scrolls each, judged on the other three.
+- **A control for the codec:** the new boxes come coded with loss (volcomp, step 2), the old ones are raw. The same two figures for the old boxes against themselves coded so.
+- **By scroll,** mean over the six, error by drawing the scrolls anew. *Not noticed:* within .05 of .5, two errors included. *Noticed:* over two errors and .05 from it, and beyond what the codec alone does.
+- **What follows:** not noticed by the finished critics: the new boxes join the real side freely. Noticed: at most half of a scan's real patches are new ones, so that no critic can call a painted patch false for looking like the old reconstruction.
+
 ## Part B: the critic as the painter's teacher (a plan; nothing run)
 
 **When.** Once the reduced score of our drawings has come near its floor (.48) while the plain picture still lies well above its own: then what is left is texture, the painter's part. Until then the drawing itself gives ours away, and the painter's locks forbid it to mend that.
