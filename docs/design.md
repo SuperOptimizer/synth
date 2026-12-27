@@ -353,6 +353,38 @@ Against `askew .01`, paired by box: at 50 greys, lines and shades stay but for l
 - *Not only solid ground:* inside pieces of papyrus our greys run from 135 to 184 where the old scans have 116 to 161 (10 and 90 %, four looks, 16 and 8 boxes). Measured in units of the picture itself, solid ground lies at 1.07 of the way from air to papyrus in 51 real scans and at 1.03 in ours. In a style's own units, inside pieces of papyrus: loose ground .66 in ours against .60 in the old scans, solid ground .68 against .63 (five looks, 20 and 10 boxes, +- .01 to .02). So all our papyrus is too bright by a style's scale, not the solid alone, and `press_less` alone would make solid ground darker than its surroundings: **mend the level of all papyrus first, then look again:** the styles were fitted before the renderer drew pressed ground, fibres and plates as it does now, so a new fit has to come first. Until then these dials stay off.
 - *Withdrawn:* a pattern that lasts along a sheet (it was the tracer that made it, not the papyrus), a dial for the broad shades.
 
+**Solid ground without layers** (`muddle`; 27 December 2026). Real solid papyrus loses its layers for some tenths of a millimetre at a time; ours showed them nearly everywhere, and a painter that was given our drawing did not take them away either. Counted by the slopes of the greys (3 voxels wide,
+over 4.5): how far one way stands out before the two others, 0 to 1; noise that has no way at all gives .15. Solid: over 95 % papyrus for .15 mm round.
+
+| solid places | real, 74 boxes | ours before, 64 boxes |
+|---|---|---|
+| hardly any layers (under .3) | 27 %; by scan 24 % (tenths 3 to 43) | 7 %; by look 6 % (1 to 15) |
+| layers over 45 degrees off the sheet and plain to see | 1.4 % | .1 % |
+| over 45 degrees off, but hardly any layers | 9.9 % | .9 % |
+| one way stands out, middle of all other places | .46 | .55 |
+
+- So what looked like missing steep layers is missing patches without layers: where there are none, the way that is measured is chance. The turn lines of WSM v3 run through these patches along what can be seen on either side.
+- *Drawn:* in patches the seams are shut, the bands along the pack's depth give way to lumps of 60, 110 and 200 um, the fibres' lines are weaker. Around them, the same lumps at a sixth of the strength. With the looks of the new scans `muddle` .05, .15 and .29 give 21, 34 and 46 % of bare places, middle of three boxes (one of them has 1, 6 and 20).
+- *Size:* bare places are alike with .40 at .17 mm, .17 at .29 mm and .07 at .46 mm in real boxes; ours, with the looks of the old scans and `muddle` .25, .48, .23 and .08.
+- *By scan:* the share asked for lies between 12 % (MAN5) and 47 % (0608p); a scan with few solid places is drawn towards the middle, 27 %.
+
+**Slits and a dark tail in solid ground** (`press_slits`, `press_deep`; 27 December 2026). Beside vctomo's boxes our solid ground gave itself away at once: real sheets that are pressed shut gape again here and there, in long slits pointed at both ends; ours had short round pits or nothing, and was too even. In cubes of .43 mm that are over 95 % papyrus:
+
+| | real, 215 boxes, middle (tenths) | ours before, 12 boxes, 6 looks | ours now, 68 boxes, 34 looks |
+|---|---|---|---|
+| darker than half way to air, % | 9.8 (6.7 to 12.0) | 2.4 | 8.0 (5.6 to 10.9) |
+| half as bright again as papyrus, % | 1.7 (0.5 to 5.4) | 3.5 | 1.8 (0.8 to 5.2) |
+| the darkest hundredth (air 0, papyrus 1) | 0.03 (-0.05 to 0.15) | 0.41 | 0.06 (-0.03 to 0.16) |
+| unevenness under 10 um | 0.22 (0.16 to 0.29) | 0.10 | 0.19 (0.15 to 0.25) |
+| 10 to 19 um | 0.15 (0.13 to 0.18) | 0.10 | 0.14 (0.12 to 0.17) |
+| 19 to 38 um | 0.12 (0.10 to 0.14) | 0.09 | 0.11 (0.10 to 0.13) |
+| over 38 um | 0.13 (0.11 to 0.16) | 0.12 | 0.13 (0.12 to 0.15) |
+
+- *Slits:* .1 to .5 mm long and 10 to 40 um high, along the sheets, more of them here than there; each layer's begin and end at places of their own. None in patches without layers.
+- *The dark tail:* what is darker than the middle of pressed ground is put 1 + `press_deep` times as far from it.
+- *Tried and dropped:* more and larger lenses (`press_holes` 5) met the same figures and looked wrong, black round pits where real ground has slits. The figures do not know shapes; **the pictures decided.**
+- *Cracks* across sheets are shut where these are pressed solid: they stood in solid ground as short black strokes, which real scans do not show.
+
 ### Less even stacking, on paper (26 December 2026; not built)
 
 One whole turn away the direction of the fibres tells the layer in our drawing (.75 of the ways that end on fibres end on the same family; by chance .5), in real papyrus hardly (.52). Why, and what to draw?

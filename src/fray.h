@@ -180,6 +180,12 @@ HD float firm_at(float faint, unsigned seed, f3 p)   /* 0 .. 1, `press_faint`: w
     const float n = .65f * noise3(p.z / 6 + 900, p.y / 2.6f + 900, p.x / 2.6f + 900, seed + 580) + .35f * noise3(p.z / 2 + 900, p.y / .9f + 900, p.x / .9f + 900, seed + 581);
     return clampf((n - (.85f - .7f * minf(faint, 1))) * 7 + .5f, 0, 1);
 }
+HD float mud_at(float muddle, unsigned seed, f3 p)   /* 0 .. 1, `muddle`: where no layers are to be seen in a pressed place, over some tenths of a millimetre; muddle: about the share of the places in which tools/measure.py (bare) finds none */
+{
+    if (!(muddle > 0)) return 0;
+    const float n = .6f * noise3(p.z / .8f + 900, p.y / .42f + 900, p.x / .42f + 900, seed + 582) + .4f * noise3(p.z / .3f + 900, p.y / .17f + 900, p.x / .17f + 900, seed + 583);
+    return clampf((n - (.80f - .6f * (.26f * minf(20 * muddle, 1) + 1.08f * minf(muddle, 1)))) * 8 + .5f, 0, 1);
+}
 HD float touch_at(float touch, unsigned seed, f3 mid)   /* 0 .. 1: where two sheets that lie near each other touch, over some tenths of a millimetre; mid: the middle of the gap, the same place seen from both */
 {
     if (!(touch > 0)) return 0;

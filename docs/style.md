@@ -75,7 +75,10 @@ The defaults are the middles of the fitted styles, none of a scroll of the ladde
 | `press_bright` | 1 | how strong the bright half of the fibres' lines is there |
 | `press_holes` | -1 | swarms of lenses there: takes the place of `holes`, up to 5; below 0 `holes` counts as before |
 | `press_flat` | 1 | the length and width of those lenses, 1 as before; their height stays |
+| `press_deep` | 0 | how much darker what is darker than the middle of pressed ground gets: .4 puts it 1.4 times as far from the middle. Scans have a long dark tail there. No label moves |
+| `press_slits` | 0 | long slits in pressed ground where sheets gape again: pointed at both ends, .1 to .5 mm long, 10 to 40 um high, along the sheets; 4 few, 6 as real solid papyrus, 8 many. None in patches of `muddle`. Needs `askew` and `press_faint`. No label moves but the marks for holes |
 | `crossed` | 0 | how impure a sheet's two layers are: here and there, by depth and place, the lines of the other way run in a layer as well as its own, or instead of them. 0: each layer shows only its own way; 1: over many places as much of the other. In all papyrus, pressed or loose |
+| `muddle` | 0 | patches of solid ground in which no layers are to be seen, one to four tenths of a millimetre wide: no seams, no bands, their greys are lumps with no way before another. By the figure `bare` of `tools/measure.py`: .05 gives 21 % of solid ground, .15 34 %, .29 46 %, with the looks of vctomo's scans; 0 none. Needs `askew`. Labels stay the sheet's |
 | `press_bond` | 1 | the line inside a sheet, over `press_line` |
 | `press_even` | 0 | 1: at pressed places nothing in one spot says which line is inside a sheet and which lies between two: both come from the same draw, one line each, as wide and as broken, the papyrus as firm beside both. A place is then pressed or not, with an edge of some .1 mm between: half pressed, the line to the next sheet would still be the wider one |
 | `press_way` | 1 | how strong the fibres' fine lines are at pressed places: 0 leaves the ribbons and plies alone to show which way a layer runs |

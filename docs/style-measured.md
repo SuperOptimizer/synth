@@ -133,4 +133,40 @@ vctomo reads the same X-ray pictures anew. So: which of the figures above are th
 - **Shapes hold, sharpness does not.** How layers lie, bend, lead off and cross is as it was. What the old reconstruction blurred together, vctomo parts: thinner pieces, more single layers, more loose ends, deeper seams. There the drawing is further from real than we thought. How much of the fine grain is papyrus and how much the sharper picture's noise is not told apart here.
 - **The slant over more scrolls:** two boxes of each of 18 scrolls, all vctomo: 27.7 +- 3.3 % of ways lead off by over half a turn (loose places 26.6, solid ones 47 +- 9 on 9 scrolls), from 9 % (PHerc0358) to 60 % (PHerc0257); the six scrolls above lie over the middle. Ours, 28.9 +- 1.8, is right as it stands.
 - **Not settled:** how bright solid ground is. Only PHerc0175B has enough of it among these four.
-- **So:** aims for shapes stay; aims for parting, faces and fine grain are to be read off vctomo; the 47 styles were fitted to the old scans and are too soft for it.
+- **So:** aims for shapes stay; aims for parting, faces and fine grain are to be read off vctomo; the 47 styles that were fitted to the old scans were too soft for it. The 34 that the drawn sets use are fitted anew: next.
+
+## The looks fitted anew (27 December 2026)
+
+The 34 looks of `data/judgeset.tsv`, with voxels of 7.9 to 9.6 um: 18 scans now in vctomo's reconstruction and so named, 14 that have no newer one (7 of them finer scans averaged to 9.6 um), and two new scans, PHerc1585p and 1592p, in place of the two of PHerc1451, which is for looking only. Real: 256^3 in the middle of 3 to 9 boxes a scan, drawn by chance.
+
+- **How.** Not three boxes of a small roll of its own any more, but six places of roll 221 as the sets have them (`styles.py fit --at`), pressed as `presslist.py` pressed them there; four with gaps, two solid. A look made on loose boxes alone had left solid ground five times too calm. How uneven papyrus is inside is asked of the two places with least air.
+- **New among the dials that are looked for:** `solid`, `press_deep`, `press_slits`; `muddle` is set from the share of bare places.
+- **How near:** misfit .86 in the middle (tenths .65 to 1.25), 25 looks under 1, 7 from 1 to 1.5, two over: PHerc1585p 1.91 and 1592p 1.97, whose air is bright and papyrus dull (78 and 82 against 138 and 128 greys): between them the fit found no good place. Each file's first line says what is still off. The places are those the looks were fitted at; **no look has been tried at places it was not fitted at.**
+- **The old looks at the same places, against the new scans,** six of them: misfit 3.3 to 4.1. Papyrus 25 to 36 greys too bright, faces 1.5 to 2.4 times too wide, fine unevenness inside papyrus a third to a half of what it should be, no specks as bright as real ones, 1 to 9 % of solid ground without layers (real 24 to 27). That is what the sets drawn before today look like; some of it is the change of scans, and none of it papyrus.
+- **What is still off** in the middle of the looks: contrast at 20 to 40 um a tenth too strong at the edges of sheets and as much too weak inside papyrus; the brightest tenth of papyrus 4 greys too dark; the dark line before a face a little too deep. Solid ground without layers: 22 % in the middle, 29 asked for.
+- **Not fitted anew:** the styles for 2.2 to 2.4 um, and those of scans that are in no set.
+
+| dial | middle (lowest - highest), 34 looks |
+|---|---|
+| `air` | 47 (38.6 - 85.8) |
+| `sheet` | 161 (143 - 176) |
+| `blur` | 0.678 (0.392 - 1.1) |
+| `fringe` | 1.55 (0.261 - 3) |
+| `fringe_wide` | 1.7 (0.802 - 2.99) |
+| `noise` | 5.38 (0.732 - 12) |
+| `noise_sheet` | 2.67 (1.37 - 4.53) |
+| `noise_wide` | 0.653 (0.542 - 1.52) |
+| `hollow` | 0.48 (0.19 - 0.637) |
+| `grain_rate` | 62.6 (13.1 - 200) |
+| `noise_fine` | 0.606 (0.441 - 0.81) |
+| `mottle` | 0.339 (0.165 - 0.699) |
+| `stand` | 0.404 (0.3 - 0.573) |
+| `plies` | 0.536 (0.358 - 0.649) |
+| `slit` | 0.285 (0.24 - 0.341) |
+| `holes` | 1.52 (0.664 - 2.59) |
+| `fibres` | 0.456 (0.34 - 0.605) |
+| `plates` | 0.37 (0.199 - 0.472) |
+| `solid` | 0.348 (0.147 - 0.509) |
+| `press_deep` | 0.259 (0.118 - 0.507) |
+| `press_slits` | 4.89 (0 - 8) |
+| `muddle` | 0.124 (0.04 - 0.284) |

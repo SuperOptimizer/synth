@@ -108,13 +108,20 @@ import sys, numpy as np
 m, k = (np.fromfile(d + "/m.u8", "u1") for d in sys.argv[1:]); c, e = (np.fromfile(d + "/ct.u8", "u1").astype(int) for d in sys.argv[1:]); assert not ((m ^ k) & 126).any(), "askew changes more of m.u8 than the marks for holes"; assert abs(c - e).mean() > 3 and abs(c.mean() - e.mean()) < 3, (abs(c - e).mean(), c.mean(), e.mean()); print(f"askew: labels as without it, greys {abs(c - e).mean():.1f} apart, {e.mean() - c.mean():+.1f} in the mean: ok")
 P
 # pressed ground's own dials: written out at their defaults they change no byte; set, they darken it and move no label but the marks for holes
-{ cat "$O/ask80.txt"; printf 'press_less 0\npress_bright 1\npress_holes -1\npress_flat 1\ncrossed 0\n'; } > "$O/pg0.txt"; { cat "$O/ask80.txt"; printf 'press_less .08\npress_bright .3\npress_holes 4\npress_flat .8\n'; } > "$O/pg1.txt"; { cat "$O/ask80.txt"; echo 'crossed 1'; } > "$O/pg2.txt"
-for k in 0 1 2; do r "$O/s.scr" "$O/pg$k" --um 9.6 --org 2.0352,.4224,1.6128 --n 16,64,64 --labels 1 --fray 1 --style "$O/pg$k.txt"; done
+{ cat "$O/ask80.txt"; printf 'press_less 0\npress_bright 1\npress_holes -1\npress_flat 1\ncrossed 0\nmuddle 0\npress_deep 0\npress_slits 0\n'; } > "$O/pg0.txt"; { cat "$O/ask80.txt"; printf 'press_less .08\npress_bright .3\npress_holes 4\npress_flat .8\npress_deep .4\npress_slits 6\n'; } > "$O/pg1.txt"; { cat "$O/ask80.txt"; echo 'crossed 1'; } > "$O/pg2.txt"; { cat "$O/ask80.txt"; echo 'muddle .6'; } > "$O/pg3.txt"
+for k in 0 1 2 3; do r "$O/s.scr" "$O/pg$k" --um 9.6 --org 2.0352,.4224,1.6128 --n 16,64,64 --labels 1 --fray 1 --style "$O/pg$k.txt"; done
 for f in ct.u8 T.f32 m.u8 see.u8 n.i8 w.f32 uv.f32; do cmp "$O/as80/$f" "$O/pg0/$f"; done; for f in T.f32 ph.f32 uv.f32 w.f32 n.i8 see.u8; do cmp "$O/as80/$f" "$O/pg1/$f"; cmp "$O/as80/$f" "$O/pg2/$f"; done
 "$PY" - "$O/as80" "$O/pg1" "$O/pg2" <<'P'
 import sys, numpy as np
 (m, k, l), (c, e, x) = ([np.fromfile(d + f, "u1").astype(int) for d in sys.argv[1:]] for f in ("/m.u8", "/ct.u8")); assert not ((m ^ k | m ^ l) & 126).any(), "more of m.u8 than the marks for holes"
 d = e.mean() - c.mean(); assert -40 < d < -3 and abs(e - c).mean() > 3, (d, abs(e - c).mean()); print(f"pressed ground: labels as without it, {d:+.1f} greys in the mean: ok"); q = abs(x - c).mean(); assert q > 2 and abs(x.mean() - c.mean()) < 2, (q, x.mean() - c.mean()); print(f"crossed: labels as without it, greys {q:.1f} apart, {x.mean() - c.mean():+.1f} in the mean: ok")
+P
+"$PY" - "$O/as80" "$O/pg3" <<'P'
+import sys, numpy as np
+from scipy.ndimage import gaussian_filter as G
+c, e = (np.fromfile(d + "/ct.u8", "u1").reshape(16, 64, 64).astype("f4") for d in sys.argv[1:]); T, U = (np.fromfile(d + "/T.f32", "<f4") for d in sys.argv[1:]); k = np.isfinite(T) & np.isfinite(U); d = abs(T - U)[k]; assert k.sum() > .98 * np.isfinite(T).sum() and np.percentile(d, 99) < .1, (k.sum(), np.percentile(d, 99))
+def way(v): g = np.gradient(G(v, 1.)); J = np.stack([G(a * b, 3.)[4:-4, 8:-8, 8:-8] for a in g for b in g], -1).reshape(-1, 3, 3); w = np.linalg.eigvalsh(J); return float(np.median((w[:, 2] - w[:, 1]) / np.maximum(w[:, 2], 1e-6)))
+a, b = way(c), way(e); assert b < a - .05 and abs(c.mean() - e.mean()) < 6, (a, b, c.mean(), e.mean()); print(f"muddle: the turn as without it, one way stands out by {b:.2f}, was {a:.2f}: ok")
 P
 # tools/spread.py: wider only where the sheets are close, no crossings, a box goes with its papyrus; tools/presslist.py: the same draw twice
 printf 'X 1.9,.3,1.5 32,64,64\nY 1.9,-1.8,-.3 32,64,64\n' > "$O/l.txt"; "$PY" tools/spread.py "$O/s.scr" "$O/w.scr" --to .22 --most 1.5 --along .5 --list "$O/l.txt" "$O/lw.txt"; "out/cross$X" "$O/w.scr" | grep "^crossings 0"
