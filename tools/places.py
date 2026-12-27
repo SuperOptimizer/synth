@@ -1,6 +1,7 @@
 """places.py OUT.tsv [--ranks 7,12] [--procs 4] [--scans STYLE ..]    new places for data/painter.tsv, drawn by chance, the same for the same list: lines rank scroll volume level um z y x side place style, only through realbox.py and so vcbox.py's rule, each scan from its best source
-A scan is looked at three levels coarser, in chunks that are 1024 voxels wide at the level of the boxes. Chunks are drawn from its whole height below the reserved third; in each one box of 384^3 at a random place on the 128 grid, more only where a scan is too small. It counts if a quarter
-of it or more is papyrus (over half way between the scan's own two levels) and no more than half lies outside the scan: 'edge' where over a twentieth does, else 'inside'."""
+A scan is looked at three levels coarser, in chunks that are 1024 voxels wide at the level of the boxes. Chunks are drawn from its whole height below the reserved third; in each one box of 384^3 at a random place on the 128 grid, more only where a scan is too small. It counts if three
+tenths of what is not masked and more are papyrus (over half way between the scan's own two levels) and no more than half lies outside the scan: 'edge' where over a twentieth does, else 'inside'. Foam and the scroll's case are bright as well:
+look at the boxes. (The list on main was drawn with a quarter of the whole box, and 20 boxes were struck out by eye.)"""
 import os, shutil, sys, zlib
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1"); H = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, H)
 import numpy as np, critic as C, realbox as R; R.BEST = True; R.print = lambda *a, **k: None   # it names every chunk
@@ -30,7 +31,7 @@ def draw(q):
         t = [(x - 48) // 16 + 1 for x in c.shape]
         for y in g2[i] if not any(o[0] == K[i] for o in out) else g.random((40, 3)):
             p = [int(q * e) for q, e in zip(y, t)]; b3 = c[tuple(slice(16 * e, 16 * e + 48) for e in p)]; no = (b3 == 0).mean()
-            if (b3 > cut).mean() >= .25 and no <= .5 and not any(all(abs(1024 * (u - v) + 128 * (w - x)) < 384 for u, v, w, x in zip(o[0], K[i], o[1], p)) for o in out) and not any(all(abs(1024 * u + 128 * w - x) < 384 for u, w, x in zip(K[i], p, o)) for o in have): return K[i], p, no
+            if (b3 > cut).mean() >= .3 * (1 - no) and no <= .5 and not any(all(abs(1024 * (u - v) + 128 * (w - x)) < 384 for u, v, w, x in zip(o[0], K[i], o[1], p)) for o in out) and not any(all(abs(1024 * u + 128 * w - x) < 384 for u, w, x in zip(K[i], p, o)) for o in have): return K[i], p, no
     with ThreadPoolExecutor(6) as ex:   # in the order drawn, so that the answer does not hang on which comes first
         for q in range(0, len(I), 6):
             new = [(i, c) for i, c in zip(I[q:q + 6], ex.map(look, I[q:q + 6])) if c is not None]; seen += len(new); wait += new; kept += new
