@@ -126,6 +126,17 @@ so it could mend none of that. The user's decision: more weight on painting; the
 - *Out of the data:* 20 of the 517 boxes, looked at one by one: the scroll's case, foam packing, bare air, a masked corner with nothing but noise.
 - *Data:* `data/painter.tsv` with 12 boxes a scan, the newest reconstruction where there is one, no copy coded coarser than q 2. Boxes 1 to 9 of a scan train, 10 to 12 only judge.
 
+**Seen on the way (step 15,000 of 45,000):** a solid real place, painted from its own R and turn, against itself.
+
+| | real | s 2 | s 5 | s 10 |
+|---|---|---|---|---|
+| power at 19 to 178 um, four bands | 1 | .90 to 1.09 | .86 to .99 | .91 to 1.01 |
+| a streak's likeness with itself 8 and 16 voxels on | .22, .20 | .21, .20 | .18, .14 | .14, .11 |
+| layers over 45 degrees off the sheet | 28 % | 23 % | 8 % | 7 % |
+
+- *Steps:* 16 of second order (`--order 2`). By 8, 16, 32 steps of first order detail of 19 to 90 um has .5, .7, .8 of its power; by 12 and 16 of second order .9 to 1.0.
+- *Streaks break off too soon and layers follow the sheet too well where R is coarse.* Both get better with training so far (at s 5, step 9,000: .16, .12). The error by noise level is the same on the 40 most solid boxes as on all, so no noise level is taught too little for solid ground.
+
 **How it is judged,** on rolls and boxes no painter was trained or tuned on; s = 3, 6, 10 and no R at all. Which s, how many steps and how firmly the turn is followed is chosen on tuning rolls, once, before the judging rolls are painted.
 
 | | now | aim |
@@ -178,6 +189,16 @@ Papyrus of the other 30 under such a scanner (`SCROLL:SCANNER`) would be a guess
 
 **So the painting is what costs, not the training.** Ways out, cheapest first: only the share of boxes that a 2.4 um scanner is to have made (a quarter, say); 4 steps in place of 8, if the likeness holds; boxes of 512^3; a net taught to do
 it in one or two steps, which is work of its own.
+
+**Reckoned anew with the second painter (27 December 2026), a box of 1088^3 at 2.4 um for the winding net:**
+
+| way | time a box on a 5090 | 200 boxes | what it gives |
+|---|---|---|---|
+| painted at 9.6 um (272^3) and enlarged, as a real coarse scan is | 5 s | 17 min, $.15 | the look of a scan of 8 to 10.5 um: all looks but ten |
+| the same, and below 40 um the drawing's own detail at 2.4 um | 5 s and the mixing | the same | a stand-in for a 2.4 um scanner. What our nets slide on lies between 40 and 160 um, and that part is painted. Detail finer than 40 um is drawn, not real |
+| a painter of its own at 2.4 um, 12 steps of second order, 27 tiles of 384^3 (1.19 times the voxels) | 5 min | 17 h, $8.50 | the real thing for the nine scrolls that have such a scan; its training is 2 to 4 hours more, $1 to $2 |
+
+Measured: 370 to 405 s a billion voxels at 12 steps beside a training that takes half the card, so about 190 with the card alone; tiles of 256 on a box of 320^3 cost 3.7 times that. 384^3 takes some 11 GB. *So the 9.6 um painter is of use at 2.4 um, and first:* most looks need nothing else, and the mixture can be tried before anything is trained.
 
 **To settle first:** how wide R smooths. 1.5 voxels are 14 um at 9.6 um and 3.6 um at 2.4. The renderer draws fibres and cells at 2.4 um itself, so with 1.5 voxels the painter would only add grain and must trust the drawn fibres; with 6 it would
 draw the fibres anew. Training draws the width from 1.2 to 3 voxels; for 2.4 um that should be 1.2 to 8, and the likeness test on 24 boxes says which is best.
