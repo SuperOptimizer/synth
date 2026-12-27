@@ -141,47 +141,80 @@ The 34 looks of `data/judgeset.tsv`, with voxels of 7.9 to 9.6 um: 18 scans now 
 
 - **How.** Not three boxes of a small roll of its own any more, but six places of roll 221 as the sets have them (`styles.py fit --at`), pressed as `presslist.py` pressed them there; four with gaps, two solid. A look made on loose boxes alone had left solid ground five times too calm. How uneven papyrus is inside is asked of the two places with least air.
 - **New among the dials that are looked for:** `solid`, `press_deep`, `press_slits`; `muddle` is set from the share of bare places.
-- **Fitted twice.** First with slits at any depth of a sheet, at six places picked by hand; that drawing was too hard for v3 (docs/design.md, "Slits and a dark tail in solid ground"). Then, the same day, with slits at the seams, at six places of roll 221 by chance (`tools/drawnplaces.py`'s rule), and with the slits' own figures among what is asked for: share of dark, thin dark, length.
-- **How near:** misfit .88 in the middle (tenths .59 to 1.16), 25 looks under 1, 7 from 1 to 1.5, and two that are poor: PHerc1585p 1.50 and 1592p 1.99, whose air is bright and papyrus dull (78 and 82 against 138 and 128 greys). **Leave these two out of a set.** Each file's first lines say whose look it is and what is still off.
+- **Fitted three times.** First with slits at any depth of a sheet, at six places picked by hand; that drawing was too hard for v3 (docs/design.md, "Slits and a dark tail in solid ground"). Then, the same day, with slits at the seams, at six places of roll 221 by chance (`tools/drawnplaces.py`'s rule), and with the slits' own figures among what is asked for: share of dark, thin dark, length. The third round weighs these twice as much and lets as many slits lie inside sheets as eight in ten of those at seams (`slit_in` .8).
+- **How near:** misfit 0.81 in the middle (tenths 0.57 to 0.97; the round before .97 by the same weights), 31 looks under 1, 2 from 1 to 1.5, and PHerc1592p 1.94. It and PHerc1585p (1.50) have bright air and dull papyrus (78 and 82 against 138 and 128 greys): **leave these two out of a set.** Each file's first lines say whose look it is and what is still off.
 - **At places it was not fitted at** a look is a little worse: the first fit drawn at the new places, before anything was moved there but the slits, 1.00 in the middle (tenths .79 to 1.42), against .86 where it was made.
 - **Slits, 68 real boxes against 204 of ours,** middle (tenths):
 
   | in ground with 75 % and more papyrus | real | ours |
   |---|---|---|
-  | dark, % | 14.4 (8.6 to 17.6) | 11.9 (8.2 to 16.6) |
-  | of it in pieces 3 voxels thick, % of the ground | 4.3 (2.8 to 6.6) | 3.4 (2.3 to 5.4) |
-  | height, um | 24 (22 to 28) | 24 (24 to 29) |
-  | length, um | 78 (63 to 101) | 77 (62 to 98) |
+  | dark, % | 14.4 (8.6 to 17.6) | 13.4 (10.2 to 16.5) |
+  | of it in pieces 3 voxels thick, % of the ground | 4.3 (2.8 to 6.6) | 4.0 (3.1 to 5.7) |
+  | height, um | 24 (22 to 28) | 29 (24 to 29) |
+  | length, um | 78 (63 to 101) | 77 (65 to 98) |
 
-  Still too little dark. The critic's own count says the same.
+  The share of dark is now right within a tenth. Set U was drawn with the round before (11.9 %).
 - **Open air is a matter of places, not of the drawing.** Share of the room in openings wider than 86 um: real boxes by chance .21 (middle .15), our rolls at places by chance .23 (.16), the judging set of 26 December with places picked by hand .15 (.08). Use `tools/drawnplaces.py`.
 - **The old looks at the same places, against the new scans,** six of them: misfit 3.3 to 4.1. Papyrus 25 to 36 greys too bright, faces 1.5 to 2.4 times too wide, fine unevenness inside papyrus a third to a half of what it should be, no specks as bright as real ones, 1 to 9 % of solid ground without layers (real 24 to 27). That is what the sets drawn before today look like; some of it is the change of scans, and none of it papyrus.
-- **What is still off** in the middle of the looks: edges a tenth too narrow and the dark line before a face too deep; contrast at 20 to 40 um a tenth too strong; unevenness under 10 um a tenth too weak; ground without layers 18 %, 24 to 27 wanted.
+- **What is still off** in the middle of the looks: edges 8 % too narrow and the dark line before a face too deep (by .03 of the step from air to papyrus); contrast at 20 to 40 um 14 to 18 % too strong; unevenness under 10 um a tenth too weak; ground without layers 22 %, 24 to 27 wanted.
 - **Not fitted anew:** the styles for 2.2 to 2.4 um, and those of scans that are in no set.
+
+### Report card: set U against real boxes (27 December 2026)
+
+`tools/measure.py REAL.json OURS.json --compare`: 256^3 of 9.6 um (real: 7.9 to 9.6), places by chance on both sides, two boxes a look, three of a few. Of 85 figures 80 have our middle inside the range of the real boxes; the others are `a4`, `g2_10`, `g3_10`, `bz_50`, `touch_len`.
+
+| | real, 68 boxes, 34 scans: middle (10 to 90 %) | set U, 64 boxes |
+|---|---|---|
+| bending in the slice, 1/mm | 2.11 (1.72 to 2.60) | 1.79 |
+| bending along the scroll, 1/mm | 2.09 (1.77 to 2.65) | 1.76 **out** |
+| lean against the axis, degrees | 22 (11 to 45) | 16 |
+| angle between normals .06 mm apart, degrees | 10.0 (8.2 to 12.4) | 9.1 |
+| thickness of a loose piece, um | 108 (75 to 133) | 115 |
+| the thinnest tenth, um | 37 (31 to 56) | 38 |
+| spacing of ridges, um | 61 (60 to 69) | 67 |
+| papyrus without air, um | 51 (42 to 56) | 53 |
+| air without papyrus, um | 28 (22 to 35) | 29 |
+| share of air | 0.43 (0.36 to 0.64) | 0.46 |
+| pieces that split, a mm | 23 (16 to 32) | 24 |
+| that join a neighbour, a mm | 21 (15 to 28) | 21 |
+| share of the way under 60 um thick | 0.34 (0.23 to 0.47) | 0.24 |
+| length of such a thin stretch, um | 54 (41 to 70) | 53 |
+| thickness of a piece, um | 81 (61 to 110) | 104 |
+| length of contact, um | 30 (28 to 32) | 32 **out** |
+| dark in pressed ground, % | 15.1 (11.0 to 18.0) | 12.2 |
+| ground without layers, % | 18 (11 to 55) | 15 |
+| finest noise, share of its power | 0.039 (0.033 to 0.049) | 0.025 **out** |
+
+- **What the aims asked for is met:** bending, lean, angle between normals, thickness, spacing, and how often a sheet splits and rejoins lie inside the real range, most of them near its middle.
+- **What still differs,** all to one side: too few thin stretches (a quarter of the way, a third in real), so pieces are a quarter thicker; sheets bend a sixth less; the finest noise is too weak (the painter's part). By eye ours is too orderly: straight dark lines side by side, sheets cut off cleanly where real ones wander, wrap round each other and fray.
+- **The critic's own count** (`tools/ground.py`, 31 looks): dark places inside sheets 8.1 %, real 8.7; middle grey of papyrus .93, real .92.
+- These are middles of single figures. That each fits does not say that they fit together: a net still tells ours from real nearly always (docs/critic.md).
+
+### The dials
 
 | dial | middle (lowest - highest), 34 looks |
 |---|---|
 | `um` | 9.11 (7.91 - 9.61) |
-| `air` | 48.1 (41.4 - 84.4) |
-| `sheet` | 160 (144 - 179) |
-| `blur` | 0.665 (0.374 - 1.12) |
-| `fringe` | 1.51 (0.264 - 3) |
-| `fringe_wide` | 1.92 (0.802 - 4.41) |
-| `noise` | 4.8 (0.513 - 11.6) |
-| `noise_sheet` | 2.79 (1.2 - 3.91) |
-| `noise_wide` | 0.646 (0.521 - 1.87) |
-| `hollow` | 0.448 (0.162 - 0.669) |
-| `grain_rate` | 54.4 (16 - 200) |
-| `noise_fine` | 0.715 (0.446 - 1.43) |
-| `mottle` | 0.258 (0.0959 - 0.734) |
-| `stand` | 0.417 (0.339 - 0.556) |
-| `plies` | 0.694 (0.263 - 1.14) |
-| `slit` | 0.276 (0.252 - 0.321) |
-| `holes` | 1.13 (0.415 - 2.04) |
-| `fibres` | 0.451 (0.324 - 0.59) |
-| `plates` | 0.358 (0.118 - 0.607) |
-| `solid` | 0.345 (0.141 - 0.472) |
-| `press_deep` | 0.392 (0.118 - 0.92) |
-| `press_slits` | 8 (4.44 - 10.6) |
-| `slit_high` | 17 (9.33 - 20.5) |
+| `air` | 48 (43.1 - 79.7) |
+| `sheet` | 156 (143 - 174) |
+| `blur` | 0.656 (0.374 - 1.18) |
+| `fringe` | 1.57 (0.319 - 2.63) |
+| `fringe_wide` | 2.04 (1.27 - 4.85) |
+| `noise` | 4.08 (0.39 - 8.53) |
+| `noise_sheet` | 2.61 (1.18 - 3.89) |
+| `noise_wide` | 0.584 (0.437 - 1.87) |
+| `hollow` | 0.444 (0.1 - 0.687) |
+| `grain_rate` | 45.4 (16 - 194) |
+| `noise_fine` | 0.894 (0.363 - 2.03) |
+| `mottle` | 0.199 (0.0746 - 0.553) |
+| `stand` | 0.417 (0.285 - 0.548) |
+| `plies` | 0.705 (0.394 - 1.09) |
+| `slit` | 0.279 (0.205 - 0.332) |
+| `holes` | 1.15 (0.59 - 1.89) |
+| `fibres` | 0.465 (0.317 - 0.765) |
+| `plates` | 0.452 (0.172 - 0.979) |
+| `solid` | 0.359 (0.116 - 0.537) |
+| `press_deep` | 0.483 (0.262 - 0.882) |
+| `press_slits` | 8.73 (4.44 - 12) |
+| `slit_high` | 15.1 (9.33 - 24.1) |
 | `muddle` | 0.124 (0.04 - 0.284) |

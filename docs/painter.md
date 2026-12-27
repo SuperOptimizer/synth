@@ -182,7 +182,7 @@ so it could mend none of that. The user's decision: more weight on painting; the
 - **20 of the 517 boxes are struck out,** 10 for training and 10 for judging, found by looking at all of them: the scroll's case, foam packing, bare air, or a masked corner with noise. Case and foam are as bright as papyrus, so the share alone let them through. What finds them once the turns are read: v3 sure of its sheets in under a fifth of the box. The other rows keep rank and order, so some scans have gaps in their ranks: 402 boxes train, 95 judge.
 - **Never a coarse copy:** `--best` takes a scan raw where it is open and else a volcomp copy of q 2 or finer; it refuses q 8. The new reconstructions are copies of q 2.
 - Single voxels of 0 in gaps and rims (1 to 3 %) are the new reconstruction's own, not the outside of the scan.
-- `tools/ground.py`, `packs.py` and `pressed.py` read the raw scans of rank 1 in this list; their figures so far are from the list before (9517a55) and its old scans.
+- `tools/sections.py`, `packs.py` and `pressed.py` read the raw scans of rank 1 in this list; their figures so far are from the list before (9517a55) and its old scans.
 
 ## Not known yet
 

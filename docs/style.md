@@ -103,7 +103,7 @@ Everything but the outermost mask is in 1 .. 255; 0 means outside only.
 | the same, .4 mm on | at most .045 | .050 | **.065** | **.064** | **missed** |
 | places over 80, 90, 95 % papyrus (`tools/pressed.py`) | as real | .40, .21, .11 | .38, .22, .10 | **.26, .12, .06** | **missed on the held-back rolls** |
 | mean papyrus of the boxes | as real | .69 | .63 | .59 | low |
-| papyrus of a whole section, all of it pressed by .85 (`tools/ground.py`; real: 30 scans) | .65 to .70 | .70 | **.81, .78, .81** | **.79, .73** | **missed, too full** |
+| papyrus of a whole section, all of it pressed by .85 (`tools/sections.py`; real: 30 scans) | .65 to .70 | .70 | **.81, .78, .81** | **.79, .73** | **missed, too full** |
 | how far a sheet runs straight there, mm, the middle of it | 3 to 4 | 3.0 | **2.1, 2.2, 1.5** | **2.2**, 2.9 | **missed**, 216 near |
 | greys, from the 10th to the 90th of a hundred | as real | 1.0 | .93 | .93 | near |
 | two ways of fibres | as real | .11 | .13 | .15 | somewhat high |

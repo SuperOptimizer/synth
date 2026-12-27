@@ -65,7 +65,7 @@ Two parts, both unable to make a crossing:
    | `bend .65`, `bend_mm 1.4`, 6 boxes | 4 | 3 | 6 | 12 | 31 | 35 | .72 | .61 |
 
    Still wrong: too smooth under .6 mm, and neighbours bend too much alike. `bend 1` with `bend_mm .55` gives the old drawing. Boxes of the sets `frayed` and `pressed` have the old waves.
-   *Weaker again the same day.* On whole sections (`tools/ground.py`) our sheets turned every 1 to 2 mm, real ones run on for 3. Half of that was the bends' doing: neighbours bend alike, .61 against .35, so a pack swings as one. The crushed roll 214 drawn with other strengths:
+   *Weaker again the same day.* On whole sections (`tools/sections.py`) our sheets turned every 1 to 2 mm, real ones run on for 3. Half of that was the bends' doing: neighbours bend alike, .61 against .35, so a pack swings as one. The crushed roll 214 drawn with other strengths:
 
    | the way along a sheet until it has turned by 15 degrees, mm | middle | longest tenth | bend in the outer half, 1/mm | tighter than 2 mm |
    |---|---|---|---|---|
@@ -199,7 +199,7 @@ The first row is a first try, with less pad. 101 and 103 had their thickness and
 - *The waves go out first* (`--iron`, `--rigid`, `--yield`). The first press leaves waves of 1 to 2 mm in every sheet, set there by the crinkles its loads add. Over 100 steps the sheet's rest shape goes over to its own mean over 3 to 4 mm to either side, the sheet is six times as stiff where it lies straight, and as soft as before where it has bent beyond .6 per mm: so it runs straight, and what is too long goes into few sharp creases that whole packs share. Over 40 steps, with 6 mm, edges came out 11 % longer.
 - *Pressed flatter, not rounder.* Plates that push the narrow way, as measured on the crushed roll, leave the flanks straight. Another way, or three of them at a time, they push the flanks together and those ripple (218, 56 degrees off: the longest tenth of straight runs from 7.8 to 3.3 mm; 213, 212, 206); so six in ten are pressed flatter, three in ten shrink evenly, and few get three plates.
 
-**Packs of sheets, and how large a section is** (`tools/packs.py`; 26 December 2026). In a real cross-section packs of straight sheets lie at different angles and meet along creases. A pack here is joined ground whose sheets lie within 15 degrees of one angle, the largest taken first, down to 1 mm2; directions as `tools/ground.py` reads them, layers at 38 um. Real: 24 raw scans, three heights each (`data/packs-real.tsv`); ours: nine pressed rolls (201, 204, 207, 210, 213, 217, 220, 223, 226), two heights each. Middle, in brackets what a sixth lie below and above:
+**Packs of sheets, and how large a section is** (`tools/packs.py`; 26 December 2026). In a real cross-section packs of straight sheets lie at different angles and meet along creases. A pack here is joined ground whose sheets lie within 15 degrees of one angle, the largest taken first, down to 1 mm2; directions as `tools/sections.py` reads them, layers at 38 um. Real: 24 raw scans, three heights each (`data/packs-real.tsv`); ours: nine pressed rolls (201, 204, 207, 210, 213, 217, 220, 223, 226), two heights each. Middle, in brackets what a sixth lie below and above:
 
 | | real | ours |
 |---|---|---|
@@ -370,27 +370,31 @@ over 4.5): how far one way stands out before the two others, 0 to 1; noise that 
 
 **Slits and a dark tail in solid ground** (`press_slits`, `press_deep`; 27 December 2026). Beside vctomo's boxes our solid ground gave itself away at once: real sheets that are pressed shut gape again here and there, in long slits pointed at both ends; ours had short round pits or nothing, and was too even. In cubes of .43 mm that are over 95 % papyrus:
 
-| | real, 215 boxes, middle (tenths) | ours before, 12 boxes, 6 looks | ours now, 61 boxes, 34 looks |
+| | real, 215 boxes, middle (tenths) | ours before, 12 boxes, 6 looks | ours now, 57 boxes, 34 looks |
 |---|---|---|---|
-| darker than half way to air, % | 9.8 (6.7 to 12.0) | 2.4 | 9.1 (6.6 to 12.6) |
-| half as bright again as papyrus, % | 1.7 (0.5 to 5.4) | 3.5 | 1.6 (0.8 to 4.2) |
-| the darkest hundredth (air 0, papyrus 1) | 0.03 (-0.05 to 0.15) | 0.41 | 0.02 (-0.04 to 0.12) |
+| darker than half way to air, % | 9.8 (6.7 to 12.0) | 2.4 | 10.1 (8.5 to 12.7) |
+| half as bright again as papyrus, % | 1.7 (0.5 to 5.4) | 3.5 | 1.9 (0.8 to 3.9) |
+| the darkest hundredth (air 0, papyrus 1) | 0.03 (-0.05 to 0.15) | 0.41 | 0.02 (-0.04 to 0.06) |
 | unevenness under 10 um | 0.22 (0.16 to 0.29) | 0.10 | 0.19 (0.15 to 0.25) |
 | 10 to 19 um | 0.15 (0.13 to 0.18) | 0.10 | 0.15 (0.13 to 0.17) |
-| 19 to 38 um | 0.12 (0.10 to 0.14) | 0.09 | 0.11 (0.10 to 0.13) |
+| 19 to 38 um | 0.12 (0.10 to 0.14) | 0.09 | 0.12 (0.11 to 0.14) |
 | over 38 um | 0.13 (0.11 to 0.16) | 0.12 | 0.13 (0.11 to 0.15) |
 
 - *Slits,* first drawing (cd03cda, 27 December, 08:17 UTC): .1 to .5 mm long and 10 to 40 um high, in layers of the depth through the whole pack, so at any depth of a sheet. **That was wrong, and the figures above did not see it.** A net reads a slit as the border between two sheets: v3 was wrong on 22 % of solid ways (9 before), and in four of five boxes without the slits on 0 to 2 %. Read twice, 48 voxels apart, it agreed with itself as rarely as on real solid ground (37 % of places differ, real 35), but far more rarely than on real ground of 80 to 95 % papyrus (38 for 22) and on looser (36 for 20).
 - *Slits, now:* where sheets that were pressed together come apart again, along the seam between two turns, within some 18 um of it; short ones, fewer, between a sheet's two layers as well (`slit_in`). Each is a wedge, highest in the middle, that runs out to a point: many of .05 to .2 mm, a few of .1 to .6, in swarms a millimetre wide. None in patches without layers. Of the new dark, about 73 % lies in the outer two fifths of a sheet (39 evenly spread) and 16 % in its innermost fifth.
   v3 read twice on them (`tools/twice.py`), share of steps where the two readings differ, 31 boxes, 23 looks:
 
-  | ground | real, 92 boxes | slits at any depth | at the seams | **looks fitted with them** | seams only (`slit_in` 0) | none |
-  |---|---|---|---|---|---|---|
-  | over 95 % papyrus | 35 +- 5 | 42 +- 8 | 21 +- 7 | **20 +- 9** | 8 +- 2 | 24 +- 6 |
-  | 80 to 95 % | 22 +- 3 | 38 +- 5 | 20 +- 5 | **16 +- 3** | 12 +- 3 | 28 +- 6 |
-  | looser | 20 +- 3 | 34 +- 5 | 18 +- 5 | **16 +- 4** | 12 +- 4 | 19 +- 6 |
+  | ground | real, 92 boxes | slits at any depth | at the seams | **looks fitted with them** | **fitted again** | seams only (`slit_in` 0) | none |
+  |---|---|---|---|---|---|---|---|
+  | over 95 % papyrus | 35 +- 5 | 42 +- 8 | 21 +- 7 | **20 +- 9** | **8 +- 9** | 8 +- 2 | 24 +- 6 |
+  | 80 to 95 % | 22 +- 3 | 38 +- 5 | 20 +- 5 | **16 +- 3** | **19 +- 4** | 12 +- 3 | 28 +- 6 |
+  | looser | 20 +- 3 | 34 +- 5 | 18 +- 5 | **16 +- 4** | **18 +- 4** | 12 +- 4 | 19 +- 6 |
 
-  So the drawing is now a little easier than real papyrus, not harder. **Slits at the seams alone make it easier than none:** each then marks a border between two sheets. Whoever asks for more of them has to let those inside sheets grow as well.
+  So outside solid ground the drawing is nearly as hard as real papyrus. In solid ground little can be said: **the dark that is added fills seams, and solid ground gets rare.** Of the same 3,204 ways 343 lay in it with slits at any depth, 149 with the looks first fitted, 92 with these. There v3 is still far surer than on real papyrus.
+
+  *Also the slits hold the layers to their sheet, and real layers lead off.* Share of solid ways on which they do so by over half a turn (`tools/leadoff.py`): real 28 to 30 %, slits at any depth 43, looks first fitted 17, these 23. Half the slits and layers twice as steep (`press_slits` times .5, `askew` 110) bring back 26, and twice as many solid ways.
+
+  **Slits at the seams alone make it easier than none:** each then marks a border between two sheets. Whoever asks for more of them has to let those inside sheets grow as well.
 
 - *The dark tail:* what is darker than the middle of pressed ground is put 1 + `press_deep` times as far from it.
 - *Tried and dropped:* more and larger lenses (`press_holes` 5) met the same figures and looked wrong, black round pits where real ground has slits. The figures do not know shapes; **the pictures decided,** and of where in a sheet a slit lies they know nothing either: that a net had to tell.

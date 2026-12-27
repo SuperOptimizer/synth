@@ -10,6 +10,10 @@ t "measure.py on boxes made by formula" "$PY" tests/measure_check.py "$O"
 t "solid ground without layers" "$PY" -W ignore -c '
 import sys, numpy as np; sys.path.insert(0, "tools"); import measure as M; from scipy.ndimage import gaussian_filter as G
 x = np.random.default_rng(0).standard_normal((160,) * 3).astype("f4"); n, l = G(x, 1.), G(x, (1.5, 14, 14)); n, l = 110 + 8 * n / n.std(), 110 + 8 * l / l.std(); q = [M.bare(v.astype("f4"), 45., 115.)["bare"] for v in (n, l, np.where(np.arange(160) < 80, n, l))]; print("  bare places: noise %.0f %%, layers %.0f, half and half %.0f" % tuple(q)); assert q[0] > 85 and q[1] < 2 and 30 < q[2] < 60'
+t "the fast wide blur is scipy's" "$PY" -W ignore -c '
+import sys, numpy as np; sys.path.insert(0, "tools"); import measure as M
+v = np.random.default_rng(0).random((64, 80, 96), "f4") * 255; v[:, :30] = 0
+for s in (2., 5.8, 14.): d = abs(M.gauss(v, s) - M.nd.gaussian_filter(v, s)).max(); print("  %.1f voxels: %.5f greys apart at most" % (s, d)); assert d < 1e-3'
 t "slits of a known size" "$PY" -W ignore -c '
 import sys, numpy as np; sys.path.insert(0, "tools"); import measure as M
 n = 160; v = 110 + 6 * np.random.default_rng(0).standard_normal((n,) * 3).astype("f4") + 8 * np.sin(np.arange(n) * np.pi / 6).astype("f4")[:, None, None]; Z, Y, X = np.ogrid[:n, :n, :n]

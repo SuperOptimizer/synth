@@ -28,6 +28,12 @@ parting  pieces of papyrus between two stretches of air, followed along the shee
 import json, os, sys, numpy as np
 from scipy import ndimage as nd
 NAN = float("nan")
+def gauss(v, s, **more):   # nd.gaussian_filter for wide blurs of whole boxes: with mirrored edges it is a product in the cosine transform. The same to 1e-4 of a grey, several times faster
+    if s < 2 or more or v.ndim != 3 or min(v.shape) < 64: return nd.gaussian_filter(v, s, **more)
+    from scipy import fft
+    k = np.arange(int(4 * s + .5) + 1); w = np.exp(-.5 * (k / s) ** 2); w /= w[0] + 2 * w[1:].sum(); w[1:] *= 2; F = fft.dctn(np.asarray(v, np.float32), overwrite_x=False)
+    for a, n in enumerate(v.shape): F *= (np.cos(np.pi * np.arange(n)[:, None] * k / n) @ w).astype(np.float32).reshape([-1 if i == a else 1 for i in range(3)])
+    return fft.idctn(F, overwrite_x=True)
 def boxof(d):
     t = {l.split()[0]: l.split()[1:] for l in open(d + "/box.txt") if l.strip()}; n = tuple(int(v) for v in t["n"]); return np.memmap(d + "/ct.u8", np.uint8, "r", shape=n), float(t["um"][0])
 def otsu(h): p = h / h.sum(); w = np.cumsum(p); m = np.cumsum(p * np.arange(256)); return int(np.argmax((m[-1] * w - m) ** 2 / np.maximum(w * (1 - w), 1e-12)))
@@ -42,7 +48,7 @@ class Dirs:   # the sheets' normal from the smoothed grey's structure tensor, ke
     def __init__(s, v, wide=1.25, blur=1.2):
         w = nd.gaussian_filter(v, blur); G = np.gradient(w); s.J = {}
         for i in range(3):
-            for j in range(i, 3): s.J[i, j] = nd.gaussian_filter(down(G[i] * G[j], 2), wide)
+            for j in range(i, 3): s.J[i, j] = gauss(down(G[i] * G[j], 2), wide)
         s.h = np.array(s.J[0, 0].shape)
     def at(s, p):
         q = np.clip(np.rint((p - .5) / 2).astype(int), 0, s.h - 1); M = np.zeros((len(p), 3, 3), np.float32)
@@ -136,7 +142,7 @@ def parting(v, um, T, ins, rng, most=1500, steps=40):   # pieces of papyrus foll
 def grain(v, um):
     """how strong the texture is place by place, deep inside papyrus (28 um from any edge; dark lines filled with what is round them): the spread in windows of some 6 voxels, % of the step from air to the body's
     middle grey, at 10, 50 and 90 % of the places. g1: under 3 voxels, g2: 3 to 6, g3: 6 to 12, g4: 12 to 24 (2.4 um only). gb: the body's own grey, smoothed; g_deep: the share of the box so deep inside"""
-    G = nd.gaussian_filter; w = max(1.5, 28 / um); s = G(v, 1.); lo, hi = np.percentile(s[::2, ::2, ::2], [2, 90]); a = middle(s[s < lo + .15 * (hi - lo)]); p = middle(s[s > lo + .55 * (hi - lo)]); M = G(v, w) > a + .72 * (p - a)
+    G = gauss; w = max(1.5, 28 / um); s = G(v, 1.); lo, hi = np.percentile(s[::2, ::2, ::2], [2, 90]); a = middle(s[s < lo + .15 * (hi - lo)]); p = middle(s[s > lo + .55 * (hi - lo)]); M = G(v, w) > a + .72 * (p - a)
     q = G(v, .5) > a + .5 * (p - a); f = G(q.astype(np.float32), w); u = np.where(q, v, G(v * q, w) / np.maximum(f, 1e-3)); M &= nd.distance_transform_edt(q) > max(round(28 / um), 2); e = int(4 * w); M[:e] = M[-e:] = 0; M[:, :e] = M[:, -e:] = 0; M[:, :, :e] = M[:, :, -e:] = 0
     R = {"g_deep": float(M.mean())}
     if M.sum() < 3000: return R
@@ -146,7 +152,7 @@ def grain(v, um):
 def inside(v, um, least=.95, most=24):
     """how uneven papyrus is where there is nothing else, in cubes of .43 mm (after tools/critic.py inside): in_dark: the share darker than half way to air, in_light: brighter than half as much again, %; in_1: the darkest
     hundredth; u1 .. u4: the spread of what varies under 10 um, 10 to 19, 19 to 38, over 38. Greys in parts of papyrus less air"""
-    v = np.asarray(v).astype(np.float32); G = nd.gaussian_filter; s = G(v, 14 / um); T = otsu(np.bincount(s[v > 0].ravel()[::7].astype(np.uint8), minlength=256)); w, t = v[::3, ::3, ::3], s[::3, ::3, ::3]; pap = np.median(w[t >= T]); low = w[(t < T) & (w > 0)]; h = int(round(216 / um))
+    v = np.asarray(v).astype(np.float32); G = gauss; s = G(v, 14 / um); T = otsu(np.bincount(s[v > 0].ravel()[::7].astype(np.uint8), minlength=256)); w, t = v[::3, ::3, ::3], s[::3, ::3, ::3]; pap = np.median(w[t >= T]); low = w[(t < T) & (w > 0)]; h = int(round(216 / um))
     if len(low) < 500 or 2 * h + 1 > min(v.shape): return {}
     air = np.median(low); far = low[low < (air + pap) / 2]; air = np.median(far) if len(far) > 200 else air; g = (v - air) / (pap - air); f = nd.uniform_filter((G(g, 19 / um) > .5).astype(np.float32), 2 * h + 1)[h:-h, h:-h, h:-h][::4, ::4, ::4]; P = np.argwhere(f >= least) * 4; rng = np.random.default_rng(1); o = []
     for i in rng.permutation(len(P))[:most]:
@@ -155,7 +161,7 @@ def inside(v, um, least=.95, most=24):
 def bare(v, air, pap, least=500):
     """bare: % of solid ground (papyrus for some .15 mm all round) that shows hardly any layers: the two largest values of the structure tensor (slopes at 3 voxels, over 4.5) lie closer than .3 of the largest. No direction at all: 93 %.
     bare_far: how alike this layeredness is .29 mm on, 0 .. 1"""
-    G, k = nd.gaussian_filter, (slice(6, -6, 3),) * 3; so = G(np.clip((G(v, 1.) - air) / (pap - air) * 2.4 - .5, 0, 1), 8.)[::2, ::2, ::2][k] > .95
+    G, k = gauss, (slice(6, -6, 3),) * 3; so = G(np.clip((G(v, 1.) - air) / (pap - air) * 2.4 - .5, 0, 1), 8.)[::2, ::2, ::2][k] > .95
     if so.sum() < least: return {}
     g = [G(v, 3., order=[int(i == j) for i in range(3)])[::2, ::2, ::2] for j in range(3)]; T = np.empty(so.shape + (3, 3), np.float32)
     for i in range(3):
@@ -165,7 +171,7 @@ def bare(v, air, pap, least=500):
 def slits(v, um, air, pap, rng, n=6000):
     """dark places in pressed ground (three quarters papyrus and more within 15 voxels of about 9.6 um), told half way between air and papyrus: sl_dark: % of that ground; sl_3: % that lies in pieces 3 voxels thick;
     sl_high, sl_long: how thick across the sheets and how long along them, um, the middle as seen from dark places by chance"""
-    k = max(1, round(9.6 / um)); v = v if k == 1 else down(v, k); T, lo, G = (air + pap) / 2, 24 if min(v.shape) < 200 else 30, nd.gaussian_filter; g = G(v, .7); ok = np.zeros(v.shape, bool); i = (slice(lo, -lo),) * 3; ok[i] = (nd.uniform_filter((G(v, 1.5) > T).astype(np.float32), 15) > .75)[i]
+    k = max(1, round(9.6 / um)); v = v if k == 1 else down(v, k); T, lo, G = (air + pap) / 2, 24 if min(v.shape) < 200 else 30, gauss; g = G(v, .7); ok = np.zeros(v.shape, bool); i = (slice(lo, -lo),) * 3; ok[i] = (nd.uniform_filter((G(v, 1.5) > T).astype(np.float32), 15) > .75)[i]
     a, b = int(ok.sum()), g < T; Q = np.argwhere(ok & b)
     if a < 20000 or len(Q) < 200: return {}
     R = {"sl_dark": 100 * len(Q) / a, "sl_3": 100 * float((nd.maximum_filter(nd.minimum_filter(b.astype("u1"), 3), 3) & ok).sum()) / a}; Q = Q[rng.integers(0, len(Q), n)].astype(np.float32); N, coh = Dirs(v)(Q); m = coh > .4; Q, N = Q[m], N[m]

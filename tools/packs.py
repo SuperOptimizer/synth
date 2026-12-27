@@ -3,12 +3,12 @@ packs.py real OUT.tsv [--n 3] [--seed 1] [--keep DIR] [--scans STYLE ..] [--proc
 packs.py made OUT.tsv NAME=BOX ..  [--procs 4]                                      boxes that hold the whole cross-section, at 19.2 um (halved here) or 38.4; or NAME=LAYERS.npy, layers at 38.4 um
   --win MM (both): not whole sections but squares of that side cut from them, those that lie inside the scroll for nine tenths; --pics DIR: the packs in colours
 packs.py say OUT.tsv ..                                                             the table; --each: every scan
-The sheets' direction is read as ground.py does, averaged over .3 mm, at every .15 mm inside the scroll. A pack: joined ground whose direction stays within 15 degrees to either side of one angle; the largest is taken first, then the largest of what is left, down to 1 mm2. An even roll gives packs too, six angles round it: what tells is their size and how they meet.
+The sheets' direction is read as sections.py does, averaged over .3 mm, at every .15 mm inside the scroll. A pack: joined ground whose direction stays within 15 degrees to either side of one angle; the largest is taken first, then the largest of what is left, down to 1 mm2. An even roll gives packs too, six angles round it: what tells is their size and how they meet.
 packs: a cm2; big: mean area, each place counted (mm2); three: the three largest, share of the section; small: ground in no pack of 1 mm2 (crumbled, or turning all the time); jump: degrees between the directions .5 mm to either side of a border between two packs, middle; sharp: borders with over 40, share; crease: mm of sharp borders a cm2; still: ground whose direction turns by less than 10 degrees within .8 mm, share"""
 import os, sys, numpy as np
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 from scipy import ndimage as nd
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import critic as C, pressed as P, ground as G
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import critic as C, pressed as P, sections as G
 KEYS = "packs big three small jump sharp crease still papyrus mm2".split()
 WIN, PICS = float(C.arg(sys.argv, "--win", 0)), C.arg(sys.argv, "--pics", None)
 def turn(a, b): d = abs(a - b) % 180; return np.minimum(d, 180 - d)

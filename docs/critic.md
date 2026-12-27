@@ -60,7 +60,7 @@ The quick check, no net and no card, some 6 s a box; boxes of the same scans on 
     python tools/shapes.py boxes OUT.tsv --real REAL/*_r? --made OURS/* --at .95,1.01     # solid places; without --at: from 10 % papyrus on
     python tools/shapes.py weigh OUT.tsv                                                   # each measure: real, ours, how well it alone tells them apart; then all together
 
-Where the open ground lies and how flat the sheets run, on whole sections: `python tools/ground.py made OUT.tsv NAME=BOX --pics DIR`, a box of 128 layers at 19.2 um that holds the whole cross-section; `say` prints it beside the real ones of `data/ground-real.tsv`.
+Where the open ground lies and how flat the sheets run, on whole sections: `python tools/sections.py made OUT.tsv NAME=BOX --pics DIR`, a box of 128 layers at 19.2 um that holds the whole cross-section; `say` prints it beside the real ones of `data/ground-real.tsv`.
 
 How much is solid: `python tools/pressed.py made OUT.tsv OURS/*`, to hold against the table below (`real` draws and measures the scans anew, some 20 minutes).
 
@@ -171,7 +171,7 @@ Whole scrolls lie between .07 (1447) and .35 (0846B), their mean papyrus between
 
 ### Where the open ground lies, and how flat the sheets run (11:00 UTC)
 
-`tools/ground.py`, on whole cross-sections at 19 um: one slab of 2.4 mm a scan at a height drawn by seed, 30 raw scans (`data/ground-real.tsv`), against two sections each of roll 1002 (old crush) and 1014 (new crush), drawn by f5df962 in the looks of 0125 / 0490B. The sheet shows them all at one scale: gaps blue from 80 um, green 160, orange 320, red 640.
+`tools/sections.py`, on whole cross-sections at 19 um: one slab of 2.4 mm a scan at a height drawn by seed, 30 raw scans (`data/ground-real.tsv`), against two sections each of roll 1002 (old crush) and 1014 (new crush), drawn by f5df962 in the looks of 0125 / 0490B. The sheet shows them all at one scale: gaps blue from 80 um, green 160, orange 320, red 640.
 
 ![all sections at one scale](ground-sections.jpg)
 
