@@ -530,6 +530,33 @@ So these critics hold on to the detail inside sheets between about 1.5 and 6 vox
 
 *Dark places inside sheets* (under half way to papyrus after a blur of .7 voxels, more than 3 voxels inside what is papyrus once gaps of up to about 4 voxels are closed; so narrow gaps between pressed sheets count too): real 8.1 %, drawn 2.2 %, painted 4.4 %, medians of 30 looks. The drawing has fewer than the real boxes in all 30, the painted boxes in 28.
 
+*Whose hand is it? The answer so far* (27 December, 09:15 UTC). Real judging boxes painted anew from their own blurred picture by the painter of step 45,000 (91 boxes a blur; nothing of the original is left below about 4 voxels at blur 2 and below about 6 at blur 4):
+
+| fresh critics, 7000 steps, part 1 | solid | layered | all | |
+|---|---|---|---|---|
+| copies at blur 2 | .565 +- .051 | .595 +- .016 | .591 +- .015 | not done learning: rose by .027 |
+| copies at blur 4 | .704 +- .035 | .846 +- .021 | .826 +- .024 | done |
+
+Blur 4 lies between the two marks. To see how much of the painted *drawings'* score is the painter's, the same critics have to judge drawings and copies by the same painter; those of step 17,000, part 1, all places (solid):
+
+| | painted drawings | copies, step 17,000 | copies, step 45,000 |
+|---|---|---|---|
+| blur 2 | .979 (.976) | .619 (.836) | .540 (.721) |
+| blur 5 | .978 (.957) | .901 (.959) | .767 (.849) |
+
+At blur 2 it is mostly the drawing; at blur 5 mostly the painter's hand, in solid places all of it. The last column is too kind: these critics never learned the later painter (at blur 4 they gave .588 and .730 where a fresh one gives .826).
+
+*What the hand does.* Covered for the critic of the copies at blur 4 (all places, untouched .827): pores .659, faces .693, grain .742, flipped grain .767, air .793; strength by wave, greys and specks nothing. Measured without a critic (`tools/faces.py`: each copy against its original, 44 boxes, 30 looks; 1: alike):
+
+| | blur 2 | 3 | 4 | 5 | 5, step 17,000 |
+|---|---|---|---|---|---|
+| steepness of the sheets' faces | .93 | .89 | .85 | .83 | .81 |
+| dark share inside sheets | .92 | .86 | .82 | .78 | .72 |
+| number of dark places | 1.03 | 1.02 | 1.08 | 1.10 | 1.12 |
+| grey in them (real .28) | 1.05 | 1.08 | 1.12 | 1.13 | 1.13 |
+
+It paints too soft, the more so the wider the blur, and longer training mends that only slowly. The dark places are there in number, but too shallow.
+
 *The decision over all this is not the critic's:* a winding net trained on painted against plain drawings, judged on real boxes. Boxes can fail the critic and still teach well.
 
 ### The plan it came from (26 December 2026)
