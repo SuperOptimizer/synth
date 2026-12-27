@@ -1,4 +1,5 @@
-# fitted by tools/styles.py to 9 boxes measured at 8.64 um; misfit 0.65 (1: as near as the figures are known)
+# papyrus of PHerc0343_20261223_L0, scanner of PHerc0343_20261223_L0
+# fitted by tools/styles.py to 9 boxes measured at 8.64 um; misfit 0.86 (1: as near as the figures are known); still off, in those units: sl_dark -2.8, sl_3 -1.7
 um 8.64
 air 45.24
 sheet 161.7
@@ -29,10 +30,12 @@ fibres 0.4088
 plates 0.3628
 solid 0.359
 press_deep 0.2695
-press_slits 5.656
+press_slits 8
+slit_high 17
 cell_long 133.3
 tube .4
 sizes .5
 press_way .2
 crooked 1
 muddle 0.13
+slit_in .65

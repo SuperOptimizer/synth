@@ -1849,6 +1849,8 @@ int main(int argc, char **argv)
     setenv("NWC_PREC", "auto", 0);
     if (!strcmp(c, "train")) {
         setenv("NWC_NORM_BWD", "2", 0);   /* (the norms' gradients from two sums a channel: 4 % of the step; nwc's default is slower, for plans under tight memory) */
+        const char *const p = getenv("NWC_PREC");
+        if (strcmp(p ? p : "", "f32")) setenv("NWC_STORE_BF16", "5", 0);   /* (maps of 5 MB and more in bf16: 12 % of the step on an RTX 3090, 2.7 GB of maps instead of 4.6; docs/formats.md, the last rule. 0: all in f32 as before) */
         return cmd_train(argc, argv);
     }
     if (!strcmp(c, "check")) return cmd_check(argc, argv);

@@ -1,6 +1,6 @@
 # Number formats
 
-What may be stored or multiplied in fewer bits, for the winding net at 2.4 um (`bignet --cell 4`), the cube net and the painter. Everything here is off until it has passed the rule below. Passed: bf16 maps in `bignet`. Failed: fp8 in the cube net's training. Being tried: bf16 maps there (the last rule below). Not tried: fp8 in the painter's.
+What may be stored or multiplied in fewer bits, for the winding net at 2.4 um (`bignet --cell 4`), the cube net and the painter. Everything here is off until it has passed the rule below. Passed: bf16 maps in `bignet`, and in the cube net's training, where they are now on. Failed: fp8 in the cube net's training. Not tried: fp8 in the painter's.
 
 nwc multiplies in bf16 by default and keeps the maps between layers, the weights and Adam's averages in f32 (*as it is*). What can be asked for on top:
 
@@ -44,6 +44,8 @@ The better scores with bf16 maps are no finding: three seeds, and the losses do 
 The 1024^3 run with bf16 maps was killed at step 7,300, most likely because the machine's memory ran out under test programs of ours beside it. It went on from its file of step 7,000 and gave the same losses for the 300 steps it repeated, to the last digit; they are counted once here.
 
 So `NWC_STORE_BF16=40` may be switched on for `bignet` where memory is short. It stays off by default.
+
+*On an RTX 3090* (27 December, 512^3, batch 1, four rounds in turns) it also saves time: .084 s a step instead of .092, 1.72 GB instead of 2.53. From 5 MB on instead of 40 it is no faster.
 
 ## The rule for fp8 in the cube net and the painter, written on 26 December 2026, 01:38 UTC, before any run
 
@@ -96,3 +98,20 @@ The painter was not run in fp8: the three-seed test was called off as not worth 
 4. **Nothing dies**, read off what `cube train` prints at its saves (`dead`, the share of a level's weights with a gradient under 1e-7; the rule above says 1e-8, which this program does not print): at steps 4,500 and 5,000, mean of the seeds, no level over 5 % that is under 1 % *as it is* in every seed; no loss that is not a number.
 
 The clause for noisy runs as above: two seeds more, once. If it passes, `cube train` does it by default. The painter and the critic stay as they are.
+
+### Result, 27 December 2026: passed with five seeds, so `cube train` does it by default
+
+After three seeds every line passed, but the runs *as it is* lay 22 % apart in the loss, so the clause asked for two more. With five they lie 23 % apart: today's rolls, pressed with room between their sheets, are harder than those of the fp8 test, and at step 5,000 some seeds have begun to count turns well and others have not.
+
+| line | *as it is*, seeds 1 to 5 | bf16 maps | mean difference | allowed |
+|---|---|---|---|---|
+| 1. whole loss | 2.522, 1.621, 2.225, 1.538, 2.556 | 2.343, 1.530, 2.498, 1.712, 2.252 | -.025 | .486 |
+| 1. phase loss | 2.105, 1.223, 1.808, 1.148, 2.136 | 1.926, 1.139, 2.072, 1.318, 1.836 | -.026 | .473 |
+| 3. next sheets right | .587, .699, .595, .827, .460 | .565, .711, .506, .703, .523 | .032 worse | .138 worse |
+| 3. turns kept | .534, .674, .563, .756, .473 | .513, .689, .502, .706, .508 | .016 worse | .114 worse |
+
+- **Gradients** (line 2): cosine .9997 to 1.0000 on all 16 windows, as for *as it is*; the error of the mean gradient .017 of its length half way and .007 at the end (*as it is* .018 and .011); what lies under a cosine of .9 holds nothing of the length.
+- **Nothing dies** (line 4): no level.
+- **Time and memory:** .106 s a step instead of .121 on an RTX 3090 at 300 W, .130 instead of .159 on one held at 240 W; 2.7 GB of maps instead of 4.6.
+
+**How much that proves.** The gradients are the strong part: they are as near to exact ones as before. The scores are the weak part: seeds differ so much that five pairs would not show a loss of under some .1 in next sheets right. Of the five pairs two came out better and three worse, .032 worse in the mean, with an error of .034. If a longer training ever hangs behind, `NWC_STORE_BF16=0` gives the old step, to the last digit of the losses it prints.

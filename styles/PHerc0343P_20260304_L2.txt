@@ -1,5 +1,5 @@
-# fitted by tools/styles.py to 3 boxes measured at 8.86 um; misfit 0.69 (1: as near as the figures are known)
-# no open air in the boxes: noise, noise_wide and fringe are guesses, and air may be darker
+# papyrus of PHerc0343P_20260304_L2, scanner of PHerc0343P_20260304_L2
+# fitted by tools/styles.py to 3 boxes measured at 8.86 um; misfit 0.83 (1: as near as the figures are known); still off, in those units: sl_dark -2.7, sl_3 -1.6
 um 8.86
 air 57.81
 sheet 164.9
@@ -30,10 +30,12 @@ fibres 0.4992
 plates 0.2716
 solid 0.2576
 press_deep 0.3402
-press_slits 7.108
+press_slits 8
+slit_high 17
 cell_long 133.3
 tube .4
 sizes .5
 press_way .2
 crooked 1
 muddle 0.04
+slit_in .65

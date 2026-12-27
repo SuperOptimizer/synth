@@ -530,6 +530,37 @@ So these critics hold on to the detail inside sheets between about 1.5 and 6 vox
 
 *Dark places inside sheets* (under half way to papyrus after a blur of .7 voxels, more than 3 voxels inside what is papyrus once gaps of up to about 4 voxels are closed; so narrow gaps between pressed sheets count too): real 8.1 %, drawn 2.2 %, painted 4.4 %, medians of 30 looks. The drawing has fewer than the real boxes in all 30, the painted boxes in 28.
 
+*Whose hand is it? The answer* (27 December, 10:15 UTC). Real judging boxes painted anew from their own blurred picture by the painter of step 45,000 (91 boxes a blur; little of the original is left below about 4 voxels at blur 2, likeness .10 and less, and below about 6 at blur 4):
+
+| critics of 7000 steps, all places | part 1 | part 0 | mean |
+|---|---|---|---|
+| copies at blur 2, critics from scratch | .591 | .598 | .594 +- .017 |
+| copies at blur 2, the critics that had learned at blur 3 | .761 | .645 | **.703** |
+| copies at blur 3 | .807 | .664 | **.736 +- .014** |
+| copies at blur 4 | .826 +- .024 | | |
+
+No blur passes, none is told apart at .90: between the two marks, so both lists are made. *The .594 at blur 2 is no pass*, though it lies under .60: those critics had never found the painter's hand. (Written down before the check: over .65 by critics that know it from blur 3, and the pass is void.) The mark for unfinished critics did not see it, since a critic that never starts does not rise either. Where the two kinds lie this close, a score from scratch is only the least that can be told, those at blur 3 and 4 included; let a critic begin from one that knows the difference.
+
+To see how much of the painted *drawings'* score is the painter's, the same critics have to judge drawings and copies by the same painter; those of step 17,000, part 1, all places (solid):
+
+| | painted drawings | copies, step 17,000 | copies, step 45,000 |
+|---|---|---|---|
+| blur 2 | .979 (.976) | .619 (.836) | .540 (.721) |
+| blur 5 | .978 (.957) | .901 (.959) | .767 (.849) |
+
+At blur 2 it is mostly the drawing; at blur 5 mostly the painter's hand, in solid places all of it. The last column is too kind: these critics never learned the later painter (at blur 4 they gave .588 and .730 where a fresh one gives .826).
+
+*What the hand does.* Covered for the critic of the copies at blur 4 (all places, untouched .827): pores .659, faces .693, grain .742, flipped grain .767, air .793; strength by wave, greys and specks nothing. Measured without a critic (`tools/faces.py`: each copy against its original, 44 boxes, 30 looks; 1: alike):
+
+| | blur 2 | 3 | 4 | 5 | 5, step 17,000 |
+|---|---|---|---|---|---|
+| steepness of the sheets' faces | .93 | .89 | .85 | .83 | .81 |
+| dark share inside sheets | .92 | .86 | .82 | .78 | .72 |
+| number of dark places | 1.03 | 1.02 | 1.08 | 1.10 | 1.12 |
+| grey in them (real .28) | 1.05 | 1.08 | 1.12 | 1.13 | 1.13 |
+
+It paints too soft, the more so the wider the blur, and longer training mends that only slowly. The dark places are there in number, but too shallow.
+
 *The decision over all this is not the critic's:* a winding net trained on painted against plain drawings, judged on real boxes. Boxes can fail the critic and still teach well.
 
 ### The plan it came from (26 December 2026)

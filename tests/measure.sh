@@ -10,6 +10,18 @@ t "measure.py on boxes made by formula" "$PY" tests/measure_check.py "$O"
 t "solid ground without layers" "$PY" -W ignore -c '
 import sys, numpy as np; sys.path.insert(0, "tools"); import measure as M; from scipy.ndimage import gaussian_filter as G
 x = np.random.default_rng(0).standard_normal((160,) * 3).astype("f4"); n, l = G(x, 1.), G(x, (1.5, 14, 14)); n, l = 110 + 8 * n / n.std(), 110 + 8 * l / l.std(); q = [M.bare(v.astype("f4"), 45., 115.)["bare"] for v in (n, l, np.where(np.arange(160) < 80, n, l))]; print("  bare places: noise %.0f %%, layers %.0f, half and half %.0f" % tuple(q)); assert q[0] > 85 and q[1] < 2 and 30 < q[2] < 60'
+t "slits of a known size" "$PY" -W ignore -c '
+import sys, numpy as np; sys.path.insert(0, "tools"); import measure as M
+n = 160; v = 110 + 6 * np.random.default_rng(0).standard_normal((n,) * 3).astype("f4") + 8 * np.sin(np.arange(n) * np.pi / 6).astype("f4")[:, None, None]; Z, Y, X = np.ogrid[:n, :n, :n]
+for z in range(12, n, 16):
+    for y in range(10, n, 34):
+        for x in range(10, n, 34): v[(abs(Z - z) < 2) & ((Y - y) ** 2 + (X - x) ** 2 < 100)] = 40
+r = M.slits(v, 10., 40., 110., np.random.default_rng(3)); print("  discs 30 um high, 200 wide (170 from a place by chance), 5 %% of the room: %.0f um, %.0f um, %.1f %%" % (r["sl_high"], r["sl_long"], r["sl_dark"])); assert 25 <= r["sl_high"] <= 35 and 150 < r["sl_long"] < 190 and 3 < r["sl_dark"] < 6 and r["sl_3"] > .9 * r["sl_dark"]'
+t "places by chance in a drawn roll" "$PY" -W ignore -c '
+import sys, numpy as np; sys.path.insert(0, "tools"); import drawnplaces as D
+z, y, x = (np.arange(0, b, s) + s / 2 for b, s in ((24, .1), (20, .2), (12, .1))); C = np.stack(np.meshgrid(z, y, x, indexing="ij"), -1).reshape(-1, 3); a = np.full(len(C), .01 * .107)   # sheets .107 mm thick, .2 mm apart
+q = (C, a, C.min(0), C.max(0)); P = D.places(q, 6, 256, 9.6, 1); s = 256 * .0096; o = np.array([p[0] for p in P]); print("  %d places, papyrus %.2f to %.2f" % (len(P), min(p[1] for p in P), max(p[1] for p in P))); assert len(P) >= 4 and all(.3 <= p[1] < .6 for p in P)
+assert len(D.places(q, 6, 256, 9.6, 1, [(o[0] + s / 2, np.full(3, s))])) and not any((abs(p[0] - o[0]) < s).all() for p in D.places(q, 6, 256, 9.6, 1, [(o[0] + s / 2, np.full(3, s))]))'
 t "the ladder's score" "$PY" tools/ladder.py test
 t "packs of sheets, two at a known angle" "$PY" -W ignore -c '
 import sys, numpy as np; sys.path.insert(0, "tools"); import packs as K

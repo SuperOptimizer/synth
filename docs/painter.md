@@ -157,6 +157,18 @@ so it could mend none of that. The user's decision: more weight on painting; the
   *But a finished critic is confused by a cover it has never seen, so these falls are an order, not amounts.* A fresh critic, 7,000 steps on boxes without anything finer than 3 (part 1 of 4; its twin with the grain left in has not run yet): solid .808 +- .045, layered .937 +- .026, all .923 +- .029, against .957, .983 and .978 with the grain. In solid places the grain is worth about half of what tells the two kinds apart; elsewhere other things give ours away too. A painter with the right grain will not pass a fresh critic by that alone.
 - *Each scan has a grain of its own, and the painter learns it late.* Share of power across the layers at waves of 3 to 2.5 voxels (.33: no direction): real .23 (PHerc0608p) to .66 (Paris 3), painted .33 to .46. Slope of painted on real over ten places, waves of 4 to 3, 3 to 2.5, 2.5 to 2 voxels: step 9,000 .03, -.02, -.01; 17,000 .25, .01, .01; 30,000 .45, .22, .06. 32 and 64 steps of painting instead of 16 change nothing, so it is the net and not the sampling. The loss falls by only 1 % per 1,000 steps meanwhile and does not show it.
 - *So the training goes on after step 45,000,* where the cosine had brought the learning rate to nothing: to 90,000 on a cosine of that length, every fourth patch at noises about 1.2 (`--grain`), where waves of 2.5 to 7 voxels are settled. The net of step 45,000 is kept, and what is painted with it is not changed.
+- *It learns, slowly (27 December 2026, ten solid places painted from their own picture at blur 4 voxels).* How far the painted grain follows the scan's own (slope, 1: wholly), by the length of the wave, and how steep the sheets' faces are beside the real ones':
+
+  | step | 4 to 3 voxels | 3 to 2.5 | 2.5 to 2 | faces |
+  |---|---|---|---|---|
+  | 30,000 | .45 | .22 | .06 | .95 |
+  | 45,000 | .44 | .26 | .08 | .92 |
+  | 50,000 (`--grain 1.2` from 45,000 on) | .49 | .31 | .08 | .97 |
+  | 55,000 | .50 | .35 | .08 | .97 |
+  | 60,000 | .55 | .40 | .12 | |
+
+  The error on boxes kept back does not show it (.44 to .50 all along). The finest waves first move at 60,000. From step 54,000 on PHerc1451 is left out (`--skip`: its 18 boxes give no patch any more, its number stays), since other nets are to be judged there.
+- *What the painter has met of the scrolls that judge the nets:* ground of all 20 scrolls of the 40 real boxes, and in 14 of the boxes the very voxels (docs/next.md). The ladder's five scrolls and PHerc0500P2 it has never met.
 - *What counts as a wrong sheet:* the seams and the turn field, never the layers inside a sheet: those are meant to lead off. A shift of under half a sheet's spacing is allowed.
 - *Not harder by damage:* where `blurm-1` fails more, v3 must not. A box on which both fail alike is spoilt, not realistic.
 - **What decides in the end:** a net trained on painted boxes against the same net, steps and seed trained on drawn ones, on the real boxes outside the ladder (solid places, two traces) and on the ladder. Better by over two paired errors.
