@@ -602,29 +602,41 @@ static void rdreal(const boxf *b, const int64_t n[3], const int64_t o[3], const 
     int16_t *k = xm(2 * (size_t)N);
     float *sl = xm(12 * (size_t)N);   /* turns x 512 a cell; not known: the first is NaN */
     rdbox(b, "ph.i16", 2, n, o, e, k);
-    for (int64_t i = 0; i < N; i++) ph[i] = T[i] = k[i] == -32768 ? NAN : (float)k[i] / 512;
-    for (int64_t i = 0; i < N; i++) {
-        const int64_t c[3] = {i / st[0], i / e[2] % e[1], i % e[2]};
+    uint8_t *near = xm((size_t)N), *u = xm((size_t)N);   /* 1: known, or beside a known cell (corners too) */
+    for (int64_t i = 0; i < N; i++) near[i] = k[i] != -32768;
+    for (int a = 0; a < 3; a++) {
+        const int64_t d = st[a], L = d * e[a];
+        memcpy(u, near, (size_t)N);
+        for (int64_t j = 0; j < N; j += L) {
+            for (int64_t i = j; i < j + L - d; i++) near[i] |= u[i + d];
+            for (int64_t i = j + d; i < j + L; i++) near[i] |= u[i - d];
+        }
+    }
+    for (int64_t z = 0, i = 0; z < e[0]; z++) for (int64_t y = 0; y < e[1]; y++) for (int64_t x = 0; x < e[2]; x++, i++) {
+        const int64_t c[3] = {z, y, x};
+        const int v = k[i];
         float g[3] = {0}, l = 0;
-        int ok = k[i] != -32768;
+        int ok = 1;
+        if (v == -32768) { ph[i] = T[i] = sl[3 * i] = NAN, nv[3 * i] = nv[3 * i + 1] = nv[3 * i + 2] = 0; continue; }
+        ph[i] = T[i] = (float)v / 512;
         for (int a = 0; a < 3 && ok; a++) {
-            const int64_t p = c[a] + 1 < e[a] && k[i + st[a]] != -32768 && abs(k[i + st[a]] - k[i]) < 256 ? i + st[a] : i, m = c[a] && k[i - st[a]] != -32768 && abs(k[i - st[a]] - k[i]) < 256 ? i - st[a] : i;
-            if (p == m) ok = 0; else g[a] = (float)(k[p] - k[m]) / (float)(p - m == st[a] ? 1 : 2);
+            const int64_t p = c[a] + 1 < e[a] && k[i + st[a]] != -32768 && abs(k[i + st[a]] - v) < 256 ? i + st[a] : i, m = c[a] && k[i - st[a]] != -32768 && abs(k[i - st[a]] - v) < 256 ? i - st[a] : i;
+            if (p == m) ok = 0; else g[a] = (float)(k[p] - k[m]) * (p - m == st[a] ? 1.f : .5f);
         }
         l = sqrtf(g[0] * g[0] + g[1] * g[1] + g[2] * g[2]);
         for (int a = 0; a < 3; a++) sl[3 * i + a] = ok ? g[a] : NAN, nv[3 * i + a] = ok && l > 5 ? (int8_t)lrintf(127 * g[a] / l) : 0;   /* (under a hundredth of a turn a cell it points nowhere) */
     }
-    for (int64_t i = 0; i < N; i++) {
-        if (k[i] != -32768) continue;
-        const int64_t c[3] = {i / st[0], i / e[2] % e[1], i % e[2]};
+    for (int64_t z = 0, i = 0; z < e[0]; z++) for (int64_t y = 0; y < e[1]; y++) for (int64_t x = 0; x < e[2]; x++, i++) {
+        if (!near[i] || k[i] != -32768) continue;
         float s = 0;
         int m = 0;
-        for (int64_t z = c[0] ? -1 : 0; z <= (c[0] + 1 < e[0]); z++) for (int64_t y = c[1] ? -1 : 0; y <= (c[1] + 1 < e[1]); y++) for (int64_t x = c[2] ? -1 : 0; x <= (c[2] + 1 < e[2]); x++) {
-            const int64_t j = i + z * st[0] + y * st[1] + x;
-            if (k[j] != -32768 && !isn(sl[3 * j])) s += (float)k[j] - (float)z * sl[3 * j] - (float)y * sl[3 * j + 1] - (float)x * sl[3 * j + 2], m++;
+        for (int64_t a = z ? -1 : 0; a <= (z + 1 < e[0]); a++) for (int64_t b_ = y ? -1 : 0; b_ <= (y + 1 < e[1]); b_++) for (int64_t c = x ? -1 : 0; c <= (x + 1 < e[2]); c++) {
+            const int64_t j = i + a * st[0] + b_ * st[1] + c;
+            if (k[j] != -32768 && !isn(sl[3 * j])) s += (float)k[j] - (float)a * sl[3 * j] - (float)b_ * sl[3 * j + 1] - (float)c * sl[3 * j + 2], m++;
         }
         if (m) ph[i] = s / (float)m / 512;
     }
+    free(near), free(u);
     free(k), free(sl);
 }
 static int make(win *w, int q, uint64_t seed, int aug, double conv)

@@ -48,5 +48,6 @@ if [ -n "$GPU" ]; then
   for p in roll breakup render; do sh build.sh $p; done
   for u in 2.4 9.6; do t "styles.py finds known dials again, $u um" env GPU="${GPULOCK:+flock $GPULOCK timeout 118}" "$PY" tools/styles.py check $u "$O/s$u"; done
 fi
+t "axis.py finds a roll's middle line" "$PY" tests/axis_check.py
 [ $bad = 0 ] && echo "measure: ok"
 exit $bad

@@ -758,4 +758,34 @@ PHerc0332 is not touched in any of this.
     - *Two arms,* the present net (`--w 32`, 12.55 million parameters), windows of 192^3, batch 2, the same steps, the rate a cosine from 2e-4 to its end, seed 1: **R** from random weights; **S** from `long`'s last save, which until then has seen drawn scrolls only.
     - *Judged* by that net's own judge and no new one: the pairs of the 40 real boxes that fit into a window of 1.23 mm, on the scrolls' new reconstructions, scrolls that no source touches; pair by pair against its best save (14.9 % wrong). Ours has a wider view, 1.7 to 1.8 mm, so it is read once more with all beyond the 1.23 mm blanked. Beside it: the old scans, and 12 boxes of a strip that is held back.
     - **The mark:** 9.6 um wins if an arm is better there by more than two paired errors. Level within the errors, at a tenth of the cost, is a reason to ask about the resolution again and no more.
-    - At most $2.50 for both, one after the other on one card.
+    - At most $2.50 for both, one after the other on one card, 160,000 steps each, first R, then S.
+    - *Added on 27 December 2026, 16:05 UTC, before the first step* (what follows was seen while the reading was tried out with `long`'s second save, 140,050 steps):
+      1. *Set U wears the looks of all 20 scrolls of that judge* (grey values, noise, seams fitted to their scans; no voxel of them). So S, which starts from `long`, has met them in a way, and the 2.4 um net has not. **R is the clean arm.** If S alone wins, that is not yet a win: it has to be repeated from a drawn set that leaves scrolls of the judge out (below). The drawn boxes of the .1 share wear no look of that judge.
+      2. *The reading with all beyond 1.23 mm blanked is left out of the verdict.* A net that never learned with empty surroundings falls apart there (`long` 54.7 % wrong for 17.5) and tells nothing about its narrower view. It is noted all the same.
+      3. The pictures were cut and compared with the 2.4 um net's own: the same but for a third of a voxel (3 um, .02 turns).
+- **`long` after two thirds,** 140,050 steps (15:35 UTC). Seen solid ways 5.7 +- 2.4 % wrong, loose 6.7 +- 1.3: under the line of 10, it runs on. By the 2.4 um net's judge, scrolls that no source of that net touches, wrong in %, the judge's own factor for the turns:
+
+    | | new reconstructions, 1,139 pairs, 10 scrolls | old scans, 1,615 pairs, 16 scrolls |
+    |---|---|---|
+    | `long`, drawn scrolls only; *set U wears the looks of these scrolls* | 17.5 +- 3.1 | 16.8 +- 2.5 |
+    | the 2.4 um net, 30,000 steps on real boxes | 14.9 | 19.4 |
+    | pair by pair, `long` less that | +2.5 +- 2.0 | -2.6 +- 2.7 |
+    | `blurm-1`, the old drawing | | 26.1 +- 3.2 |
+    | WSM v3 | 1.8 +- .6 | 2.0 +- .7 |
+
+  Level with a net that learned from real scans, and 15 points behind v3. The judge evens out how many turns a net counts; `long` counts 82 % of v3's.
+- **Where `long`'s turns go missing** (16:10 UTC; `long`'s second save). From a sheet's middle straight on to the next one's, one turn by the labels: how much the net has there, by the distance of the two sheets as the net sees them. Real: 40 boxes of 6 scrolls that no net learns from, turns from unwraps. Drawn: 9 boxes of roll 223, which it never saw, shown at .75 of their size so that their sheets lie as close as real ones.
+
+    | sheets apart, um | 80 to 110 | 110 to 140 | 140 to 180 | 180 to 230 | steps under half a turn |
+    |---|---|---|---|---|---|
+    | drawn, unseen, at .75 | .75 (393 steps) | .91 | 1.03 | 1.12 | 0 % |
+    | real, at .75 | .60 | .66 | .76 | .79 | 28 % |
+    | real, as it is | .60 | .72 | .79 | .89 | 16 % |
+    | set U, seen, as it is | .95 | .97 | 1.01 | 1.07 (180 on) | .1 % |
+
+  - *Evenly, not at a few seams.* The middle step on real papyrus is .71 to .74; 56 to 62 % of what is lost is lost in steps that keep more than half a turn. A clear dark line between the sheets helps little: .80 with one, .64 without; on drawn boxes 1.06 and 1.02.
+  - *Two things on top of each other.* On unseen drawn ground too the net leans towards one rate: narrow sheets short, wide ones long. And on real papyrus it is some .25 shorter **at the same distance.** So it is not the narrow ground alone; the net is unsure of the real picture and hedges.
+  - *Enlarging does not cure it.* Shown 1.6 times as large, real boxes come to .91 in all, but narrow places to .71 and wide ones to 1.26: the same lean about another middle.
+  - *The 2.4 um net, which learned from real boxes,* has its middle right and leans as much: against v3's steps .84 at 80 to 110 um, 1.00 at 110 to 140, 1.26 at 140 to 180 (`long` .69, .89, 1.17; part of that lean is v3's own noise, by whose steps the places were sorted).
+  - *The drawing has too little narrow ground all the same:* steps under 110 um are 26 % of the real ones, 10 % in set U and .2 % in set H; under 140 um 57, 37 and 4 %. The next set needs more, and the unseen boxes too, or nothing can be said about it.
+- **The proof that is still owed: scrolls whose looks the net had against scrolls whose looks it had not** (written 16:05 UTC, before anything is drawn for it). The next drawn set leaves out the looks of ten of the judge's 20 scrolls. The two halves were drawn by lot (numpy, `default_rng(20261227).permutation` of the 20 names in order, the first ten): PHerc0175A, PHerc0268, PHerc0358, PHerc0483B, PHerc0490A, PHerc0800, PHerc0826, PHerc0846A, PHerc1203, PHerc1545. A net from random weights learns from it; it is read once on both halves. The question is not how good it is but the difference: (wrong on the left-out half less wrong on the other half) for this net, less the same for WSM v3 and for `long`, which had all looks; errors by drawing the scrolls anew. If left-out scrolls are worse by more than two errors, a fitted look helps on its own scroll and nothing said about judged scrolls so far holds for new ones. If not, the looks may be used and the caveat falls. The set is drawn with the waves and the half slits of the last trial.
