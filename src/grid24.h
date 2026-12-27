@@ -14,8 +14,11 @@ static double GNEAR, NLO = 250, NHI;   /* --near P: so many of the windows show 
 /* the boxes: cube.c's rules for what is ours, labels in cells of CE voxels; wide.u8: the wide look, a cube of wn voxels about the box's middle */
 typedef struct { boxf b; int64_t wn; char look[32]; pk_box *pk; int uses, gone; } gbox;   /* pk: the box is one packed file (src/boxpack.h); uses, gone: of a stream's */
 static int REAL;   /* --real 1: boxes of real scans are let in, whose turns come from surfaces that somebody has laid (src/meshbox.c). Without it every box with a line `real` is refused, so that no net that is to learn from our scrolls alone takes one by mistake */
-static gbox *GL[2];
-static int GN[2];
+enum { MIXN = 3 };   /* lists beside a stream */
+static gbox *GL[2 + MIXN];   /* to learn from, to check on; and beside a stream (--mix) */
+static int GN[2 + MIXN], NMIX;
+static const char *MIX;
+static double MIXS[MIXN] = {.3};   /* --mixs: so many of the crops come from each of --mix's lists, not from the stream */
 static const char *gboxtxt(gbox *g)
 {
     boxf *b = &g->b;
@@ -77,13 +80,14 @@ static void gload(const char *list, int q)
     }
     fclose(f);
     if (!GN[q]) die("no boxes in", list);
-    NB[q] = GN[q];
+    if (q < 2) NB[q] = GN[q];
 }
 /* a stream: instead of a list a folder, into which another program puts boxes while the run goes on, each whole at once (made elsewhere, then renamed to it). A box that has given USES crops gets a file `done`;
    the other program then takes it away when it has another. While none comes, the boxes that are here go on being used, and the run says so */
 static const char *STREAM;
 static int USES = 2, LEAST = 8;
 static pthread_mutex_t SMU = PTHREAD_MUTEX_INITIALIZER;
+static _Atomic int64_t MIXED[MIXN];
 static int64_t CAME, AGAIN, GIVEN, SNEXT;   /* boxes seen so far, crops from boxes used up, all crops */
 static double SSEEN;
 static int slook(void)   /* the folder looked through; how many boxes are here */
@@ -170,7 +174,7 @@ static int64_t least(int q) { int64_t m = 1 << 30; for (int i = 0; i < GN[q]; i+
 static void gsize(void)
 {
     int64_t m = GN[0] ? least(0) : 1 << 30;
-    if (GN[1] && least(1) < m) m = least(1);
+    for (int q = 1; q < 2 + MIXN; q++) if (GN[q] && least(q) < m) m = least(q);
     m = m / CE * CE;
     const int64_t w = ((int64_t)ceil((double)S / SLO) + 2 + 2 * CE) / CE * CE;
     GE = m < w ? m : w, GC = GE / CE;
@@ -178,7 +182,7 @@ static void gsize(void)
     if ((double)BATCH * (double)GE * (double)GE * (double)GE >= 2147483648.) die("--batch, --side: too many voxels at once", nullptr);
     GW = LOOK;
     int first = 1;
-    for (int q = 0; LOOK && q < 2; q++) for (int i = 0; i < GN[q]; i++) { if (!GL[q][i].wn || (!first && GL[q][i].wn != GW)) die("no wide look, or one of another size:", GL[q][i].b.path); GW = GL[q][i].wn, first = 0; }
+    for (int q = 0; LOOK && q < 2 + MIXN; q++) for (int i = 0; i < GN[q]; i++) { if (!GL[q][i].wn || (!first && GL[q][i].wn != GW)) die("no wide look, or one of another size:", GL[q][i].b.path); GW = GL[q][i].wn, first = 0; }
 }
 /* crop b of a batch from box `line` of list q, or a random one (-1); 0: made */
 /* --scanner P: so many of the crops to learn from are seen as by another scanner. In this order: white noise; the scanner's blur over both (so that the noise hangs together as far as the picture does); halos, the difference to a wider blur added or taken
@@ -244,8 +248,10 @@ static int gread(crop_ *w, int64_t b, int q, int64_t line, uint64_t seed)
     uint64_t r = seed;
     gbox sg;
     const gbox *G = &sg;
-    const int soft = STREAM && !q;
-    if (soft) { if (!spick(&r, &sg)) return sleep(1), 1; } else G = &GL[q][line < 0 ? (int64_t)(rn(&r) % (uint64_t)GN[q]) : line];
+    int mix = -1;
+    if (STREAM && !q && NMIX) { double u = ru(&r); for (int k = 0; k < NMIX && mix < 0; k++) if ((u -= MIXS[k]) < 0) mix = k; }
+    const int soft = STREAM && !q && mix < 0;
+    if (mix >= 0) G = &GL[2 + mix][rn(&r) % (uint64_t)GN[2 + mix]], atomic_fetch_add(&MIXED[mix], 1); else if (soft) { if (!spick(&r, &sg)) return sleep(1), 1; } else G = &GL[q][line < 0 ? (int64_t)(rn(&r) % (uint64_t)GN[q]) : line];
     const boxf *x = &G->b;
     const int64_t e[3] = {GE, GE, GE}, c[3] = {GC, GC, GC}, C3 = GC * GC * GC;
     int64_t lo[3], lc[3], nc[3], np = 0;

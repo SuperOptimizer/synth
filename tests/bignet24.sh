@@ -49,6 +49,9 @@ awk '/^check 0 no / { n++ } /^check 0 no [a-z0-9]* / { for (i = 1; i <= NF; i++)
 for k in 1 2; do out/bignet train $T/lp $T/r$k $W $N --side 96 --steps 40 --near .7 --nearr 200,0 > $T/r$k.log 2>&1 || { tail -5 $T/r$k.log; fail "train --near"; }; cut -f1-8 $T/r$k/train.tsv > $T/r$k.t; done; cmp $T/r1.t $T/r2.t || fail "train --near: not the same run again"
 awk -F'\t' '$9 > 1e4 { bad = 1 } END { exit bad || NR != 40 }' $T/r1/train.tsv || fail "train --near: the emptied cells' gradients run away"
 # (--inb: other weights at the start, in the first layer's biases; the same ones when asked for again)
+# a stream with boxes that stay beside it: crops come from both
+rm -rf $T/st $T/mx; mkdir $T/st; cp -r $T/a $T/st/x; cp -r $T/b $T/st/y; out/bignet train $T/st $T/mx $W $N --side 96 --steps 100 --least 2 --uses 9 --mix $T/lp,$T/l --mixs .3,.3 > $T/mx.log 2>&1 || { tail -5 $T/mx.log; fail "train --mix"; }
+awk '/from --mix/ { a = $(NF - 4); c = $(NF - 3); for (i = 1; i < NF; i++) if ($i == "crops" && $(i + 1) == "taken,") b = $(i - 1) } END { exit !(a + 0 > 0 && b > 0 && c + 0 > 0) }' $T/mx.log || { grep mix $T/mx.log; fail "--mix: not from all three"; }
 for k in 0 .1 .1b; do out/bignet train $T/lp $T/i$k $W $N --side 96 --steps 2 --inb "${k%b}" > $T/i$k.log 2>&1 || { tail -5 $T/i$k.log; fail "train --inb"; }; cut -f1-8 $T/i$k/train.tsv > $T/i$k.t; done
 cmp $T/i.1.t $T/i.1b.t || fail "train --inb: not the same run again"; if cmp -s $T/i0.t $T/i.1.t; then fail "train --inb: changes nothing"; fi
 # (--way: one head more, made last; the first step's other losses are those without it, and what it learns goes down)

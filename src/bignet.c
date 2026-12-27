@@ -6,7 +6,7 @@
         w: channels at 1/2, 1/4 ..; enc, dec: residual blocks a level on the way in and out; att: attention blocks over all of the coarsest cells; rb: plain residual blocks in their place
         hot: the share of a window made unreadable in blobs (blanked, blurred, fused) where only the surroundings give the turn, hotw: what such a cell counts; cut: windows with a side cut off; far: what pairs over 80 voxels apart count
         serve: each window drawn is used in so many steps, 8 steps apart, turned and mirrored another way each time (where drawing is slower than the card)
-        LIST, OUT as cube train; --pool, --fresh, --round too
+        LIST, OUT as cube train; --pool, --fresh, --round too. A folder for LIST is a stream of boxes ([--uses 2] [--least 8]); with it [--mix L1,L2,L3] [--mixs .3,0,0]: so many of the crops come from these lists, whose boxes stay where they are, packed or not
         --cell 4: for scans at 2.4 um, labels and answers in cells of 9.6; windows made on the card (src/grid24.h), boxes as folders drawn with `render --cell 4` or packed (src/boxpack.c). Its defaults: --um 2.4 --w 8,16,64,128,192,320
         --enc 0,0,1,2,2,2 --dec 0,0,1,1,1 --scale 1,1; and [--slots 6] batches of crops at hand, each serving --serve steps, never twice alike; [--hotr 154,768] half axes of the unreadable places, um; [--look 256 --lookum 19.2] a wide look
         [--inb 0] the size (rms) of a new net's random biases in its first layer (with --near and no value: .1): with none, empty cells make the largest gradients of all
@@ -676,6 +676,8 @@ static void bopts(int argc, char **argv, int i0)
         else if (!strcmp(a, "--enc")) memset(EN, 0, sizeof EN), ints(v, EN, 8);
         else if (!strcmp(a, "--dec")) memset(DE, 0, sizeof DE), ints(v, DE, 8);
         else if (!strcmp(a, "--val")) O.vl = v;
+        else if (!strcmp(a, "--mix")) MIX = v;
+        else if (!strcmp(a, "--mixs")) { if (sscanf(v, "%lf,%lf,%lf", MIXS, MIXS + 1, MIXS + 2) < 1) die("option", a); }
         else if (!strcmp(a, "--seed")) SEED = strtoull(v, nullptr, 10);
         else if (strcmp(a, "--scale") || sscanf(v, "%lf,%lf", &SLO, &SHI) != 2 || SLO <= 0 || SHI < SLO) die("option", a);
     }
@@ -835,7 +837,10 @@ static int cmd_btrain(int argc, char **argv, int plan)
     noise_init();
     if (!plan) {
         struct stat ds;
-        if (CARD && !stat(argv[2], &ds) && S_ISDIR(ds.st_mode)) sopen(argv[2]); else blist(argv[2], 0);
+        if (CARD && !stat(argv[2], &ds) && S_ISDIR(ds.st_mode)) {
+            sopen(argv[2]);
+            for (const char *m = MIX; m && *m; m += *m == ',') { char l[1200]; const int n = (int)strcspn(m, ","); if (NMIX == MIXN) die("--mix: too many lists", nullptr); snprintf(l, sizeof l, "%.*s", n, m), blist(l, 2 + NMIX++), m += n; }
+        } else blist(argv[2], 0);
         if (O.vl) blist(O.vl, 1); else VN = 0;
         if (CARD) gsize();
         mkdir(out, 0755), snprintf(p, sizeof p, "%s/last.nwc", out), snprintf(nn, sizeof nn, "%s/net.nwc", out), bconf(p, 1);
@@ -970,7 +975,7 @@ static int cmd_btrain(int argc, char **argv, int plan)
         const int end = s + 1 == STEPS || s + 1 == UNTIL || flat || (O.mins > 0 && now() - t00 > 60 * O.mins), check = VN && ((s + 1) % O.ve == 0 || s + 1 == STEPS);
         if ((s + 1) % 50 == 0 || end) {
             fflush(lf), printf("step %lld loss %.4f: turns %.4f (far %.4f; %.3f of a constant's) band %.4f sheet %.4f Q %.4f sure %.4f | %.3f s a step (waits %.3f, makes windows %.3f)\n", (long long)s + 1, av[0] / na, av[1] / na, av[2] / na, av[1] / fmax(av[7], 1e-9), av[3] / na, av[4] / na, av[5] / na, av[6] / na, (now() - tl) / na, tw / na, tm / na);
-            if (STREAM) pthread_mutex_lock(&SMU), printf("step %lld the stream: %lld boxes came so far, %d with crops left; %lld crops taken, %lld of them from boxes used up\n", (long long)s + 1, (long long)CAME, fresh(), (long long)GIVEN, (long long)AGAIN), pthread_mutex_unlock(&SMU);
+            if (STREAM) pthread_mutex_lock(&SMU), printf("step %lld the stream: %lld boxes came so far, %d with crops left; %lld crops taken, %lld of them from boxes used up; %lld, %lld, %lld from --mix\n", (long long)s + 1, (long long)CAME, fresh(), (long long)GIVEN, (long long)AGAIN, (long long)atomic_load(MIXED), (long long)atomic_load(MIXED + 1), (long long)atomic_load(MIXED + 2)), pthread_mutex_unlock(&SMU);
             if (WAY > 0) printf("step %lld the fibres' way: loss %.4f, right in %.3f (.5: chance)\n", (long long)s + 1, av[8] / na, av[9] / na);
             fflush(stdout);
             memset(av, 0, sizeof av), na = 0, tw = tm = 0, tl = now();
