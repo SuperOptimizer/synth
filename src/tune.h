@@ -244,8 +244,8 @@ static void tsample(void *cx, int64_t i)   /* sample i: a real patch, and ours i
     b->ss[i * MAXSTY + rv->s] = b->sc[i * MAXSTY + rv->c] = 1;
     for (int q = 0; q < 2; q++) { float *e = b->g + (i + q * B) * 6; e[0] = (float)ru(&r), e[1] = (float)(.25 * (2 * ru(&r) - 1)), e[2] = (float)exp(.15 * rn(&r)), e[3] = (float)(.08 * rn(&r)), e[4] = (float)(.03 + .12 * ru(&r)), e[5] = (float)ru(&r); }
     cells(b->ad + i * PP, bad, b->ok + i * C3, b->sh + i * C3);
-    for (int64_t j = 0; j < PP; j++) t[j] = a_of(b->r.x[i * PP + j]), bad[j] = b->r.w[i * PP + j] == 0;
-    cells(t, bad, b->ok + (i + B) * C3, b->sh + (i + B) * C3);
+    for (int64_t j = 0; j < PP; j++) t[j] = a_of(b->r.x[i * PP + j]);
+    cells(t, b->r.bad + i * PP, b->ok + (i + B) * C3, b->sh + (i + B) * C3);
     free(a), free(t), free(g), free(bad);
 }
 static void *tfill(void *a) { pfor(TR.B, tsample, a); return nullptr; }
@@ -254,7 +254,7 @@ static tbatch tbatch_new(rpar R)
     const size_t B = (size_t)TR.B, P = (size_t)TR.P, n = B * P * P * P * 4, C = (size_t)ccells(), c = 2 * B * C * C * C * 4;
     tbatch b = {.r = batch_new(), .z = nt_host_alloc(n), .c = nt_host_alloc(n), .c0 = nt_host_alloc(n), .ad = nt_host_alloc(n), .tn = nt_host_alloc(3 * n), .gap = nt_host_alloc(n), .n = nt_host_alloc(2 * n), .g = xm(B * 48),
                 .rp = xm(B * NRP * 4), .ss = xm(B * MAXSTY * 4), .sc = xm(B * MAXSTY * 4), .ok = xm(c), .sh = xm(c), .R = R};
-    b.r.vol = xm(B * sizeof(int));
+    b.r.vol = xm(B * sizeof(int)), b.r.bad = xm(B * P * P * P);
     return b;
 }
 /* both kinds count alike at every share of papyrus: from a running count of each. w: sums to 1 over each kind */
@@ -333,7 +333,8 @@ static int cmd_tune(void)
     const char *out = opt("--out", nullptr), *list = opt("--list", nullptr), *nf = opt("--net", nullptr), *dl = opt("--drawn", nullptr);
     if (!out || !list || !nf || !dl) die("tune needs --net, --drawn, --list, --data and --out", nullptr);
     mkdir(out, 0755);
-    TR.B = (int)optd("--batch", 2), TR.P = (int)optd("--patch", 96), TR.seed = (uint64_t)optd("--seed", 1), TR.codec = 1;
+    TR.B = (int)optd("--batch", 2), TR.P = (int)optd("--patch", 96), TR.seed = (uint64_t)optd("--seed", 1), TR.codec = (int)optd("--codec", 16);
+    if (TR.codec > 1) for (int i = 0; i < 1 << 14; i++) CF[i] = i % TR.codec == 0 || i % TR.codec == TR.codec - 1;
     if (TR.P % 16 || TR.P < 2 * CH + 1 + CJ) die("--patch: a multiple of 16, 64 or more", nullptr);
     const int64_t steps = (int64_t)optd("--steps", 6000), every = (int64_t)optd("--save", 500), alone = (int64_t)optd("--alone", 200), B = TR.B, P = TR.P, C = ccells();
     const int K = (int)optd("--walk", 4), G = (int)optd("--through", K), say = (int)optd("--say", 50), gauge = (int)optd("--gauge", 100);

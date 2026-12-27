@@ -426,7 +426,7 @@ static inline float qg(uint64_t b) { const int i = (int)(b & 4095); return QT[i]
 typedef struct { uint8_t *u; const int8_t *t; int64_t n[3]; int s, c; double air, pap, wt; } vol;   /* t: the turn, as in box; wt: the share of the patches cut from it */
 static struct { vol *v; int n; double tot; } DV;
 static struct { int B, P, codec; double s0, s1, noR, noT; uint64_t seed; } TR;   /* s0, s1: R's blur; noR, noT: the shares of patches without R, without the turn */
-typedef struct { float *x, *c, *w, *e, *t, *rp, *ss, *sc; int64_t step; int *vol; } batch;   /* vol: if there, which box each sample came from */
+typedef struct { float *x, *c, *w, *e, *t, *rp, *ss, *sc; int64_t step; int *vol; uint8_t *bad; } batch;   /* vol, bad: if there, which box each sample came from, and its masked voxels */
 typedef struct { batch *b; } bjob;
 /* The scans on the server are coded with loss in cubes of 16^3, and at the cubes' faces the grey jumps by some 2 more than elsewhere. Voxels on a face do not count in the loss, so the net never learns to
    draw them (a box begins on a face: realbox.py's do) */
@@ -462,7 +462,7 @@ static void sample(void *cx, int64_t i)   /* sample i of a step: a function of (
         const float s = g ? ((float)g - air) * k : 0;
         a[((int64_t)z * Q + y) * Q + xx] = s;
         const int zz = z - M, yy = y - M, x2 = xx - M;
-        if ((unsigned)zz < (unsigned)P && (unsigned)yy < (unsigned)P && (unsigned)x2 < (unsigned)P) { const int64_t j = ((int64_t)zz * P + yy) * P + x2; x[j] = x_of(s), w[j] = g && !(CF[e[0]] | CF[e[1]] | CF[e[2]]); if (!noT) { float q3[TCH]; turn_at(v->t, v->n, e, q3); tn[j] = q3[0], tn[PP + j] = q3[1], tn[2 * PP + j] = q3[2]; } }
+        if ((unsigned)zz < (unsigned)P && (unsigned)yy < (unsigned)P && (unsigned)x2 < (unsigned)P) { const int64_t j = ((int64_t)zz * P + yy) * P + x2; x[j] = x_of(s), w[j] = g && !(CF[e[0]] | CF[e[1]] | CF[e[2]]); if (b->bad) b->bad[i * PP + j] = !g; if (!noT) { float q3[TCH]; turn_at(v->t, v->n, e, q3); tn[j] = q3[0], tn[PP + j] = q3[1], tn[2 * PP + j] = q3[2]; } }
     }
     const float gain = (float)exp(.12 * rn(&r)), off = (float)(.06 * rn(&r));
     float cn[8]; const float am = (float)(.15 * ru(&r));

@@ -394,7 +394,45 @@ New reconstructions of scans we have (vctomo) are to stand among the real patche
 - **By scroll,** mean over the six, error by drawing the scrolls anew. *Not noticed:* within .05 of .5, two errors included. *Noticed:* over two errors and .05 from it, and beyond what the codec alone does.
 - **What follows:** not noticed by the finished critics: the new boxes join the real side freely. Noticed: at most half of a scan's real patches are new ones, so that no critic can call a painted patch false for looking like the old reconstruction.
 
-## Part B: the critic as the painter's teacher (a plan; nothing run)
+## Part B: the critic as the painter's teacher
+
+### As built (`paint tune`, src/tune.h), and what counts (written 27 December 2026, 02:49 UTC, before a tuned picture is scored)
+
+The user's decision: more weight on painting; the sheets may shift a little; it should fool the critic. So part B starts now, not when the reduced score has reached its floor. The plan below stands but for this:
+
+- **A step.** Two patches of 96^3 of our drawings are painted from noise alone in four steps, with the gradient through all four (what is wide is settled in the first). Two real patches of the same looks stand beside them. The teacher starts from a finished critic and goes on learning beside the painter, on both kinds, through the guards (blur, bend, gain, offset, noise; the change of size is left out for both). Places are weighed by their share of papyrus.
+- **Lock 1** only at the s and k the painter is given. What is finer is free, and so are a gain and an offset as far as training draws them.
+- **Lock 2 hangs on the field of turns,** not on faces: the picture's first wave over a turn (a cos 2 pi ph and a sin 2 pi ph, smoothed over 6 voxels, their mean taken off) against the drawing's, wherever the drawing shows one. No cost while their agreement is over .3 of the drawing's: a shift of a fifth of a spacing. A swap of sheet and seam costs most.
+- **Lock 3** as planned: matter over half way to papyrus where nothing of ours lies within three voxels.
+- **The anchor** as planned: the ordinary training loss on the real patches.
+- **The critic's pull** is held at a share (`--push`, .5 to begin with) of what locks and anchor give together on the painter's last layer.
+
+*Planted faults* (tests/tune_faults.py; a made-up spiral, spacing 21 voxels on average, in the last column 47; mean over patches of 96^3, s 3, k 3; in the loss lock 2 counts 10 times, lock 3 a hundred times):
+
+| fault | lock 1 | lock 2 | lock 3 | lock 3, wide gaps |
+|---|---|---|---|---|
+| none | 0 | 0 | 0 | 0 |
+| gain 1.12 and offset; detail of a voxel | .002 | 0 | 0 | 0 |
+| every sheet moved by a tenth of a spacing | 5.4 | 0 | 0 | .03 |
+| by a fifth | 16 | .007 | 0 | .8 |
+| by half: sheet and seam have changed places | 38 | **1.6** | 0 | **3.7** |
+| a sheet gone | **51** | .03 | 0 | 0 |
+| a sheet more, between two | **9.6** | .004 | 0 | **1.0** |
+| a clump of .1 mm in a gap | .08 | 0 | 0 | .0026 |
+
+So at s 3 lock 1 alone holds every sheet, and hardly lets one shift. At s 6 a shift of a fifth costs .8 of lock 1, half a spacing 1.6, a sheet gone 40: there lock 2 is needed. A clump as small as the last row's costs little: it is what crumbs look like.
+
+**Data.** *To tune:* 136 drawn boxes of 192^3 in 34 looks (rolls 201, 204, 207, 210, 213, 214, 217 to 221, 223 to 225) and, for the first painter, three real boxes of each old scan. *To judge:* 68 other drawn boxes of 320^3 (rolls 202, 205, 206, 208, 209, 211, 212, 215) and other real boxes: r4 to r6 of the old scans for the first painter; for the second, ranks 10 to 12 of `data/painter.tsv`, which nothing trains on.
+
+**What counts.** Three kinds of the judging boxes: as drawn, painted by the painter before tuning, painted by the tuned one, at the same R and from the same noise. For each, critics trained afresh in four parts, tested on scrolls and rolls they never saw; solid places first, then all.
+
+1. *Kept if* the score of the tuned painter's boxes lies more than two errors of the difference below the untuned painter's (scans and rolls drawn together for both).
+2. *And* WSM v3 reads our labels on them at most 10 points worse than on the drawing.
+3. *And* a net trained on them is no worse on real boxes than one trained on the untuned painter's. **This one decides.**
+
+R, push, steps are chosen on the tuning boxes; the judging boxes are painted once by the version chosen.
+
+### The plan it came from (26 December 2026)
 
 **When.** Once the reduced score of our drawings has come near its floor (.48) while the plain picture still lies well above its own: then what is left is texture, the painter's part. Until then the drawing itself gives ours away, and the painter's locks forbid it to mend that.
 

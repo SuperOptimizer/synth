@@ -4,6 +4,7 @@ critic.py deal OUT.list --real DIR.. [--made DIR..] [--folds 4]      a line a bo
 critic.py halves OUT.list --real DIR.. --seed N                      real against real: the scrolls dealt into two kinds by chance
 critic.py scanners OUT.list --real DIR..                             real against real: 9.362 um, 113 keV against 8.640 um, 116 keV
 critic.py score RUN.. [--boot 1000] [--share 0,.95]                    RUN: a folder with a run a fold (RUN/0, RUN/1 ..), each with unseen.f32 and seen.f32: AUC, and its error with scans and rolls drawn anew
+critic.py pair RUN RUN2 [--share .95,1.01]                            how far RUN lies below RUN2, both on boxes of the same names: the error of the difference, with scans and rolls drawn alike for both
 critic.py worst RUN OUT [--by RUN2 ..] [--n 20] [--at .1,1.01]                     from RUN/maps (critic maps): the places it is surest are ours, each beside an ordinary real place of the same scan with as much papyrus: OUT-ours1.jpg, -ours2.jpg; the real places least
                                                                      like ours: OUT-real.jpg; OUT.tsv: where they are. --at: only places with that share of papyrus. --by: runs of other views with maps: how far up each place stands among real ones there, %
 critic.py inside [--real DIR..] [--made DIR..] [--at .95,1.01] [--cubes 24] [--all 1]   no net: how uneven the grey is inside places with that share of papyrus (cubes of .43 mm), real beside ours, scan by scan
@@ -40,12 +41,17 @@ class Fold:   # places in 2000 steps of logit, by scan and, of ours, by roll: dr
         if a.sum() <= 0 or b.sum() <= 0: return np.nan
         A = np.r_[0, np.cumsum(a)]; return float((b * (A[:-1] + A[1:]) / 2).sum() / a.sum() / b.sum())
 def runs(d): return [os.path.join(d, f) for f in sorted(os.listdir(d)) if f.isdigit() and os.path.exists(os.path.join(d, f, "unseen.f32"))]
-def score(d, boot=1000, name="unseen", share=None):   # the mean over the folds; its error: scans drawn anew, and rolls drawn anew where there are any (each stands against the real places of its own fold)
+def score(d, boot=1000, name="unseen", share=None, draws=False):   # the mean over the folds; its error: scans drawn anew, and rolls drawn anew where there are any (each stands against the real places of its own fold)
     warnings.simplefilter("ignore", RuntimeWarning); F = [Fold(p, name, share) for p in runs(d)]; v = [f.auc() for f in F]; g = np.random.default_rng(3); R = [(i, k) for i, f in enumerate(F) for k, n in enumerate(f.rolls) if n]; B = []
     for _ in range(boot):
         W = [np.bincount(g.integers(0, len(f.names), len(f.names)), minlength=len(f.names)).astype(float) for f in F]
         B.append(np.nanmean([F[i].auc(W[i], k) for i, k in (R[e] for e in g.integers(0, len(R), len(R)))] if R else [f.auc(w) for f, w in zip(F, W)]))
+    if draws: return float(np.mean(v)), np.array(B), [(f.names, f.rolls) for f in F]
     return float(np.mean(v)), float(np.nanstd(B)), v, {F[i].rolls[k]: F[i].auc(None, k) for i, k in R}
+def pair(a, b, share=None, boot=1000):   # the same draws: the generator starts alike, and the lists must hold the same scans and rolls
+    (m, A, n), (q, B, o) = (score(d, boot, share=share, draws=True) for d in (a, b))
+    if n != o: sys.exit("pair: the two runs do not hold the same scans and rolls in the same folds")
+    return m, q, m - q, float(np.nanstd(A - B))
 def maps(d):   # box name: answers, shares of papyrus, and what the text says
     R = {}
     for f in sorted(os.listdir(d)):
@@ -159,7 +165,7 @@ def seam(d, by):   # unseen.f32 of the parts: box, z y x (um), answer, share, we
         e = np.std(B, 0); print(f"  by piece ({len(K)}): at a seam drawn at nothing {c:.3f} +- {e[1]:.3f}, at .25 {c + .25 * s:.3f}, slope {s:+.2f} +- {e[0]:.2f}"); [print(f"    faint {q[0]:.2f} to {q[-1]:.2f}: {np.mean([a[i] for i in p]):.3f} ({len(p)})") for p in np.array_split(np.argsort(f), 4) for q in [f[p]]]
 def main():
     a = sys.argv[1:]
-    if not a or a[0] not in ("deal", "halves", "scanners", "score", "rolls", "worst", "inside", "depth", "seam"): sys.exit(__doc__)
+    if not a or a[0] not in ("deal", "pair", "halves", "scanners", "score", "rolls", "worst", "inside", "depth", "seam"): sys.exit(__doc__)
     K = int(arg(a, "--folds", 4)); out = left_out(); real = [d for d in arg(a, "--real", [], True) if os.path.basename(d.rstrip("/")) not in out]; made = arg(a, "--made", [], True); f = fold_of(K)
     if a[0] == "deal":
         L = [(0, f(scroll(scan(d))), scan(d), d) for d in real] + [(1, f(scroll(scan(d))), scan(d), d) for d in made]; R = {}
@@ -172,6 +178,7 @@ def main():
         write(a[1], [(kind[scroll(scan(d))], f(scroll(scan(d))), scan(d), d) for d in real])
     elif a[0] == "scanners":
         um = {d: next(l.split()[1] for l in open(d + "/box.txt") if l.startswith("um ")) for d in real}; write(a[1], [(int(um[d] == "9.3620"), f(scroll(scan(d))), scan(d), d) for d in real if um[d] in ("9.3620", "8.6400")])
+    elif a[0] == "pair": sh = [float(x) for x in arg(a, "--share", "0,1.01").split(",")]; print("%.3f against %.3f: %+.3f +- %.3f" % pair(a[1].rstrip("/"), a[2].rstrip("/"), sh))
     elif a[0] == "worst": worst(a[1].rstrip("/"), a[2], arg(a, "--by", [], True), int(arg(a, "--n", 20)), [float(x) for x in arg(a, "--at", ".1,1.01").split(",")])
     elif a[0] == "inside": inside(real, made, [float(x) for x in arg(a, "--at", ".95,1.01").split(",")], int(arg(a, "--cubes", 24)), "--all" in a)
     elif a[0] == "depth": depth(a[1:])

@@ -9,6 +9,7 @@
      critic view LIST OUT --n N [..]                                                  the first N windows as the net gets them, raw u8, for the eye
      critic depth LIST PIECES OUT.tsv --net DIR/critic.net [--fold K] [--solid .95] [--changes 5]   where in the sheet a drawn place gives itself away: the picture changed at one depth at a time (docs/critic.md)
      critic at LIST POINTS OUT.tsv --net DIR/critic.net                               the answer at given places. LIST: KIND FOLD SCAN BOXDIR; POINTS: BOXDIR Z Y X (voxels) and anything more; OUT: its lines with the answer and the share of papyrus behind them. --grey box: air and papyrus from the boxes' `grey` lines; --greys FILE: from a line a scan, SCAN AIR PAPYRUS (every command)
+     critic levels LIST OUT.tsv                                                       the real scans' two levels, SCAN AIR PAPYRUS: for --greys, where ours have the look of a scan that is not among the real boxes
      critic selftest                                                                  its own checks, no files
 
    LIST: a line a box, by tabs: KIND FOLD SCAN BOXDIR. KIND 0: real, 1: ours. Trained on the lines whose fold is not K, tested on those whose fold is: tools/critic.py deals the folds, whole scrolls and whole rolls.
@@ -371,12 +372,16 @@ static void list_load(const char *path, int fold)   /* every box of the list; sc
     for (int s = 0; s < NSC; s++) if (own && !(DB.b[SC[s].b[0]].pap > DB.b[SC[s].b[0]].air)) die("no line `grey AIR PAPYRUS` in box.txt", DB.b[SC[s].b[0]].path); else if (own) SC[s].air = DB.b[SC[s].b[0]].air, SC[s].pap = DB.b[SC[s].b[0]].pap; else levels(SC[s].h, &SC[s].air, &SC[s].pap);
     const char *gf = opt("--greys", nullptr);
     if (gf) {   /* a line a scan: SCAN AIR PAPYRUS */
-        char l[256], nm[96]; float a, p; int k = 0;
+        char l[256], nm[96]; float a, p;
+        bool has[512] = {0};
         FILE *g = fopen(gf, "r");
         if (!g) die("no file", gf);
-        while (fgets(l, sizeof l, g)) if (sscanf(l, "%95s %f %f", nm, &a, &p) == 3 && p > a) for (int s = 0; s < NSC; s++) if (!strcmp(SC[s].nm, nm)) SC[s].air = a, SC[s].pap = p, k++;
+        while (fgets(l, sizeof l, g)) if (sscanf(l, "%95s %f %f", nm, &a, &p) == 3 && p > a) for (int s = 0; s < NSC; s++) if (!strcmp(SC[s].nm, nm)) SC[s].air = a, SC[s].pap = p, has[s] = true;
         fclose(g);
-        if (k < NSC) die("--greys: not every scan of the list is in it", gf);
+        for (int s = 0; s < NSC; s++) if (SC[s].kind && !has[s]) {   /* not in it: as the real scan of that name; (a real scan: its own levels) */
+            for (int q = 0; q < NSC; q++) if (!SC[q].kind && !strcmp(SC[s].nm, SC[q].nm)) SC[s].air = SC[q].air, SC[s].pap = SC[q].pap, has[s] = true;
+            if (!has[s]) die("--greys: a look of ours that is neither in it nor among the real scans", SC[s].nm);
+        }
     }
     /* ours in a scan's look is read by that scan's own two levels: found in our boxes they hang on how solid those are, and the contrast would tell the kinds apart */
     for (int s = 0; s < NSC; s++) for (int q = 0; q < NSC; q++) if (!own && !gf && SC[s].kind && !SC[q].kind && !strcmp(SC[s].nm, SC[q].nm)) SC[s].air = SC[q].air, SC[s].pap = SC[q].pap;
@@ -1138,6 +1143,15 @@ static int cmd_at(const char *list, const char *points, const char *out)
     fclose(f), fclose(g), printf("%ld places, %ld of them without an answer (at the rim, on masked ground, or too little papyrus)\n", n, bad);
     return 0;
 }
+static int cmd_levels(const char *list, const char *out)   /* the real scans' two levels, for --greys */
+{
+    list_load(list, -1);
+    FILE *f = fopen(out, "w");
+    if (!f) die("cannot write", out);
+    fprintf(f, "# SCAN AIR PAPYRUS: the two levels by which critic.c reads a scan, from its boxes of a list (critic levels)\n");
+    for (int s = 0; s < NSC; s++) if (!SC[s].kind) fprintf(f, "%s\t%.0f\t%.0f\n", SC[s].nm, SC[s].air, SC[s].pap);
+    return fclose(f) ? 1 : 0;
+}
 static int cmd_view(const char *list, const char *out)
 {
     const int n = (int)optd("--n", 16);
@@ -1234,6 +1248,7 @@ int main(int argc, char **argv)
     if (!strcmp(argv[1], "map")) return cmd_map(argv[2], argv[3]);
     if (!strcmp(argv[1], "maps")) return cmd_maps(argv[2], argv[3]);
     if (!strcmp(argv[1], "view")) return cmd_view(argv[2], argv[3]);
+    if (!strcmp(argv[1], "levels")) return cmd_levels(argv[2], argv[3]);
     if (!strcmp(argv[1], "at") && argc > 4) return cmd_at(argv[2], argv[3], argv[4]);
     if (!strcmp(argv[1], "depth") && argc > 4) return cmd_depth(argv[2], argv[3], argv[4]);
     die("no such command", argv[1]);
