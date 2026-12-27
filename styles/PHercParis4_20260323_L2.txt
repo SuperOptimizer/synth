@@ -38,4 +38,4 @@ sizes .5
 press_way .2
 crooked 1
 muddle 0.04
-slit_in .65
+slit_in .8

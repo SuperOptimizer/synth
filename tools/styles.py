@@ -28,7 +28,7 @@ DRAWN = "press .4\npress_gap 65\ntouch .7\n"   # what goes by the box (tools/pre
 # figure: how, and how well it is known (one unit of the misfit)
 FIGS = {"air": ("n", 2), "pap": ("n", 4), "in_10": ("n", 5), "in_90": ("n", 5), "bright": ("b", .6), "n_air": ("l", .15), "a2": ("l", .3), "a3": ("l", .7), "a4": ("l", .7), "p_sd": ("l", .12), "p2": ("l", .3), "p3": ("l", .7), "p4": ("l", .7), "tx_t": ("l", .06), "tx_n": ("l", .08), "e_wide": ("l", .1), "e_dip": ("n", .03), "e_over": ("n", .05),
         "g1_10": ("l", .15), "g1_50": ("l", .1), "g1_90": ("l", .12), "g2_10": ("l", .15), "g2_50": ("l", .1), "g2_90": ("l", .12), "g3_10": ("l", .2), "g3_50": ("l", .12), "g3_90": ("l", .15), "g4_50": ("l", .15), "g4_90": ("l", .2), "gb_10": ("n", 2.5), "gb_90": ("n", 2.5),
-        "in_dark": ("b", .3), "in_light": ("b", .5), "in_1": ("n", .06), "u1": ("l", .12), "u2": ("l", .08), "u3": ("l", .08), "u4": ("l", .12), "sl_dark": ("l", .15), "sl_3": ("l", .3), "sl_long": ("l", .15)}
+        "in_dark": ("b", .3), "in_light": ("b", .5), "in_1": ("n", .06), "u1": ("l", .12), "u2": ("l", .08), "u3": ("l", .08), "u4": ("l", .12), "sl_dark": ("l", .07), "sl_3": ("l", .2), "sl_long": ("l", .15)}
 ORG = {9.6: ("256,256,256", ("-1,-5,-.6", "3,2,-3", "-6,-1.2,1")), 2.4: ("256,384,384", ("0,-4.4,.2", "3.5,2.6,-2.4", "-5,-.6,1.6"))}   # beside a pocket; packed; in between
 def fwd(k, v): c = DIALS[k][4]; return v if c == "n" else np.log(v) if c == "l" else np.log(v / (1 - v))
 def inv(k, x): c = DIALS[k][4]; return float(x if c == "n" else np.exp(x) if c == "l" else 1 / (1 + np.exp(-x)))
