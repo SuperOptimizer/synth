@@ -159,6 +159,12 @@ static crop_ cropalloc(int64_t B)
     return r;
 }
 static void cfree(crop_ *r) { pthread_mutex_lock(&HMU), nt_host_free(r->ct), nt_host_free(r->mk), nt_host_free(r->see), nt_host_free(r->nv), nt_host_free(r->wd), nt_host_free(r->ph), pthread_mutex_unlock(&HMU), free(r->dir), free(r->lo); }
+static void cropcopy(crop_ *o, int64_t b, const crop_ *c)   /* the one crop of c to place b of o */
+{
+    const size_t e = (size_t)(GE * GE * GE), n = (size_t)(GC * GC * GC), w = (size_t)(GW * GW * GW), i = (size_t)b;
+    memcpy(o->ct + i * e, c->ct, e), memcpy(o->mk + i * n, c->mk, n), memcpy(o->see + i * n, c->see, n), memcpy(o->nv + 3 * i * n, c->nv, 3 * n), memcpy(o->ph + i * n, c->ph, 4 * n), memcpy(o->dir + 3 * i, c->dir, 24), memcpy(o->lo + 3 * i, c->lo, 24);
+    if (LOOK) memcpy(o->wd + i * w, c->wd, w);
+}
 static int64_t least(int q) { int64_t m = 1 << 30; for (int i = 0; i < GN[q]; i++) if (!GL[q][i].gone) for (int a = 0; a < 3; a++) if (GL[q][i].b.n[a] < m) m = GL[q][i].b.n[a]; return m; }
 /* the crop's side: the window at its most stretched, or the smallest box */
 static void gsize(void)
@@ -175,6 +181,64 @@ static void gsize(void)
     for (int q = 0; LOOK && q < 2; q++) for (int i = 0; i < GN[q]; i++) { if (!GL[q][i].wn || (!first && GL[q][i].wn != GW)) die("no wide look, or one of another size:", GL[q][i].b.path); GW = GL[q][i].wn, first = 0; }
 }
 /* crop b of a batch from box `line` of list q, or a random one (-1); 0: made */
+/* --scanner P: so many of the crops to learn from are seen as by another scanner. In this order: white noise; the scanner's blur over both (so that the noise hangs together as far as the picture does); halos, the difference to a wider blur added or taken
+   off, as phase contrast and its filters leave them; and a grey curve that rises everywhere but not evenly. Where the scan has nothing (0) it stays so. n: voxels a side */
+static double SCANNER;
+static void smear(float *a, float *p, int64_t n, double sg)   /* a gaussian of sg voxels, in its place; p [n][n + 64]: a plane at a time, so that a row comes from memory once and not once for each of the kernel's places */
+{
+    float k[64];
+    int R = (int)ceil(2.6 * sg);
+    R = R > 31 ? 31 : R < 1 ? 1 : R;
+    double m = 0;
+    for (int i = -R; i <= R; i++) m += exp(-.5 * i * i / (sg * sg));
+    for (int i = -R; i <= R; i++) k[i + R] = (float)(exp(-.5 * i * i / (sg * sg)) / m);
+    for (int ax = 0; ax < 2; ax++) for (int64_t o = 0; o < n; o++) {   /* planes of z and x, then of y and x */
+        const int64_t st = ax ? n : n * n;
+        float *f = a + o * (ax ? n * n : n);
+        for (int64_t c = 0; c < n; c++) memcpy(p + c * n, f + c * st, 4 * (size_t)n);
+        for (int64_t c = 0; c < n; c++) {
+            float *restrict d = f + c * st;
+            memset(d, 0, 4 * (size_t)n);
+            for (int i = -R; i <= R; i++) {
+                const int64_t g = c + i;
+                const float *restrict s = p + (g < 0 ? 0 : g >= n ? n - 1 : g) * n, w = k[i + R];
+                for (int64_t x = 0; x < n; x++) d[x] += w * s[x];
+            }
+        }
+    }
+    for (int64_t j = 0; j < n * n; j++) {
+        float *restrict d = a + j * n;
+        for (int64_t x = 0; x < n + 2 * R; x++) p[x] = d[x < R ? 0 : x - R >= n ? n - 1 : x - R];
+        memset(d, 0, 4 * (size_t)n);
+        for (int i = 0; i <= 2 * R; i++) { const float w = k[i], *restrict s = p + i; for (int64_t x = 0; x < n; x++) d[x] += w * s[x]; }
+    }
+}
+static void rescan(uint8_t *v, int64_t n, uint64_t *r)
+{
+    const size_t N3 = (size_t)(n * n * n);
+    static _Thread_local float *a, *b, *p;   /* kept by the thread: sixteen of them asking the system for a gigabyte each time stood in each other's way */
+    static _Thread_local int64_t had;
+    if (had != n) free(a), free(b), free(p), a = xm(4 * N3), b = nullptr, p = xm(4 * (size_t)(n * n + 64)), had = n;
+    float lut[4097];
+    const double sg = .5 * pow(12, ru(r)), nz = ru(r) < .6 ? 12 * ru(r) : 0, hs = sg + 2 + 8 * ru(r), ha = ru(r) < .5 ? -.4 + 1.6 * ru(r) : 0;   /* blur .5 to 6 voxels; the noise's deviation once blurred; halos */
+    double q = 0, m = 0;
+    for (int i = -31; i <= 31; i++) { const double e = exp(-.5 * i * i / (sg * sg)); m += e, q += e * e; }
+    const float amp = (float)(nz * pow(m / sqrt(q), 3) * sqrt(12.));   /* a blur leaves (sqrt q / m) ^ 3 of white noise */
+    uint32_t h[16];
+    for (int i = 0; i < 16; i++) h[i] = (uint32_t)rn(r) | 1;
+    for (size_t i = 0; i < N3; i += 16) for (size_t j = 0; j < 16 && i + j < N3; j++) { h[j] ^= h[j] << 13, h[j] ^= h[j] >> 17, h[j] ^= h[j] << 5; a[i + j] = (float)v[i + j] + amp * ((float)(h[j] >> 8) * 0x1p-24f - .5f); }
+    smear(a, p, n, sg);
+    if (ha != 0) {
+        if (!b) b = xm(4 * N3);
+        memcpy(b, a, 4 * N3), smear(b, p, n, hs);
+        const float g = (float)ha;
+        for (size_t i = 0; i < N3; i++) a[i] += g * (a[i] - b[i]);
+    }
+    double y[9] = {0};
+    for (int i = 1; i < 9; i++) y[i] = y[i - 1] + exp((ru(r) - .5) * 1.8);   /* slopes from .4 to 2.5, evened out below */
+    for (int i = 0; i <= 4096; i++) { const double x = i / 512., f = x - floor(x); const int j = i == 4096 ? 7 : (int)x; lut[i] = (float)(255 * (i == 4096 ? 1 : (y[j] + f * (y[j + 1] - y[j])) / y[8])); }
+    for (size_t i = 0; i < N3; i++) { const float x = a[i] < 0 ? 0 : a[i] > 255 ? 255 : a[i]; if (v[i]) { const float u = lut[(int)(x * (4096 / 255.f))]; v[i] = u < 1 ? 1 : (uint8_t)(u + .5f); } }
+}
 static int gread(crop_ *w, int64_t b, int q, int64_t line, uint64_t seed)
 {
     uint64_t r = seed;
@@ -209,6 +273,7 @@ static int gread(crop_ *w, int64_t b, int q, int64_t line, uint64_t seed)
         else rdbox(x, "m.u8", 1, nc, lc, c, mk), rdbox(x, "see.u8", 1, nc, lc, c, se), rdbox(x, "n.i8", 3, nc, lc, c, nv);
     }
     double d[3] = {0}, m = 0;
+    const int other = !q && SCANNER > 0 && ru(&r) < SCANNER;
     for (int64_t i = 0; i < C3; i++) {
         if (ph[i] > NOPH / 2 && mk[i] & M_PAP && !(mk[i] & (M_MISSING | M_FLAKE))) { np++, m += ph[i]; for (int a = 0; a < 3; a++) d[a] += (int8_t)nv[3 * i + a] / 127.; }
     }
@@ -219,9 +284,11 @@ static int gread(crop_ *w, int64_t b, int q, int64_t line, uint64_t seed)
     for (int a = 0; a < 3; a++) w->dir[3 * b + a] = d[a] / (double)np, w->lo[3 * b + a] = ((double)lo[a] + (double)(GE - 1) / 2 - (double)(x->n[a] - 1) / 2) * GUM / WUM;
     if (G->pk) {
         if (pk_read(G->pk, "ct", lo, e, w->ct + b * GE * GE * GE) || (LOOK && pk_read(G->pk, "wide", (int64_t[]){0, 0, 0}, (int64_t[]){GW, GW, GW}, w->wd + b * GW * GW * GW))) die("cannot read", x->path);
+        if (other) rescan(w->ct + b * GE * GE * GE, GE, &r);
         return 0;
     }
     if (soft) { if (rdsoft(x, "ct.u8", 1, x->n, lo, e, w->ct + b * GE * GE * GE)) return 1; } else rdbox(x, "ct.u8", 1, x->n, lo, e, w->ct + b * GE * GE * GE);
+    if (other) rescan(w->ct + b * GE * GE * GE, GE, &r);
     if (LOOK) rdbox(x, "wide.u8", 1, (int64_t[]){GW, GW, GW}, (int64_t[]){0, 0, 0}, (int64_t[]){GW, GW, GW}, w->wd + b * GW * GW * GW);
     return 0;
 }

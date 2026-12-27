@@ -541,6 +541,7 @@ static void bjudge(const float *ph, int64_t h, const bwin *w, int64_t hw, int64_
 static bwin *BV;
 static int KEEP = 1;   /* --cell 4: a window made serves so many steps, turned on the card between them. The loader then counts makings, not steps */
 static int CARD, NSLOT = 6;   /* CARD: windows made on the card (src/grid24.h); so many batches of crops kept for it */
+static int EACH;   /* --each 1: a window from each box to check on, in the list's order, and a line of scores for each */
 static void blist(const char *l, int q) { if (CARD) gload(l, q); else load_list(l, q); }
 static uint8_t **BL_;         /* the windows' wide looks */
 static float *BLM;
@@ -548,7 +549,7 @@ static float *BLM;
 static int gvalwin(bwin *w, int v, int q, int64_t line, uint64_t r)
 {
     crop_ c = cropalloc(1);
-    for (int k = 0; gread(&c, 0, q, line, rn(&r)); k++) if (k > (line < 0 ? 200 : 20)) return cfree(&c), 1;
+    for (int k = 0; gread(&c, 0, q, line, rn(&r)); k++) if (k > (line < 0 || EACH ? 200 : 20)) return cfree(&c), 1;
     float *p = xm(4 * NG), gain[125], pen[2], *pap = xm(4 * (size_t)H3), *crk = xm(4 * (size_t)H3), *nn = xm(12 * (size_t)H3);
     int32_t str[6];
     gdraw(&c, 0, 1, 0, 0, p, str, gain, pen);
@@ -577,7 +578,7 @@ static void bvalwins(int q)
         if (CARD) {
             if (!v && LOOK) BL_ = xm(sizeof *BL_ * (size_t)VN), BLM = xm(8 * (size_t)VN);
             if (LOOK) BL_[v] = nt_host_alloc((size_t)LOOK * (size_t)LOOK * (size_t)LOOK);
-            if (gvalwin(&BV[v], v, q, -1, r)) die("no windows to check on", nullptr);
+            if (gvalwin(&BV[v], v, q, EACH ? v % GN[q] : -1, r)) die("no windows to check on", nullptr);
         } else for (int k = 0; bmake(&BV[v], q, rn(&r), 0, 0, nullptr, nullptr); k++) if (k > 200) die("no windows to check on", nullptr);
         if (v & 1) {   /* every other one with blobs */
             bwin *w = &BV[v];
@@ -618,7 +619,15 @@ static void bvalidate(int64_t step, FILE *f)
         nt_out(a.ph, ph), nt_out(a.sure, su), nt_step_end();
         const double g = bsign(ph, H, w, H, 0, 0, H, nullptr), k = bdens(w, H, 0, H);
         SURE = su, SUD = k;
-        bjudge(ph, H, w, H, 0, 0, H, nullptr, g, s), bjudge(nullptr, H, w, H, 0, 0, H, nullptr, k, d);
+        double o[NK] = {0}, od[NK] = {0};
+        bjudge(ph, H, w, H, 0, 0, H, nullptr, g, o), bjudge(nullptr, H, w, H, 0, 0, H, nullptr, k, od);
+        for (int i = 0; i < NK; i++) s[i] += o[i], d[i] += od[i];
+        if (EACH && CARD) {   /* each window by itself, with its box's name: which place, which scroll does the net fail on */
+            const char *at = GL[1][v % GN[1]].b.path, *e = strrchr(at, '/');
+            printf("each %lld %-24s", (long long)step, e ? e + 1 : at);
+            for (int i = 0; i < KD; i++) if (o[K_N + i] > 0) printf(" %d: %.4f (distance %.4f)", KJ[i] * HV, o[K_OFF + i] / o[K_N + i], od[K_OFF + i] / o[K_N + i]);
+            printf(" | next sheet %.4f | turns kept %.3f\n", o[K_NR] / fmax(o[K_NN], 1), o[K_P] / fmax(o[K_T], 1e-9));
+        }
         if (v & 1) bjudge(ph, H, w, H, 0, 0, H, w->hot, g, sh), bjudge(nullptr, H, w, H, 0, 0, H, w->hot, k, dh);
     }
     if (OFF[0]) { char a[64], b[64]; snprintf(a, sizeof a, "no %s", OFF), snprintf(b, sizeof b, "no %s, blobs", OFF), brow(f, step, a, s), brow(f, step, b, sh); }
@@ -652,7 +661,7 @@ static void bopts(int argc, char **argv, int i0)
         const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : nullptr;
         if (!v) die("no value for", a);
         const struct { const char *n; double *d; int64_t *l; int *i; } Q[] = {{"--steps", .l = &STEPS}, {"--until", .l = &UNTIL}, {"--lr", .d = &O.lr}, {"--batch", .l = &BATCH}, {"--side", .l = &O.side}, {"--att", .i = &ATT}, {"--attw", .i = &ATW}, {"--rb", .i = &RB}, {"--norms", .i = &NORMS},
-            {"--minutes", .d = &O.mins}, {"--warmup", .l = &O.warm}, {"--hard", .d = &HARD}, {"--touch", .d = &TOUCH}, {"--gap", .d = &GAP}, {"--circ", .d = &CIRC}, {"--perm", .i = &PERM}, {"--grey", .i = &GREY}, {"--val-n", .i = &VN},
+            {"--minutes", .d = &O.mins}, {"--warmup", .l = &O.warm}, {"--hard", .d = &HARD}, {"--touch", .d = &TOUCH}, {"--gap", .d = &GAP}, {"--circ", .d = &CIRC}, {"--perm", .i = &PERM}, {"--grey", .i = &GREY}, {"--each", .i = &EACH}, {"--scanner", .d = &SCANNER}, {"--val-n", .i = &VN},
             {"--val-every", .l = &O.ve}, {"--save", .l = &O.save}, {"--workers", .i = &O.nw}, {"--fixed", .i = &FIXED}, {"--serve", .i = &SERVE}, {"--pool", .i = &NPOOL}, {"--fresh", .i = &FRESH}, {"--round", .i = &ROUND}, {"--wd", .d = &O.wd}, {"--eps", .d = &O.eps}, {"--ema", .d = &O.ema},
             {"--keep", .i = &KEEP}, {"--watch", .i = &WATCH}, {"--flat", .d = &FLAT}, {"--flat-steps", .i = &FLATN}, {"--hot", .d = &HOT}, {"--hotw", .d = &HOTW}, {"--cut", .d = &CUT}, {"--far", .d = &FAR}, {"--infer", .i = &O.infer},
             {"--um", .d = &GUM}, {"--look", .i = &LOOK}, {"--lookum", .d = &WUM}, {"--card", .i = &CARD}, {"--slots", .i = &NSLOT}, {"--near", .d = &GNEAR}, {"--inb", .d = &INB}, {"--way", .d = &WAY},
@@ -778,16 +787,20 @@ static pthread_mutex_t GMU = PTHREAD_MUTEX_INITIALIZER;
 static void *gloader(void *)   /* a thread takes a crop, not a batch: a slot is free for a few steps only, and its batch of 32 took one thread 11 s */
 {
     static int64_t at, nb;   /* the batch being given out: its first step, crops given */
+    const int first = STREAM || SCANNER > 0;   /* a crop that takes seconds is made before its slot is free, beside the slots, and then only copied */
+    crop_ c = first ? cropalloc(1) : (crop_){0};
     for (;;) {
         pthread_mutex_lock(&GMU);
         if (!nb) for (at = atomic_load(&NEXT); at - NSLOT >= SFROM && gid(at) == gid(at - NSLOT);) at++;
         const int64_t s = at, b = nb;
         if (++nb == BATCH) nb = 0, atomic_store(&NEXT, s + 1);
         pthread_mutex_unlock(&GMU);
-        while (atomic_load(&DONE) <= s - NSLOT) { if (atomic_load(&STOP)) return nullptr; usleep(500); }
         const int64_t id = gid(s), i = id * BATCH + b;
         uint64_t r = SEED * 1000003 + (uint64_t)(FIXED ? i % FIXED : i) * 7919;
-        for (int k = 0; gread(&GS[s % NSLOT].w, b, 0, -1, rn(&r)); k++) if (atomic_load(&STOP)) return nullptr; else if (k > 200) die("no windows with papyrus", nullptr);
+        for (int k = 0; first && gread(&c, 0, 0, -1, rn(&r)); k++) if (atomic_load(&STOP)) return nullptr; else if (k > 200) die("no windows with papyrus", nullptr);
+        while (atomic_load(&DONE) <= s - NSLOT) { if (atomic_load(&STOP)) return nullptr; usleep(500); }
+        for (int k = 0; !first && gread(&GS[s % NSLOT].w, b, 0, -1, rn(&r)); k++) if (atomic_load(&STOP)) return nullptr; else if (k > 200) die("no windows with papyrus", nullptr);
+        if (first) cropcopy(&GS[s % NSLOT].w, b, &c);
         if (atomic_fetch_add(&GS[s % NSLOT].got, 1) % BATCH == BATCH - 1) atomic_store(&GS[s % NSLOT].id, id + 1);   /* (a slot's next batch is not begun before this one is used up) */
     }
 }

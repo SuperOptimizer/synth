@@ -420,6 +420,9 @@ Until now this net saw drawn scrolls only. The user has lifted that for unwraps 
 
 - **`--real 1`** lets in boxes whose `box.txt` says `real`. Without it they are refused as before, so no run on drawn scrolls can take one by mistake. The two scrolls kept for the last test are refused either way.
 - **`train DIR OUT ..`** with a folder in place of the list (only `--cell 4`): another program puts boxes there while the run goes on, each made elsewhere and then renamed into it. The run starts at `--least 8` boxes. A box that has given `--uses 2` crops gets a file `done`, and may then be deleted. While no fresh box is there, the run goes on with used ones; every 50 steps it says how many crops came from those. All boxes must have one size.
+- **`--scanner P`** (0): of that share of the crops the picture is changed to what another scanner might have seen, before the usual looks: white noise, a blur of .5 to 6 voxels (1 to 14 um), halos at edges, and a random rising grey curve. The labels stay. The test holds that nothing is shifted by it (.12 voxels at most) and that the same seed gives the same picture. It costs about 2 s of one processor a crop of 612^3, so such crops, like those of a stream, are made beside the slots and only copied in: loaders never wait for a slot with their hands empty.
+- **`--each 1`** also prints every box's own score (`each STEP BOX ..`), so that a score of several scrolls can be taken apart. 16 boxes at most.
+- **A net reads windows of the side it learnt with.** One of 256^3 read in windows of 512^3 counted a third of the turns (.35 kept; 57 % of pairs 32 cells apart wrong), and .97 with 17 % wrong on the same boxes in its own windows. A score at another side says nothing about the net.
 - **`src/meshbox.c`** makes such a box from a scan's voxels and surfaces with counted turns. On a ray from sheet to sheet along the normal the turn is shared out evenly, if the two sheets are one turn apart. Where surfaces contradict each other, a way holds much more papyrus than one sheet, or no sheet follows, `see` is 0.
 
 `tests/meshbox_check.py` holds it against a drawn box (.9 mm, 13 turns, partly pressed), whose labels are exact:
@@ -432,4 +435,4 @@ Until now this net saw drawn scrolls only. The user has lifted that for unwraps 
 | +- 12 um off, 15 % of it missing | .65 | .000 | .11 |
 | 25 +- 10 um off, each place moved to where the grey stands out (`--snap 14`) | .96 | **.067** | .18 |
 
-Moving each place by itself (`--snap`) puts papyrus on the next sheet, so it is off; `--off V` moves all surfaces of a source by one distance, which `--measure 1` helps to find. This is one box of one scroll: it shows that labels follow the surfaces, not that a given unwrap is right.
+Moving each place by itself (`--snap`) puts papyrus on the next sheet, so it is off; `--off V` moves all surfaces of a source by one distance, which `--measure 1` helps to find. `--clear F` leaves out what lies farther than F of a turn from a sheet, the ground halfway between two, where nothing shows which turn it belongs to. This is one box of one scroll: it shows that labels follow the surfaces, not that a given unwrap is right.

@@ -17,6 +17,8 @@ cp -r $T/a $T/no; grep -v scroll $T/a/box.txt > $T/no/box.txt; echo $T/no > $T/n
 if out/bignet dump $T/nl $T/d 1 $W --side 96 > $T/no.log 2>&1; then fail "took a box without a scroll line"; fi; grep -q "not a synthetic box" $T/no.log || fail "refused for another reason"
 # 2. at rest a window is a piece of the box, whichever way it is turned; greyed, stretched and damaged its labels stay true
 out/bignet dump $T/l $T/d0 12 $W --side 96 --hot 0 --cut 0 --grey 0 > /dev/null; "$P" tests/big24.py exact $T/a $T/b $T/d0 12
+# seen by other scanners: other pictures, the same ones again, at the same places, labels untouched
+for d in s0 s1; do out/bignet dump $T/l $T/$d 12 $W --side 96 --hot 0 --cut 0 --grey 0 --scanner 1 > /dev/null; done; diff -r $T/s0 $T/s1 || fail "other pictures the second time"; "$P" tests/big24.py scanner $T/d0 $T/s0 12
 X="--side 96 --serve 3 --look 32 --lookum 76.8 --hotr 100,250 --hot .3 --scale .9,1.2"
 out/bignet dump $T/l $T/d1 3 $W $X > /dev/null; out/bignet dump $T/l $T/d2 3 $W $X > /dev/null; diff -r $T/d1 $T/d2 || fail "not the same windows again"; "$P" tests/big24.py marks $T/d1 3 3
 out/bignet dump $T/l $T/dk 2 $W --side 96 --keep 7 --look 32 --lookum 76.8 > /dev/null; "$P" tests/big24.py turns $T/dk 2 7

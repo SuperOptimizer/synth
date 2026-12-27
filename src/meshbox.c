@@ -7,6 +7,7 @@
    CT: raw u8, N^3 voxels of --um; with --from the scan's own coarser voxels, Z x Y x X of them, voxel i of the box at AZ + ST i there: enlarged as `bignet tiles --um` does
    What comes out is docs/interfaces.md's box with labels in cells of 4 voxels: ct.u8, ph.f32 (T.f32 the same), n.i8, m.u8, see.u8, box.txt; and on stdout one line of what was found.
 
+   0. --clear F: of all cells with a turn only those within F of a whole one, on a sheet and not between two, keep it; the others get see = 0 and no weight in any loss. 0: all keep it
    1. All surfaces are moved by --off voxels along their normals: how far the source's surfaces lie from their sheets' middles in general. --snap V moves each place by itself besides, by at most V voxels, to where the grey over --thick voxels stands
       out most against both sides, seen over +-2 --wide points of the surface at once. OFF: in a drawn box of pressed sheets it put 10 to 26 % of the papyrus on the next sheet, while surfaces 12 +- 12 um off their sheets and left alone put none
       (tests/meshbox_check.py). --measure 1 says what it would have done, and the mean grey across the surfaces.
@@ -237,7 +238,7 @@ static void trace(const double q[3], const double n[3], double k, double)
         HT[NH++] = cell(q) < 0 ? (hit){0, 0, 0, -1, H_OUT} : ray(q, n, k, dir, FARC, THR);
     }
 }
-static int64_t CNT[8];
+static int64_t CNT[8], WHY[4];   /* WHY: of the rays that contradict: 0 a turn left out at a distance for it, 1 the same turn again, 2 two turns at one's distance, 3 anything else */
 static void splat(const double q[3], const double n[3], double k, double tr)
 {
     for (int dir = -1; dir < 2; dir += 2) {
@@ -245,6 +246,7 @@ static void splat(const double q[3], const double n[3], double k, double tr)
         if (cell(q) < 0) continue;
         int kind = h->kind;
         if (kind == H_NEXT && h->pap > 1.65 * PMED && h->d > 1.5 * DMED) kind = H_BAD, CNT[5]++;
+        if (h->kind == H_BAD && h->e >= 0) { const double dk = dir * (E[h->e].k - k); WHY[fabs(dk) < .01 ? 1 : fabs(dk - 2) < .01 ? (h->d > 1.5 * DMED ? 0 : 2) : 3]++; }
         CNT[kind]++;
         const int touch = h->low > AIR + .65 * (PAPG - AIR);
         for (double t = kind == H_BAD ? 0 : .25; ; t += .5) {
@@ -272,7 +274,7 @@ static double opt(int c, char **v, const char *k, double d) { for (int i = 4; i 
 int main(int argc, char **argv)
 {
     if (argc < 6) return fprintf(stderr, "usage: meshbox SURF CT OUTDIR --n N [--um 2.4] [--from Z,Y,X,AZ,AY,AX,ST] [--off 0] [--snap 0] [--wide 8] [--thick 44] [--far 420] [--text LINES] [--measure 1] [--threads 4]\n"), 2;
-    static const char *const known[] = {"--n", "--um", "--from", "--snap", "--off", "--thick", "--far", "--text", "--measure", "--threads", "--wide"};
+    static const char *const known[] = {"--n", "--um", "--from", "--snap", "--off", "--thick", "--far", "--text", "--measure", "--threads", "--wide", "--clear"};
     const char *from = nullptr, *text = "";
     for (int i = 4; i < argc; i += 2) {
         size_t k = 0;
@@ -369,7 +371,10 @@ int main(int argc, char **argv)
     /* the cells */
     uint8_t *mk = xm((size_t)C3), *see = xm((size_t)C3);
     int8_t *nv = xm(3 * (size_t)C3);
-    int64_t papn = 0, papk = 0, tch = 0;
+    int64_t papn = 0, papk = 0, tch = 0, known_ = 0, cut_ = 0;
+    const double clear_ = opt(argc, argv, "--clear", 0);
+    uint8_t *off_ = calloc((size_t)C3, 1);
+    if (!off_) die("out of memory", nullptr);
     const int64_t st[3] = {C * C, C, 1};
     for (int64_t i = 0; i < C3; i++) { const int good = W_[i] > 0 && BAD_[i] <= .5f * W_[i]; PH[i] = good ? PH[i] / W_[i] : NAN; if (good) TR[i] /= W_[i]; }
     for (int pass = 0; pass < 2; pass++) {   /* a cell no ray went through, among cells that agree */
@@ -397,6 +402,10 @@ int main(int argc, char **argv)
         const int64_t c[3] = {z, y, x};
         for (int a = 0; a < 3 && see[i]; a++) if (c[a] + 1 < C && !isn(PH[i + st[a]]) && fabsf(PH[i] - PH[i + st[a]]) > .45f) see[i] = 0;
     }
+    if (clear_ > 0) for (int64_t i = 0; i < C3; i++) {   /* the figures printed are of all; what is handed on is only what lies clearly on a sheet */
+        if (see[i] && CM[i] > THR) known_++;
+        if (see[i] && fabsf(PH[i] - rintf(PH[i])) > clear_) { cut_ += CM[i] > THR, off_[i] = 1; }
+    }
     double turns[2] = {1e9, -1e9};
     for (int64_t i = 0; i < C3; i++) {
         const int p = CM[i] > THR;
@@ -407,6 +416,7 @@ int main(int argc, char **argv)
         mk[i] = (uint8_t)(p * M_PAP | (p && in ? M_IN : 0) | (p && ou ? M_OUT : 0)), papn += p, papk += p && see[i], tch += p && see[i] && (in || ou);
         if (see[i]) turns[0] = fmin(turns[0], PH[i]), turns[1] = fmax(turns[1], PH[i]);
     }
+    if (clear_ > 0) { for (int64_t i = 0; i < C3; i++) if (off_[i]) see[i] = 0, PH[i] = NAN, nv[3 * i] = nv[3 * i + 1] = nv[3 * i + 2] = 0, mk[i] &= (uint8_t)~(M_IN | M_OUT); }
     mkdir(argv[3], 0755), wr(argv[3], "ct.u8", CT_, (size_t)(N * N * N)), wr(argv[3], "ph.f32", PH, 4 * (size_t)C3), wr(argv[3], "T.f32", PH, 4 * (size_t)C3), wr(argv[3], "n.i8", nv, 3 * (size_t)C3), wr(argv[3], "m.u8", mk, (size_t)C3), wr(argv[3], "see.u8", see, (size_t)C3);
     char o[8192];
     snprintf(o, sizeof o, "um %g\norg 0 0 0\nn %lld %lld %lld\ncell 4\n%s%s", um, (long long)N, (long long)N, (long long)N, text, *text && text[strlen(text) - 1] != '\n' ? "\n" : "");
@@ -415,5 +425,7 @@ int main(int argc, char **argv)
     for (int i = 0; i < 5; i++) rays += (double)CNT[i];
     printf("%s known %.3f of the papyrus, turns %.1f, touching %.2f | from sheet to sheet %.0f um (%.0f - %.0f) | rays next %.3f fold %.3f open %.3f contradict %.3f of these left out %.4f | surfaces off the middle %.1f um (%.1f - %.1f), clear at %.2f | grey air %.0f cut %.0f papyrus %.0f | %.1f s\n", argv[3], (double)papk / fmax((double)papn, 1),
         turns[1] - turns[0], (double)tch / fmax((double)papk, 1), DMED * CE * um, d10 * CE * um, d90 * CE * um, (double)CNT[H_NEXT] / rays, (double)CNT[H_FOLD] / rays, (double)(CNT[H_OPEN] + CNT[H_OUT]) / rays, (double)CNT[H_BAD] / rays, (double)CNT[5] / rays, s50 * um, s10 * um, s90 * um, CLEAR / fmax(ALLP, 1), AIR, THR, PAPG, now() - t0);
+    if (clear_ > 0) printf("clearly on a sheet: %.3f of the papyrus with a turn\n", 1 - (double)cut_ / fmax((double)known_, 1));
+    printf("why they contradict: a turn left out %.4f, the same turn again %.4f, two turns at one's distance %.4f, else %.4f\n", (double)WHY[0] / rays, (double)WHY[1] / rays, (double)WHY[2] / rays, (double)WHY[3] / rays);
     return 0;
 }

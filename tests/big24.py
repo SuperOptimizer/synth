@@ -8,6 +8,18 @@
 import sys, os, numpy as np
 from itertools import product
 c, A = sys.argv[1], sys.argv[2:]; rd = lambda d, i, u, k, t, s: np.fromfile(f"{d}/w{i:02d}.{k}{u or ''}.{'u8' if t == 'u1' else 'f32'}", t).reshape(s)
+if c == "scanner":   # D0 as the scan is, D1 as other scanners see it
+    n = int(A[2]); C, S = [], []; first = os.path.join(A[1], "w00."); K = {f.split(".", 1)[1] for f in os.listdir(A[0]) if f.startswith("w00.")}
+    for i in range(n):
+        for k in K:
+            a, b = (np.fromfile(f"{d}/w{i:02d}.{k}", "u1") for d in A[:2])
+            if not k.startswith("ct"): assert (a == b).all(), f"window {i}: {k} is another"
+        s = round(len(np.fromfile(f"{A[0]}/w{i:02d}.ct.u8", "u1")) ** (1 / 3)); a, b = (np.fromfile(f"{d}/w{i:02d}.ct.u8", "u1").reshape(s, s, s).astype("f4") for d in A[:2]); assert (a != b).mean() > .3; q = slice(8, -8); a0 = a[q, q, q].ravel(); r = lambda *t: np.corrcoef(a0, np.roll(b, t, (0, 1, 2))[q, q, q].ravel())[0, 1]
+        c0 = r(0, 0, 0); C.append(c0)
+        for e in np.eye(3, dtype=int):   # the best place, by a parabola through three; along a sheet nothing says where it is
+            u, v = r(*e) - c0, r(*-e) - c0
+            if u + v < -.01: S.append((u - v) / (-2 * (u + v))); assert abs(S[-1]) < .12, f"window {i} is shifted by {S[-1]:.2f}"
+    assert min(C) > .3; print(f"{n} windows as other scanners see them: alike to the scan by {min(C):.2f} to {max(C):.2f}, shifted by {np.abs(S).max():.2f} voxels at most ({len(S)} ways), labels the same"); sys.exit()
 if c == "exact":
     N = int(A[-1]); D = A[-2]; B = []
     for b in A[:-2]: n = [int(v) for v in [l for l in open(f"{b}/box.txt") if l[:2] == "n "][0].split()[1:]]; B.append((np.fromfile(f"{b}/ct.u8", "u1").reshape(n), np.fromfile(f"{b}/ph.f32", "f4").reshape([v // 4 for v in n])))
