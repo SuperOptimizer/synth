@@ -1,6 +1,6 @@
 /* cube: the cube net. It learns to unroll from random weights on synthetic boxes alone (docs/interfaces.md; docs/nets.md) and writes its answers as max's `wsm tiles` does, so that max's tools/uw goes on from there.
 
-     cube train LIST OUT [--val LIST] [--steps 20000] [--lr 4e-4] [--batch 1] [--side 192] [--w 32] [--att 6] [--bridge 0|1: what comes up from a coarser level normalised] [--eps 1e-8: Adam's] [--way 0: .5 to have it learn the way the fibres run too] [--near 0: the share of windows of which only a part is shown]
+     cube train LIST OUT [--val LIST] [--steps 20000] [--lr 4e-4] [--batch 1] [--side 192] [--w 32] [--att 6] [--cell 16|8: the side of the cells of the blocks that see the whole window] [--bridge 0|1: what comes up from a coarser level normalised] [--eps 1e-8: Adam's] [--way 0: .5 to have it learn the way the fibres run too] [--near 0: the share of windows of which only a part is shown]
         [--warp 0: how unevenly windows are stretched across their sheets, .3 say] [--blurred 0: K altered copies of each box's CT lie beside it, for half of the windows]
         [--minutes M: stop and save after so long; the same command goes on] [--warmup 200] [--from CKPT: the first step begins on this net's weights (same sizes) and a new optimiser, not on random ones]
         [--same 1: pairs 32 and 80 voxels apart in one sheet count so many times as much] [--qroot 0|1: the normals' error by its root] [--part 0: the share of windows drawn where the picture's grain leaves the sheet]
@@ -66,7 +66,7 @@ static double PART, SAME = 1;   /* --part, --same */
 static int QROOT;
 static const double *PLACE;   /* a window's place in its box, not a random one */
 static int BLUR;   /* over 0: so many smoothed copies of each training box's CT */
-static int WID = 32, ATT = 6, BRIDGE;   /* BRIDGE 1: what comes up from a coarser level is normalised before it is added (see bridge()) */
+static int WID = 32, ATT = 6, CELL = 16, BRIDGE;   /* BRIDGE 1: what comes up from a coarser level is normalised before it is added (see bridge()) */
 static void side(int64_t s) { if (s < 32 || s % 16 || s > 512) die("--side: a multiple of 16, 32 to 512", nullptr); S = s, H = s / 2, H3 = H * H * H, S3 = S * S * S; }
 
 /* ---- boxes ---- */
@@ -846,6 +846,18 @@ static nt up2(nt x) { return nt_upsample_nearest(x, (int[]){2, 2, 2}); }
 /* What comes up from a coarser level, before it is added. With BRIDGE it has mean 0 and spread 1 over each eighth of its channels. Without, it can drift far below zero in every channel; the silu at the end of the block it goes into then
    passes nothing on and no gradient comes back: so died the way up at 1/8 in every net of 25 December 2026 that was trained on this program's scrolls (docs/nets.md). No parameters of its own: the other weights start as they would without */
 static nt bridge(nt x) { return BRIDGE ? nt_group_norm(x, 8, nullptr, nullptr, 1e-5) : x; }
+/* The blocks that see the whole window. CELL: their cells' side in voxels, 16 (some .15 mm at 9.6 um, more than a sheet) or 8, as WSM v3's. The blocks themselves are the same either way, places told in cells of 16, so that a net can go on
+   from one that had the other cells; only the ways in and out are new then */
+static nt far(nt d, const char *in, const char *ou, float unit)
+{
+    static float *pos;
+    static int64_t pd;
+    const int64_t B = nt_dim(d, 0), c = nt_dim(d, 1), D = nt_dim(d, 2), C = (8 * WID + 47) / 48 * 48, n = D * D * D;
+    if (pd != D) { free(pos), pos = xm(12 * (size_t)n), nt_grid_pos(pos, 0, (int)D, (int)D, (int)D), pd = D; for (int64_t i = 0; i < 3 * n; i++) pos[i] *= unit; }
+    nt t = nt_transpose(nt_reshape(conv(d, in, C, 1, 1, 1, .7), 3, (int64_t[]){B, C, n}), 1, 2);
+    for (int k = 0; k < ATT; k++) t = attn(t, k, pos);
+    return nt_add(d, conv(nt_reshape(nt_transpose(t, 1, 2), 5, (int64_t[]){B, C, D, D, D}), ou, c, 1, 1, 1, .7));
+}
 typedef struct { nt ph, band, sheet, sure, q, way; } outs;   /* [B][1 or 6][H^3]; band, sheet, sure: logits; way: only with --way */
 static outs net(const uint8_t *u, const float *ms, int64_t B, nt *fg)
 {
@@ -854,20 +866,13 @@ static outs net(const uint8_t *u, const float *ms, int64_t B, nt *fg)
     nt x = nt_mul(nt_mul(nt_sub(v, cut(m, 1, 0, 1)), cut(m, 1, 1, 2)), *fg);
     const int two[3] = {2, 2, 2};
     x = nt_concat(2, (nt[]){nt_pixel_unshuffle(x, two), nt_pixel_unshuffle(*fg, two)}, 1);
-    const int64_t w = WID, D = S / 16;
+    const int64_t w = WID;
     nt a = res(nt_silu(gn(conv(x, "in", w, 3, 1, 0, 1), "inn")), "e1", w);
     nt b = res(res(conv(a, "d2", 2 * w, 2, 2, 0, 1), "e2", 2 * w), "e2b", 2 * w);
     nt c = res(res(conv(b, "d3", 4 * w, 2, 2, 0, 1), "e3", 4 * w), "e3b", 4 * w);
+    if (ATT && CELL == 8) c = far(c, "tin8", "tout8", .5f);
     nt d = res(conv(c, "d4", 8 * w, 2, 2, 0, 1), "e4", 8 * w);
-    if (ATT) {
-        static float *pos;
-        static int64_t pd;
-        if (pd != D) pos = xm(12 * (size_t)(D * D * D)), nt_grid_pos(pos, 0, (int)D, (int)D, (int)D), pd = D;
-        const int64_t C = (8 * w + 47) / 48 * 48, n = D * D * D;
-        nt t = nt_transpose(nt_reshape(conv(d, "tin", C, 1, 1, 1, .7), 3, (int64_t[]){B, C, n}), 1, 2);
-        for (int k = 0; k < ATT; k++) t = attn(t, k, pos);
-        d = nt_add(d, conv(nt_reshape(nt_transpose(t, 1, 2), 5, (int64_t[]){B, C, D, D, D}), "tout", 8 * w, 1, 1, 1, .7));
-    }
+    if (ATT && CELL == 16) d = far(d, "tin", "tout", 1);
     nt p4 = conv(d, "p4", 1, 1, 1, 1, .1);   /* the phase coarse to fine */
     c = res(nt_add(c, bridge(conv(up2(d), "u3", 4 * w, 1, 1, 0, .7))), "r3", 4 * w);
     nt p3 = conv(c, "p3", 1, 1, 1, 1, .1);
@@ -1103,7 +1108,7 @@ static void netconf(const char *ckpt)   /* the sizes beside the weights */
     snprintf(s ? s + 1 : p, 16, "net.txt");
     FILE *f = fopen(p, "r");
     if (!f) die("no sizes of the net:", p);
-    while (fgets(l, sizeof l, f)) sscanf(l, "w %d", &WID), sscanf(l, "att %d", &ATT), sscanf(l, "bridge %d", &BRIDGE), sscanf(l, "way %lf", &WAY);
+    while (fgets(l, sizeof l, f)) sscanf(l, "w %d", &WID), sscanf(l, "att %d", &ATT), sscanf(l, "cell %d", &CELL), sscanf(l, "bridge %d", &BRIDGE), sscanf(l, "way %lf", &WAY);
     fclose(f);
 }
 static void netload(const char *ckpt)   /* inside a step, after net() */
@@ -1174,7 +1179,7 @@ static int cmd_train(int argc, char **argv)
     for (int i = 4; i < argc; i += 2) {
         const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : nullptr;
         if (!v) die("no value for", a);
-        const struct { const char *n; double *d; int64_t *l; int *i; } O[] = {{"--steps", .l = &STEPS}, {"--lr", .d = &lr}, {"--batch", .l = &BATCH}, {"--side", .l = &sd}, {"--w", .i = &WID}, {"--att", .i = &ATT}, {"--bridge", .i = &BRIDGE}, {"--eps", .d = &eps}, {"--way", .d = &WAY}, {"--near", .d = &NEAR}, {"--warp", .d = &WARP}, {"--blurred", .i = &BLUR}, {"--same", .d = &SAME}, {"--qroot", .i = &QROOT}, {"--part", .d = &PART}, {"--minutes", .d = &mins},
+        const struct { const char *n; double *d; int64_t *l; int *i; } O[] = {{"--steps", .l = &STEPS}, {"--lr", .d = &lr}, {"--batch", .l = &BATCH}, {"--side", .l = &sd}, {"--w", .i = &WID}, {"--att", .i = &ATT}, {"--cell", .i = &CELL}, {"--bridge", .i = &BRIDGE}, {"--eps", .d = &eps}, {"--way", .d = &WAY}, {"--near", .d = &NEAR}, {"--warp", .d = &WARP}, {"--blurred", .i = &BLUR}, {"--same", .d = &SAME}, {"--qroot", .i = &QROOT}, {"--part", .d = &PART}, {"--minutes", .d = &mins},
             {"--warmup", .l = &warm}, {"--hard", .d = &HARD}, {"--touch", .d = &TOUCH}, {"--gap", .d = &GAP}, {"--circ", .d = &CIRC}, {"--perm", .i = &PERM}, {"--grey", .i = &GREY}, {"--val-n", .i = &VN}, {"--val-every", .l = &ve},
             {"--save", .l = &save}, {"--workers", .i = &nw}, {"--fixed", .i = &FIXED}, {"--pool", .i = &NPOOL}, {"--fresh", .i = &FRESH}, {"--round", .i = &ROUND}, {"--wd", .d = &wd}, {"--ema", .d = &ema}};
         size_t k = 0;
@@ -1189,13 +1194,14 @@ static int cmd_train(int argc, char **argv)
     if (WID % 8 || WID < 8 || BATCH < 1 || BATCH > 16 || nw < 1 || STEPS < 1 || save < 1 || ve < 1) die("bad settings", nullptr);
     const double t00 = now();
     load_list(argv[2], 0);
+    if (CELL != 16 && CELL != 8) die("--cell: 16 or 8", nullptr);
     if (vl) load_list(vl, 1); else VN = 0;
     mkdir(out, 0755);
     char p[1200], tmp[1210], nn[1200];
     snprintf(p, sizeof p, "%s/net.txt", out);
     FILE *f = fopen(p, "w");
     if (!f) die("cannot write", p);
-    fprintf(f, "w %d\natt %d\nbridge %d\nway %g\nnear %g\nwarp %g\nblurred %d\nsame %g\nqroot %d\npart %g\nside %lld\nsteps %lld\ntrained on %d synthetic boxes or scrolls: %s\n", WID, ATT, BRIDGE, WAY, NEAR, WARP, BLUR, SAME, QROOT, PART, (long long)S, (long long)STEPS, NB[0], argv[2]), fclose(f);
+    fprintf(f, "w %d\natt %d\ncell %d\nbridge %d\nway %g\nnear %g\nwarp %g\nblurred %d\nsame %g\nqroot %d\npart %g\nside %lld\nsteps %lld\ntrained on %d synthetic boxes or scrolls: %s\n", WID, ATT, CELL, BRIDGE, WAY, NEAR, WARP, BLUR, SAME, QROOT, PART, (long long)S, (long long)STEPS, NB[0], argv[2]), fclose(f);
     snprintf(p, sizeof p, "%s/last.nwc", out), snprintf(nn, sizeof nn, "%s/net.nwc", out);
     for (int i = 0; i < NQ; i++) WQ[i].w = walloc(BATCH), atomic_store(&WQ[i].left, (int)BATCH);
     if (VN) valwins(1);

@@ -131,6 +131,11 @@ awk '/^way/ { w = $2 } END { exit !(w > 0 && w < .64) }' $T/bridge.log && grep -
 grep -q "^bridge 1" $T/nb/net.txt || fail "net.txt does not say that the bridges are normalised"; out/cube check $T/nb/net.nwc $T/vl --side 64 --val-n 3 > $T/chk.log 2>&1 || fail "check of a --bridge 1 net"
 v() { awk -v k="$1" '$1 == k && $3 == "net" { for (i = 1; i <= NF; i++) if ($i == "loss") { print $(i + 1); exit } }' $2; }
 [ "$(v val $T/bridge.log)" = "$(v check $T/chk.log)" ] || fail "check says $(v check $T/chk.log) where training said $(v val $T/bridge.log)"
+# cells of 8 voxels for the blocks that see the whole window, gone on from the net with cells of 16: only the ways in and out are new, it still unrolls, and what uses the net builds it so
+out/cube train $T/l $T/n8 --side 64 --w 8 --att 2 --cell 8 --from $T/n/net.nwc --steps 100 --lr 1e-3 --warmup 20 --workers 2 --val $T/vl --val-n 3 --val-every 100 > $T/cell.log 2>&1 || { tail -5 $T/cell.log; fail "train --cell 8"; }
+grep "^val 100 net" $T/cell.log; awk '/^val 100 net/ { for (i = 1; i <= NF; i++) if ($i == "right") { ok = $(i + 1) > .95; exit } } END { exit !ok }' $T/cell.log || fail "--cell 8: the next sheet is not found"
+grep -q "^cell 8" $T/n8/net.txt || fail "net.txt does not say how large the cells are"; out/cube check $T/n8/net.nwc $T/vl --side 64 --val-n 3 > $T/chk8.log 2>&1 || fail "check of a --cell 8 net"
+[ "$(v val $T/cell.log)" = "$(v check $T/chk8.log)" ] || fail "check says $(v check $T/chk8.log) where training said $(v val $T/cell.log) (--cell 8)"
 # the loss as written down, worked out again from the net's answers: pairs in one sheet counted eight times, the normals' error by its root
 for k in "1 0" "8 1"; do set -- $k; out/cube check $T/n/net.nwc $T/vl --side 96 --val-n 2 --same $1 --qroot $2 --out $T/c$1 > $T/c$1.log 2>&1 || { tail -3 $T/c$1.log; fail "check --same $1"; }; done
 "$P" - $T/c1 $T/c1.log 1 0 $T/c8 $T/c8.log 8 1 << 'EOF'
