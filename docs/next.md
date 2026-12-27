@@ -649,6 +649,18 @@ Order: `simple`, `frayed`, `old`, `painted`, each as soon as its boxes are there
 
           On the five bad boxes v3 errs on 0, 12, 1, 0, 0 % of the ways (old slits 44, 36, 20, 30, 32). Slits at the seams alone make a box easier than none: each then marks a border. Solid ground may now be a little too easy; that is read again on the fitted looks.
         - **The rule for this pair, fixed 09:12 UTC before a net has begun** (coordinator): the boxes stay as they are, both arms have the same slits. **Solid ground on the 40 real boxes decides alone; loose ways are written down and decide nothing.** A second pair, with the slits mended, follows only if this one says that painting helps or leaves it open; if it says no, that is thought about first.
+        - **Result (27 December 2026, 11:57 UTC): open.** 20,000 steps from `blurm-1` on 185 boxes of set T, painted at blur 3 by the painter of step 45,000, or as drawn. Wrong in solid ground, by both traces, %, 2,244 ways:
+
+          | | plain | painted | painted less plain |
+          |---|---|---|---|
+          | seed 1 | 28.7 +- 4.0 | 27.7 +- 4.0 | -1.0 +- 1.3 |
+          | seed 2 | 31.4 +- 4.7 | 27.9 +- 2.9 | -3.5 +- 3.1 |
+          | **both** | 30.0 +- 4.3 | 27.8 +- 3.2 | **-2.3 +- 1.5, 1.5 errors** |
+          | the 14 boxes the painter learned from | 35.8 | 29.4 | -6.4 +- 3.1 |
+          | the 26 others | 28.1 | 27.2 | -.9 +- 1.5 |
+          | loose (decides nothing) | 25.5 | 24.4 | -1.1 +- .8 |
+
+          `blurm-1`, from which all four went on, has 24.8 and v3 1.5: **all four came out worse than they began.** Painting is worth 2 points or so where 26 are missing, and part of that may be what the painter knows of the 14 boxes. The critic sees more of it (solid ground .883 painted, .979 drawn; docs/critic.md). No second pair now: length and width come first, and the pair is repeated from the net that wins there.
         - *The nets from the old plain drawings on the same 40 boxes, read before the pair* (wrong by both traces, equal turns): solid `blurm-1` 24.8 +- 3.3 %, `old-1` 23.4 +- 2.2, `pressedm-1` 25.1 +- 3.6, `drawnm-1` 25.3 +- 2.9, `redrawnm-1` 31.1 +- 3.8, v3 1.5 +- .6; loose 18.0, 20.3, 17.6, 21.6, 20.2 and .9. **No change to the drawing so far has moved the solid figure:** the first generator's net is as good as any.
         - *What the painter has met* (`met.py`, by scan and place): of all 20 scrolls of the 40 boxes it has seen some ground, so there is no box to call unmet. In **14 boxes it learned from the very voxels** (0175A, 0483B, 0800, 0826, 0846A, 0846B, 1545: scans without a new reconstruction, whose ranks 1 and 2 these boxes are), in 26 from the same scroll in another reconstruction. The nets that unroll never see any of it, but only the painted arm learns from the greys of a painter that has. The result is given for the 14 and the 26 apart, and the ladder's five scrolls, which no painter has seen, are read at the end beside them. The painter of step 45,000 also learned from PHerc1451 (18 boxes); from step 54,000 on it no longer does (`--skip`).
         - *Which boxes are left out,* of both arms alike: those that fail `paintsame.py`, and those where v3, on all ways of the middle 192^3, is worse than on the drawing by more than 20 points. If over a tenth of the boxes goes that way, the blur is wrong and is chosen anew before a net begins.
@@ -713,3 +725,19 @@ PHerc0332 is not touched in any of this.
     - **Two runs at the same card time** (coordinator), from random weights, on the same boxes in the new looks with the slits at the seams, the same cosine: `long`, the present net (`--w 32`) for some 3.5 times as many steps as `blurm-1`'s 60,000; `wide`, `--w 64` for as many as fit into the same hours. About $1 each, $2.50 at most in all; the wide one is not cut short.
     - *Read on* new-look boxes of rolls 223 and 224, about 30, none of which any net learns from; v3 beside them.
     - **The mark:** one is the way forward if it beats the other there by more than two paired errors, all ways, one sheet over 120 voxels, equal turns. Beating v3 there is the aim, not the test. Then both are read on the 40 real boxes. If width wins, the next is wider still and longer, after asking.
+    - **The second drawing of set U** (12:00 UTC). The slits at the seams had made the layers keep to their sheet, and it is where layers lead off by over half a turn that our nets fail on real papyrus (`blurm-1` 46 % there, 16 elsewhere). The share of solid ways on which they lead off, and the wrong ones by the labels, %:
+
+        | | layers lead off | v3 | `plain1` |
+        |---|---|---|---|
+        | real, 40 boxes (wrong by both traces) | 28 to 30 | 1.5 | 28.7 |
+        | set T, 31 boxes, old slits | 43 | 30.0 | 25.7 |
+        | the same, first trial of the new slits | 13 | 3.9 | 16.0 |
+        | 12 solid boxes of set U as first drawn (`askew 60`, all slits) | 14 | .8 | 16.0 |
+        | the same, `askew 170` | 23 | 10.2 | 22.2 |
+        | the same, `askew 260` | 24 | 8.8 | 25.5 |
+        | the same, **`askew 110`, half the slits** | **28** | **1.4** | 15.1 |
+
+      So set U and set H are drawn with `askew 110` and half of each look's `press_slits`, on the third round of looks (33c8709). 96 boxes of the new set U: layers lead off on 21.8 +- 3.0 % of 761 solid ways; wrong v3 5.0 +- .9, `blurm-1` 24.4 +- 2.8, `plain1` 20.4 +- 3.9. **For our own nets the drawn solid ground is now as hard as the real one** (`blurm-1` 24.8 there); for v3 it is harder than real.
+      *The standing line of the report card,* v3 read twice on the 31 boxes, steps that differ, solid / .80 to .95 / looser (real 35 / 22 / 20): 17 +- 10 / 16 +- 5 / 11 +- 4. Too easy in loose ground. (The third round as it stands, `askew 60` and all slits: 8 +- 9 / 19 +- 4 / 18 +- 4, but only 92 of 3,204 ways are solid there, against 188.)
+    - **Random weights,** not `blurm-1`: the wide net cannot start from it, it would bring 60,000 steps on another drawing, and going on from it has failed four times (the pair above).
+    - **The lines for stopping** (coordinator; fixed 12:12 UTC, before the start). Each net is read after a third and two thirds of its steps on seen boxes (96 of set U), unseen ones (rolls 223 and 224) and the 40 real ones, `blurm-1` and v3 beside. If after two thirds it is wrong on more than **10 %** of the seen solid ways, half of what `plain1` has there, it is stopped and the other begins. If seen boxes come low and the real ones stay near 25 %, it is the look or the ground and not length or size, and the wide one waits. So the two are two jobs, `long` first (210,000 steps, one RTX 5070 Ti, .078 s a step).

@@ -166,8 +166,12 @@ so it could mend none of that. The user's decision: more weight on painting; the
   | 50,000 (`--grain 1.2` from 45,000 on) | .49 | .31 | .08 | .97 |
   | 55,000 | .50 | .35 | .08 | .97 |
   | 60,000 | .55 | .40 | .12 | |
+  | 65,000 | .57 | .43 | .12 | |
+  | 70,000 | .59 | .47 | .14 | |
+  | 75,000 | .60 | .46 | .15 | |
 
   The error on boxes kept back does not show it (.44 to .50 all along). The finest waves first move at 60,000. From step 54,000 on PHerc1451 is left out (`--skip`: its 18 boxes give no patch any more, its number stays), since other nets are to be judged there.
+  **Stopped at 76,200 of 90,000 steps** (27 December, 11:50 UTC) by the rule set before, no gain from one save to the next: the falling rate was at 6 % of its top, so little was still to come. The state of step 76,000 is kept and can go on.
 - *What the painter has met of the scrolls that judge the nets:* ground of all 20 scrolls of the 40 real boxes, and in 14 of the boxes the very voxels (docs/next.md). The ladder's five scrolls and PHerc0500P2 it has never met.
 - *What counts as a wrong sheet:* the seams and the turn field, never the layers inside a sheet: those are meant to lead off. A shift of under half a sheet's spacing is allowed.
 - *Not harder by damage:* where `blurm-1` fails more, v3 must not. A box on which both fail alike is spoilt, not realistic.
