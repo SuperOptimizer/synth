@@ -1,3 +1,4 @@
+#include "forbid.h"
 #include <dirent.h>
 /* Windows made on the card (bignet --cell 4, for a CT at 2.4 um with labels in cells of 9.6 um; any even cell will do). The loader only reads: a crop of a box goes up as it lies on the disk, and one gather whose indices are
    computed there turns, mirrors, stretches and shifts it, straight into the net's folded input [B][8][S / 2]^3. A voxel between two of the scan's takes one of them at random, by nearness: the mean is the linear
@@ -14,6 +15,7 @@ static double GNEAR, NLO = 250, NHI;   /* --near P: so many of the windows show 
 /* the boxes: cube.c's rules for what is ours, labels in cells of CE voxels; wide.u8: the wide look, a cube of wn voxels about the box's middle */
 typedef struct { boxf b; int64_t wn; char look[32]; pk_box *pk; int uses, gone; } gbox;   /* pk: the box is one packed file (src/boxpack.h); uses, gone: of a stream's */
 static int REAL;   /* --real 1: boxes of real scans are let in, whose turns come from surfaces that somebody has laid (src/meshbox.c). Without it every box with a line `real` is refused, so that no net that is to learn from our scrolls alone takes one by mistake */
+static int ASKS;   /* the file of forbidden places is loaded, and every box is asked about */
 enum { MIXN = 3 };   /* lists beside a stream */
 static gbox *GL[2 + MIXN];   /* to learn from, to check on; and beside a stream (--mix) */
 static int GN[2 + MIXN], NMIX;
@@ -34,13 +36,23 @@ static const char *gboxtxt(gbox *g)
     } else if (!(f = fopen(p, "r"))) return "has no box.txt";
     long long n[3] = {0}, s = -1, wn = 0, cell = 2;
     int real = 0, painted = 0, passed = 0;
+    char all[8192] = "";
+    size_t na = 0;
     while (fgets(l, sizeof l, f)) {
         sscanf(l, "um %lf", &b->um), sscanf(l, "n %lld %lld %lld", n, n + 1, n + 2), sscanf(l, "scroll %299s", name), sscanf(l, "seed %lld", &s), sscanf(l, "cell %lld", &cell), sscanf(l, "wide %lld", &wn), sscanf(l, "look %31s", g->look), sscanf(l, "real %299[^\n]", rn_);
         real |= !strncmp(l, "real", 4), painted |= !strncmp(l, "painted", 7), passed |= !strncmp(l, "checked ok", 10);
+        const size_t e = strlen(l);
+        if (na + e < sizeof all) memcpy(all + na, l, e + 1);
+        na += e;
     }
     fclose(f), g->wn = wn;
     if (real && !REAL) return "is of a real scan (--real 1 lets it in)";
-    if (real && (strcasestr(rn_, "PHerc0332") || strcasestr(rn_, "PHerc1451"))) return "is of a scroll kept for the last test";
+    if (ASKS) {   /* labels by WSM v3 (`place v3 ..`) are kept out of more scrolls than others */
+        static _Thread_local char say[200];
+        const char *why = na >= sizeof all ? "with more text than is read" : fb_text("wind", all);
+        if (!why && strstr(all, "\nplace v3")) why = fb_text("v3", all);
+        if (why) return snprintf(say, sizeof say, "is forbidden ground: %s", why), say;
+    }
     if (painted && !passed) return "is painted and has not passed tools/paintcheck.py check";
     if (!real && (!*name || s < 0)) return "has no `scroll` and `seed` line of ours: not a synthetic box";
     if (!real) if (!strncasecmp(name, "pherc", 5) || !strncasecmp(name, "paris", 5) || strcasestr(name, "scan")) return "carries a real scroll's name";

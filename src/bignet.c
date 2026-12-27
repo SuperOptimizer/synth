@@ -649,6 +649,7 @@ static void cells(void)
     scales();
 }
 static int KNOWN;   /* the net's sizes were read from its net.txt: --cell 4 beside it changes none of them */
+static const char *FORBID;   /* --forbidden */
 static void bopts(int argc, char **argv, int i0)
 {
     for (int i = i0; i + 1 < argc; i += 2) if (!strcmp(argv[i], "--cell") && atoi(argv[i + 1]) == 4) {   /* the net and the voxel for 2.4 um, unless told otherwise */
@@ -677,6 +678,7 @@ static void bopts(int argc, char **argv, int i0)
         else if (!strcmp(a, "--dec")) memset(DE, 0, sizeof DE), ints(v, DE, 8);
         else if (!strcmp(a, "--val")) O.vl = v;
         else if (!strcmp(a, "--mix")) MIX = v;
+        else if (!strcmp(a, "--forbidden")) FORBID = v;
         else if (!strcmp(a, "--mixs")) { if (sscanf(v, "%lf,%lf,%lf", MIXS, MIXS + 1, MIXS + 2) < 1) die("option", a); }
         else if (!strcmp(a, "--seed")) SEED = strtoull(v, nullptr, 10);
         else if (strcmp(a, "--scale") || sscanf(v, "%lf,%lf", &SLO, &SHI) != 2 || SLO <= 0 || SHI < SLO) die("option", a);
@@ -827,6 +829,23 @@ static void memline(double t)
     const nt_mem_info m = nt_mem_last();
     printf("bignet: needs %.2f GB, arena %.2f, parameters %.2f, host %.2f; %d recomputed, %d offloaded, floor %.3f s; the first step %.1f s\n", (double)m.live / 1e9, (double)m.arena / 1e9, (double)m.params / 1e9, (double)m.host / 1e9, m.recompute, m.offload, m.step_s + m.extra_s, t), fflush(stdout);
 }
+/* boxes of real scans are learnt from only when the file of forbidden places has been read; drawn ones alone are asked about when it is there */
+static void askfile(void)
+{
+    const char *f = FORBID ? FORBID : getenv("FORBIDDEN"), *why = REAL || (f && *f) ? fb_load(f) : nullptr;
+    if (why) die(why, f);
+    if ((ASKS = FBN > 0)) printf("bignet: %d scans may be learnt from but for %d forbidden places (%s)\n", FBS, FBN - FBS, f), fflush(stdout);
+}
+/* bignet forbidden FILE USE: lines `scroll scan z y x z y x` from stdin; for each why it may not be used, or free */
+static int cmd_forbidden(const char *f, const char *use)
+{
+    char l[400], s[64], v[64];
+    double a[3], b[3];
+    const char *why = fb_load(f);
+    if (why) die(why, f);
+    while (fgets(l, sizeof l, stdin)) { if (sscanf(l, "%63s %63s %lf %lf %lf %lf %lf %lf", s, v, a, a + 1, a + 2, b, b + 1, b + 2) != 8) die("a line that is not good", l); why = fb_ask(use, s, v, a, b), puts(why ? why : "free"); }
+    return 0;
+}
 static int cmd_btrain(int argc, char **argv, int plan)
 {
     const char *out = plan ? nullptr : argv[3];
@@ -837,6 +856,7 @@ static int cmd_btrain(int argc, char **argv, int plan)
     noise_init();
     if (!plan) {
         struct stat ds;
+        askfile();
         if (CARD && !stat(argv[2], &ds) && S_ISDIR(ds.st_mode)) {
             sopen(argv[2]);
             for (const char *m = MIX; m && *m; m += *m == ',') { char l[1200]; const int n = (int)strcspn(m, ","); if (NMIX == MIXN) die("--mix: too many lists", nullptr); snprintf(l, sizeof l, "%.*s", n, m), blist(l, 2 + NMIX++), m += n; }
@@ -1670,6 +1690,7 @@ int main(int argc, char **argv)
     const char *c = argc > 1 ? argv[1] : "";
     setenv("NWC_PREC", "auto", 0), setenv("NWC_PLAN", "recompute", 0);
     if (!strcmp(c, "train") && argc > 3) return cmd_btrain(argc, argv, 0);
+    if (!strcmp(c, "forbidden") && argc == 4) return cmd_forbidden(argv[2], argv[3]);
     if (!strcmp(c, "plan")) return cmd_btrain(argc, argv, 1);
     if (!strcmp(c, "check")) return cmd_bcheck(argc, argv);
     if (!strcmp(c, "parts")) return cmd_bparts(argc, argv);
