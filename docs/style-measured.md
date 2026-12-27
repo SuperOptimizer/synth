@@ -106,3 +106,30 @@ So the scanner's dials are found; of the papyrus only `sheet`, `cell_wide` and `
 
 **What no dial mends,** seen beside the real CT: greys, blur and fringes look alike, but the pith of real papyrus is pressed flat into thin leaves, while drawn cells stand open like a honeycomb; and drawn sheets run too evenly. The first is the renderer's (cells flattened where the sheet is thin) or the painter's, the second crush's.
 25 of the 47 styles come from boxes without open air: their noise is a guess and their air may be darker (said in the file); better take those two from a style of the same scanner. Where only one box was measured (30 styles) (the number is in the file) a style is one place's look, not the whole scan's. Fits of scans at 8.64 and 9.36 um were drawn at 9.6 um.
+
+## The same places in the new reconstructions (27 December 2026)
+
+vctomo reads the same X-ray pictures anew. So: which of the figures above are the papyrus, and which were the old reconstruction? Eight boxes of 384^3 (PHerc0125, 0175B, 0191, 0211, two each) at the same places in three pictures: the old scan at q 8, the old scan raw, vctomo at q 2; shifted by whole voxels, the turns are v3's in all three. Errors by boxes; **four scrolls are few,** the other boxes come later. "Ours": 16 boxes of `tools/judgeset.sh`'s set A in the looks of these four, which were fitted to the old scans.
+
+| | old, raw | vctomo | ours | holds? |
+|---|---|---|---|---|
+| layers lead off by over half a turn in 1.15 mm, % (`tools/leadoff.py`; 10 boxes of 6 scrolls, raw 7) | 38.1 +- 6.7 | 37.1 +- 5.1 | 28.9 +- 1.8 | yes: the papyrus's own |
+| crossing: half a turn on, share of lines that run the fibre's own way (7 boxes) | .475 | .469 +- .013 | .34 | yes |
+| crossing: at the fibre, share that run the other way (7 boxes) | .360 | .320 +- .019 | .27 | .04 of the .09 between real and ours was blur |
+| at random places: do the ways change over at half a turn? (likeness of "this way more than that" with itself 8 voxels on; under 0: they do) | +.04 | +.05 | -.22 | yes: real layers do not cross so neatly |
+| spacing of seams, middle, um | 109 +- 8 | 101 +- 9 | 152 (wide rolls) | yes |
+| bending, 1 per mm, in the slice | 2.34 | 2.17 | 2.53 | yes, 7 % less |
+| **a piece of papyrus is this wide, um** | 126 +- 11 | **86 +- 9** | 157 +- 21 | **no** |
+| **share of single thin layers** | .21 +- .03 | **.36 +- .04** | .18 +- .03 | **no** |
+| pieces that split, a mm | 23.0 | 25.5 (+2.5 +- .6) | 18.3 | more so |
+| pieces that end in air, a mm | .33 | .59 (+.26 +- .03) | .59 | no: twice as many |
+| neighbours without a seam to be seen, % (`tools/seams.py`) | 10.0 | 7.9 (-2.1 +- .4) | 15.1 | less so |
+| **a face, 10 to 90 %, voxels** | 1.95 | **1.42** | 2.34 | **no** |
+| **fine grain (2 to 4 voxels), grey** | 6.2 | **11.0** | 7.1 | **no** |
+| grain of 8 voxels and more | | the same or 5 % less | | yes |
+| voxels of 0, % | .01 | .30 | 0 | new: not "outside the scan" |
+
+- **The old copies at q 8 did no harm:** shapes at q 8 are within 4 % of raw; faces are 5 % softer, fine grain is 8 % weaker, a piece 5 % wider.
+- **Shapes hold, sharpness does not.** How layers lie, bend, lead off and cross is as it was. What the old reconstruction blurred together, vctomo parts: thinner pieces, more single layers, more loose ends, deeper seams. There the drawing is further from real than we thought. How much of the fine grain is papyrus and how much the sharper picture's noise is not told apart here.
+- **Not settled:** how bright solid ground is. Only PHerc0175B has enough of it among these four.
+- **So:** aims for shapes stay; aims for parting, faces and fine grain are to be read off vctomo; the 47 styles were fitted to the old scans and are too soft for it.
