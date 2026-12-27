@@ -48,7 +48,7 @@ PHerc0500P2	20250526151718-2.215um-0.4m-111keV-masked.zarr	28096	18209	18209	sea
 PHerc0500P2	20250528085330-4.317um-1.2m-111keV-masked.zarr	15838	9423	9423	sealed	the sealed box of docs/ladder.md; until 25 December 2026 styles were fitted to it and the painter's list had it
 PHerc0500P2	20250820143440-9.362um-1.2m-113keV-masked.zarr	7057	4196	4196	sealed	the sealed box of docs/ladder.md; until 25 December 2026 styles were fitted to it and the painter's list had it
 PHerc0525	20261202220017-8.139um-1.65m-99keV-masked.zarr	10293	8563	8563	paint	wrapped, the wrapping in the scan: boxes inside only
-PHerc0608p	20261205092544-8.139um-1.65m-99keV-masked.zarr	6668	5744	5744	paint	a piece pressed nearly solid
+PHerc0608p	20261205092544-8.139um-1.65m-99keV-masked.zarr	6668	5744	5744	out	a piece pressed nearly solid; nothing of it is used (27 December 2026): it is not among the scans that were looked at and cleared
 PHerc0800	20250521135224-8.640um-1.2m-116keV-masked.zarr	24298	9867	9867	paint,judge	
 PHerc0813	20250821151723-9.362um-1.2m-113keV-masked.zarr	16993	7947	7947	paint,judge	
 PHerc0813	20261223203449-9.362um-1.2m-113keV-vctomo-pag1000-masked.zarr	17000	7949	7949	paint,judge	new of 20250821151723: the same scan built anew with vctomo, q 2

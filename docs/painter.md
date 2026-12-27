@@ -195,7 +195,7 @@ so it could mend none of that. The user's decision: more weight on painting; the
 
 ## All scrolls there are (26 December 2026)
 
-`data/painter.tsv` has boxes of 39 scrolls, every one that may be used: 46 have a 3D scan, out stay PHerc0332, the ladder's five and PHerc0500P2. New are the wrapped pieces PHerc0525, 1482p, 1585p, 1592p, 1756p and cass94snumero (boxes only where there is no wrapping), PHerc0608p, which is pressed nearly solid, PHercMAN5 with its bright filler (under a third of a box), and PHerc0172 in one reconstruction. Six boxes a scan, drawn by chance among the places that hold papyrus. Every scroll gives the same share of the training patches, whatever number of scans it has.
+`data/painter.tsv` has boxes of 38 scrolls, every one that may be used: 46 have a 3D scan, out stay PHerc0332, the ladder's five and PHerc0500P2, and since 27 December 2026 PHerc0608p, whose scan was never cleared for use (6 boxes until then; painters, critics and looks dealt before that day may have them). New are the wrapped pieces PHerc0525, 1482p, 1585p, 1592p, 1756p and cass94snumero (boxes only where there is no wrapping), PHercMAN5 with its bright filler (under a third of a box), and PHerc0172 in one reconstruction. Six boxes a scan, drawn by chance among the places that hold papyrus. Every scroll gives the same share of the training patches, whatever number of scans it has.
 
 `tools/looks.py` gives each drawn box a look of its own: every scroll as often as any other, in half of the boxes the papyrus of one scan and the scanner of another.
 
