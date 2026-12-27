@@ -583,6 +583,17 @@ Order: `simple`, `frayed`, `old`, `painted`, each as soon as its boxes are there
         | `blurm-1`, loose ways (6,011) | 3.8 +- .9 | 23.3 +- 5.0 | -19.5 +- 4.8 |
 
         The places v3 could not cut are not the reason: on the ways kept the real picture is as hard (26.0 %) as on all of them (25.1). Real bends, swellings and spacings, as far as v3 sees them, are in `v3real`, and a net that learned from our rolls follows them. It is lost when the same sheets look real. So no new crush for this, and work goes on at the look. `v3real` less `v3c0`, both drawn again alike: 5.0 against 12.1 %, so the real shapes are if anything the easier ones.
+    - **The third set, `v3real60` (27 December 2026, 02:20 UTC): by the letter of the marks open, and still the largest single piece found so far.** The same sheets, drawn with layers that lead off them (askew 60, 1.5 mm, 100, spread 1), on the 1,831 solid ways all pictures share:
+
+        | wrong, % | layers with the sheet | layers lead off | step, paired | the real picture |
+        |---|---|---|---|---|
+        | `blurm-1` | 4.6 | **20.0** | +15.3 +- 3.0 | 26.0 |
+        | `proof-1` | 7.8 | 16.5 | +8.7 +- 2.1 | 25.6 |
+        | v3 | .7 | 2.2 | | 0, chosen so |
+        | ways whose layers lead off by over half a turn | 14.0 | 29.3 | | 37.1 |
+
+        20.0 lies above the line (15.3) by 1.4 errors, not two. The step itself is beyond doubt: one trait of the drawing carries some 15 of the 21 points for a net that never saw it. By how far the layers lead off, `blurm-1` is wrong as often on the slanted drawing as on the real picture: .5 to .75 of a turn, 32 and 29 % (5 without the slant); .75 to 1, 38 and 34 (2); over 1, 62 and 62 (9). Loose ways +9.0 +- 1.2. It then goes with the grain and not with the sheet; v3 does not.
+    - **Why `proof-1` slides all the same,** though it learned from slanted boxes: all its 96 boxes had the slant, layers leading off by over half a turn on 28.9 +- 1.8 % of the ways at random places (one rule for both; real 37 +- 5, without the slant 1.7). It saw the same 192^3 as v3. On rolls it never saw, its errors where layers lead off fell from 69.8 to 47.0 % over its 10,000 steps, and its loss still fell at the end: **trained too briefly, on a slant somewhat too weak.** Not tested: the part of our net that sees far has cells of 16 voxels, more than a sheet; v3's have 8.
 - **what in the look?** (a look, no arm; marks written 27 December 2026, 02:25 UTC, before a cube of it is made; with the coordinator and the agent that draws): `v3real` gives the same sheets twice, drawn (D) and real (R). Parts of the look are handed from one to the other.
     - *Bands:* both pictures split by a smooth filter that lets half through at a wavelength of 40, 80, 160 and 320 um (4.3, 8.5, 17 and 34 voxels of 9.36; a turn is about 125 um, a layer half of that). `rc40` to `rc320`: the real coarse part, our fine part; `rf40` to `rf320`: the real fine part, our coarse one. The real part is brought to the spread ours has in that band, so contrast does not decide.
     - *Whole pictures:* `dhist`, ours with the real greys, rank by rank; `dspec`, ours with the real power by direction and wavelength, our phases; `dboth`. And back, whether the real picture can be cured: `rhist`, `rspec`, `rboth`.

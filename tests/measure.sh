@@ -16,6 +16,7 @@ for a, b, packs in ((0, 0, 1), (20, 40, 1), (0, 60, 2), (-30, 30, 2), (10, 100, 
     print(f"  {a} and {b} degrees: {got} packs, turn {v['"'jump'"']:.0f}, crease {v['"'crease'"'] * v['"'mm2'"'] / 100:.1f} mm"); assert got == packs and (packs == 1 or abs(v["jump"] - (b - a)) < 6 and abs(v["crease"] * v["mm2"] / 100 / .785 - 17.4) < 2)'
 t "the lists of real boxes" "$PY" tools/realbox.py check
 t "an old box found again in a new reconstruction" "$PY" -W ignore tests/newscan_check.py "$O/new"
+t "the drawn boxes the painter is judged on" "$PY" tests/judgeset_check.py "$O/judgeset"
 t "cubes of turns joined into one field" "$PY" -W ignore tests/turnjoin_check.py "$O/join"
 t "reserved scans are refused" "$PY" -c '
 import sys; sys.path.insert(0, "tools"); from vcbox import allowed, GP, NEW   # the rule alone: nothing is fetched

@@ -1,0 +1,11 @@
+"""judgeset_check.py OUTDIR: data/judgeset.tsv holds no held-back roll, and in B a roll carries only looks of its own part of the critic's scrolls; tools/judgeset.sh lays every box of it once"""
+import os, subprocess, sys
+O = sys.argv[1]; os.makedirs(O, exist_ok=True); L = [l.split("\t") for l in open("data/judgeset.tsv", encoding="utf-8").read().splitlines()[2:]]; bad = 0
+def say(ok, s): global bad; bad += not ok; print("ok  " if ok else "FAIL", s)
+R = {s: sorted({l[1] for l in L if l[0] == s}, key=int) for s in "AB"}; say(not {"203", "216", "222", "226", "239"} & set(R["A"] + R["B"]) and not set(R["A"]) & set(R["B"]), "held-back rolls are in neither set, and no roll is in both")
+D = {q[0]: {R["B"][int(k)] for k in q[2:]} for q in (l.split() for l in subprocess.run([sys.executable, "tools/critic.py", "rolls", str(len(R["B"])), *sorted({l[6] for l in L if l[0] == "B"})], capture_output=True, text=True).stdout.splitlines()) if len(q) > 2}
+say(len(D) > 30 and all(D[s] == {l[1] for l in L if l[0] == "B" and l[6] == s} for s in D), f"set B: each of {len(D)} looks lies on its part's two rolls")
+for s in "AB":
+    p = subprocess.run(["sh", "tools/judgeset.sh", s, O + "/" + s, R[s][0], R[s][-1]], env=dict(os.environ, LISTS="1", PYTHON=sys.executable), capture_output=True, text=True); q = [l.split() for r in (R[s][0], R[s][-1]) if os.path.exists(f"{O}/{s}/l/{r}.l") for l in open(f"{O}/{s}/l/{r}.l")]
+    say(p.returncode == 0 and sorted(os.path.basename(l[0]) for l in q) == sorted(l[3] for l in L if l[0] == s and l[1] in (R[s][0], R[s][-1])) and all("askew 60" in open(l[3]).read() for l in q), f"set {s}: {len(q)} boxes of two rolls laid, each once, with the slant {p.stderr[-200:]}")
+sys.exit(bad > 0)

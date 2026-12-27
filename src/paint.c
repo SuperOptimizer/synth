@@ -1,6 +1,6 @@
 /* paint.c: the look of real CT on a simple render, without moving a sheet (docs/painter.md).
 
-     paint train --list data/painter.tsv --data DIR --out DIR [--ranks 9 --um LO,HI --codec 16 --steps N --batch B --patch P --width W --lr X --save N --threads N --warm N --stop MIN
+     paint train --list data/painter.tsv --data DIR --out DIR [--ranks 9 --um LO,HI --codec 16 --steps N --batch B --patch P --width W --lr X --save N --threads N --warm N --stop MIN --until STEP
                  --smin 1.2 --smax 10 --noR .125 --noT .25]
      paint SIMPLEDIR OUTDIR --net FILE --style STYLE [--seed N: else the scroll's own] [--steps N --order 1|2 --tile P --batch B --whole 1 --grey AIR,PAP --rs S --rk K --rn N --turn 0|1 --gt G --labels 0|1]
      paint many JOBS.txt --net FILE ..        a line a box: SIMPLEDIR OUTDIR STYLE SEED (one start for all of them)
@@ -554,15 +554,16 @@ static void list_load(const char *path, const char *data)   /* data/painter.tsv:
         snprintf(p, sizeof p, "%s/%s_r%s", data, col[c[5]], col[c[0]]);
         struct stat sb;
         char q[2100];
+        scanner_of(col[c[2]], col[c[3]], sc);
+        const int is = intern(ST.s, &ST.ns, col[c[1]]), ic = intern(ST.c, &ST.nc, sc);   /* every row of the list, there or not: a scroll keeps its number when more boxes come between two parts of a training */
         snprintf(q, sizeof q, "%s/box.txt", p);
         if (stat(q, &sb)) { gone++; continue; }
         MAPPED = 1;
         const box b = box_load(p);
         MAPPED = 0;
         if (strstr(b.text, "PHerc0332")) die("PHerc0332 is the test scroll", p);
-        scanner_of(col[c[2]], col[c[3]], sc);
         turns += b.t != nullptr;
-        vol v = {.u = b.ct, .t = b.t, .n = {b.n[0], b.n[1], b.n[2]}, .s = intern(ST.s, &ST.ns, col[c[1]]), .c = intern(ST.c, &ST.nc, sc)};
+        vol v = {.u = b.ct, .t = b.t, .n = {b.n[0], b.n[1], b.n[2]}, .s = is, .c = ic};
         for (int d = 0; d < 3; d++) if (v.n[d] < TR.P || v.n[d] > 1 << 14) die("box smaller than a patch, or too large", p);
         int k = 0;
         while (k < ST.nk && strcmp(ST.k[k].nm, col[c[5]])) k++;
@@ -592,7 +593,7 @@ static int cmd_train(void)
     TR.B = (int)optd("--batch", 4), TR.P = (int)optd("--patch", 96), TR.seed = (uint64_t)optd("--seed", 1), TR.codec = (int)optd("--codec", 16);
     if (TR.codec > 1) for (int i = 0; i < 1 << 14; i++) CF[i] = i % TR.codec == 0 || i % TR.codec == TR.codec - 1;
     if (TR.P % 16) die("--patch: a multiple of 16", nullptr);
-    const int64_t steps = (int64_t)optd("--steps", 1000), every = (int64_t)optd("--save", 1000), warm = (int64_t)optd("--warm", 500), B = TR.B, P = TR.P;
+    const int64_t steps = (int64_t)optd("--steps", 1000), every = (int64_t)optd("--save", 1000), warm = (int64_t)optd("--warm", 500), until = (int64_t)optd("--until", 0), B = TR.B, P = TR.P;
     const double lr = optd("--lr", 2e-4), stop = optd("--stop", 1e9) * 60, t0 = now();
     qt_init();
     list_load(list, opt("--data", "."));
@@ -657,7 +658,7 @@ static int cmd_train(void)
         pthread_join(th, nullptr), wait += now() - tw;
         if (!(l < 1e6f)) die("the loss blew up", nullptr);
         for (int64_t i = 0; i < B; i++) { int k = (int)(ph[i] / (PI / 8)); k = k > 3 ? 3 : k; sum[k] += per[i], cnt[k]++; }
-        const int last = at + 1 == steps || now() - t0 > stop, say = (int)optd("--say", 50);
+        const int last = at + 1 == steps || at + 1 == until || now() - t0 > stop, say = (int)optd("--say", 50);
         if ((at + 1) % say == 0 || last) {
             double t = 0; for (int k = 0; k < 4; k++) sum[k] /= cnt[k] > 0 ? cnt[k] : 1, t += sum[k] / 4;
             const double ms = (now() - tl) * 1e3 / (double)((at + 1) % say ? (at + 1) % say : say);
