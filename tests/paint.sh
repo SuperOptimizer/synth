@@ -52,6 +52,14 @@ grep -q 'going on from step 60' "$T/tr.log"; grep -q '2 boxes (2 more in the lis
 [ "$(head -c 4000 "$T/net/painter.net" | grep -a '^scroll ' | tr -d '\r' | tr '\n' ' ')" = 'scroll Z scroll A scroll B ' ]   # every scroll of the list has its number, also one whose boxes come later
 awk -F'\t' 'NR == 1 { a = $2 } { b = $2 } END { print "loss", a, "->", b; exit !(b < .9 * a) }' "$T/net/loss.tsv"
 $P styles "$T/net/painter.net" | grep -q '^two.*B:8.640um-1.2m-116keV-L0'; ok "the net trains, learns and goes on where it stopped"
+mkdir -p "$T/dm/one_r1" "$T/dm/two_r1"; cp "$T/d/one_r1/"* "$T/dm/one_r1/"; cp "$T/d/two_r1/box.txt" "$T/dm/two_r1/"
+$PY - "$T" <<'X'
+import sys, numpy as np
+t = sys.argv[1]; n = [int(v) for v in next(l for l in open(t + "/d/two_r1/box.txt") if l.startswith("n ")).split()[1:4]]; v = np.fromfile(t + "/d/two_r1/ct.u8", "u1").reshape(n); z, y, x = np.indices(n)
+w = v.copy(); g = np.random.default_rng(1); a = z > .8 * n[0]; w[a] = np.clip(45 + 8 * g.standard_normal(int(a.sum())), 1, 255); w[(y + .7 * x) < .55 * n[1] + 9 * np.sin(z / 9)] = 0; d = w < 55; w[d & (g.random(n) < .05)] = 0; w.tofile(t + "/dm/two_r1/ct.u8"); print("masked %.2f, lone zeros %.4f" % ((w == 0).mean(), (d & (w == 0) & ~((y + .7 * x) < .55 * n[1] + 9 * np.sin(z / 9))).mean()))
+X
+$P train --list "$T/list.tsv" --data "$T/dm" --out "$T/netm" --batch 1 --patch 32 --width 8 --steps 1 > "$T/mask.log"; for q in net netm; do $P styles "$T/$q/painter.net" | grep '^two' | tr -d '\r' | awk '{ print $(NF - 2), $NF }'; done | tee "$T/greys.txt"
+awk 'NR == 1 { p = $2 } NR == 2 { exit !(($1 - 45) ^ 2 <= 16 && ($2 - p) ^ 2 <= 16) }' "$T/greys.txt"; ok "masked ground and lone zeros leave the levels of air (45) and papyrus where they are"
 sed 's/\tA\t/\tPHerc0332\t/' "$T/list.tsv" > "$T/bad.tsv"
 no $P train --list "$T/bad.tsv" --data "$T/d" --out "$T/net2" --patch 32; grep -q 'test scroll' "$T/no.log"; ok "PHerc0332 is refused"
 sed 's/\tA\t/\tPHerc0841\t/' "$T/list.tsv" > "$T/bad.tsv"

@@ -116,10 +116,14 @@ so it could mend none of that. The user's decision: more weight on painting; the
 **What is new**
 
 - *R much coarser:* s is drawn evenly in its logarithm from 1.2 to 10 voxels (.09 mm), one net for the whole range. One patch in eight gets no R at all.
-- *The turn of the sheets as a second input:* cos and sin of 2 pi ph, and where they are known. For real boxes from WSM v3's reading, where its overlapping cubes agree; for ours from the labels. Left out for a quarter of the patches; which way it counts is drawn by chance.
+- *The turn of the sheets as a second input:* cos and sin of 2 pi ph, and where they are known. For real boxes from WSM v3's reading, where its overlapping cubes agree; for ours from the labels. Left out for a quarter of the patches. It always grows outwards, in real boxes as in ours, so the net can tell the written side from the other.
   v3 only says where sheets lie in the painter's pictures; no unrolling net learns from it.
 - *The noisy end counts more.* With even angles all that is wide is settled in the first of 8 steps, before the net has seen anything of it, and comes out as a mean. Every other patch now has 8 times the noise, and in use the noise falls by the same factor each step.
 - *Patches of 128^3, eight a step.* The net is the same (26.9 M).
+- *How coarse in use:* what breaks our nets lies between 40 and 160 um (docs/next.md, "what in the look?"). A blur of s voxels leaves half of a wave of 5.3 s: at s 1.5, the first painter's, all of 80 to 160 um went through; at s 6 a twelfth of the waves of 160 um is left. So s 6 is where the choice begins.
+- *The two levels of a scan, mended at step 7,000.* Air is the lower peak of its smoothed histogram, papyrus the middle of what is over half way. Before, air was the lowest .3 %, which for ten of the new reconstructions was the smeared rim of masked ground: 1 to 7 instead of 41 to 48. Masked ground (blocks of 4^3 that are 0 throughout, and those beside them) is out of it; a lone 0 is dark air.
+  By this rule solid ground, smoothed by 6 voxels, lies at 1.07 of the way from air to papyrus (51 scans, four of five within 1.03 to 1.16). The drawing's own line `grey` names papyrus without a pore, and its solid ground lies at .87 by it: the painter was told that solid papyrus is a sixth too thin. Its papyrus now counts as .81 of the way.
+- *Out of the data:* 20 of the 517 boxes, looked at one by one: the scroll's case, foam packing, bare air, a masked corner with nothing but noise.
 - *Data:* `data/painter.tsv` with 12 boxes a scan, the newest reconstruction where there is one, no copy coded coarser than q 2. Boxes 1 to 9 of a scan train, 10 to 12 only judge.
 
 **How it is judged,** on rolls and boxes no painter was trained or tuned on; s = 3, 6, 10 and no R at all. Which s, how many steps and how firmly the turn is followed is chosen on tuning rolls, once, before the judging rolls are painted.
