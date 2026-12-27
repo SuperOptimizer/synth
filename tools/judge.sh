@@ -7,7 +7,7 @@ set -e
 o=$1 r=$2 m=$3 g=${4:-}; h=$(dirname "$0")/..; C="${PY:=python3} $h/tools/critic.py"
 c=$h/out/critic; [ -e "$c" ] || c=$h/out/critic.exe; [ -e "$c" ] || (cd "$h" && sh build.sh critic)
 [ -e "$c" ] || c=$h/out/critic
-mkdir -p "$o"; [ -e "$o/list" ] || $C deal "$o/list" --real "$r"/*_r[0-9]* --made "$m"/*_s[0-9]*_[0-9]*
+mkdir -p "$o"; [ -e "$o/list" ] || $C deal "$o/list" --real "$r"/*_r[0-9]* --made "$m"/*_s[0-9]*_[0-9]* --both 1
 for k in 0 1 2 3; do
   [ -e "$o/$k/done" ] && continue
   mkdir -p "$o/$k"; "$c" train "$o/list" ${MORE:-} --out "$o/$k" --fold $k --levels 3 --steps "${STEPS:-3000}" --greys "$h/data/levels-old.tsv" --threads "${THREADS:-8}" > "$o/log$k" 2>&1 || { tail -5 "$o/log$k"; exit 1; }

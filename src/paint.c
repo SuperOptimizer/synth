@@ -488,7 +488,7 @@ static inline float qg(uint64_t b) { const int i = (int)(b & 4095); return QT[i]
 typedef struct { uint8_t *u; const int8_t *t; int64_t n[3]; int s, c; double air, pap, wt; } vol;   /* t: the turn, as in box; wt: the share of the patches cut from it */
 static struct { vol *v; int n; double tot; } DV;
 static struct { int B, P, codec; double s0, s1, noR, noT; uint64_t seed; } TR;   /* s0, s1: R's blur; noR, noT: the shares of patches without R, without the turn */
-typedef struct { float *x, *c, *w, *e, *t, *rp, *ss, *sc; int64_t step; int *vol; uint8_t *bad; } batch;   /* vol, bad: if there, which box each sample came from, and its masked voxels */
+typedef struct { float *x, *c, *w, *e, *t, *rp, *ss, *sc; int64_t step; int *vol; uint8_t *bad; int64_t (*at)[3]; } batch;   /* if there: bad, each sample's voxels of grey 0; vol and at, given: which box each is cut from, and where */
 typedef struct { batch *b; } bjob;
 /* The scans on the server are coded with loss in cubes of 16^3, and at the cubes' faces the grey jumps by some 2 more than elsewhere. Voxels on a face do not count in the loss, so the net never learns to
    draw them (a box begins on a face: realbox.py's do) */
@@ -514,9 +514,10 @@ static void sample(void *cx, int64_t i)   /* sample i of a step: a function of (
     int q = 0;
     while (q + 1 < DV.n && (pick -= DV.v[q].wt) > 0) q++;
     const vol *v = &DV.v[q];
-    if (b->vol) b->vol[i] = q;
+    if (b->vol) v = &DV.v[b->vol[i]];
     int64_t o[3];
     for (int d = 0; d < 3; d++) o[d] = (int64_t)(ru(&r) * (double)(v->n[d] - P + 1));
+    if (b->vol) memcpy(o, b->at[i], sizeof o);
     const int fz = ru(&r) < .5, fy = ru(&r) < .5, fx = ru(&r) < .5, sw = ru(&r) < .5;   /* mirrored, and y with x; z stays z: scanners and scrolls tell it apart */
     /* R, wider than it is used: blur, curve, gain, offset, a slow change of gain from corner to corner. A wide blur leaves a faint picture, so its noise is less too */
     rpar R = {TR.s0 * pow(TR.s1 / TR.s0, ru(&r)), 6 * ru(&r), .2 * pow(ru(&r), 1.5)};

@@ -20,14 +20,14 @@ import glob, os, re, sys, zlib
 h, s, o = sys.argv[1:]; L = [l.rstrip("\n").split("\t") for l in open(h + "/data/painter.tsv", encoding="utf-8") if l.strip() and l[0] != "#"]; st = {}
 for l in L[1:]:
     r = dict(zip(L[0], l))
-    if int(r["rank"]) > 9: st[r["style"]] = (r["scroll"], r["level"])
+    if int(r["rank"]) > 9 and 8 <= float(r["um"]) <= 10.5: st[r["style"]] = (r["scroll"], r["level"])
 for d in sorted(glob.glob(s + "/*_s*_*")):
     m = re.fullmatch(r"(.+)_(s\d+_\d+)", os.path.basename(d))
     if not m or not os.path.exists(d + "/ph.f32"): continue
     k = m[1]
     if k not in st:
         q = [n for n, v in st.items() if v == (k.split("_")[0], k.split("_L")[-1])]
-        if len(q) != 1: print("no one style for the look", k, q, file=sys.stderr); continue
+        if len(q) != 1: print("no one style for the look, left out:", k, q, file=sys.stderr); continue   # (PHerc0172, 7.9 um: no painter has it)
         k = q[0]
     print(d, f"{o}/{k}_{m[2]}", k, 1 + zlib.crc32(m[2].encode()))
 X
@@ -45,7 +45,8 @@ for s; do say "$s"; case $s in
   drawn) sh "$h/tools/judge.sh" "$W/drawn" "$JREAL" "$B";;
   teacher) paint "$A" "$W/A0" "$NET" "$WALK"; mkdir -p "$W/teacher"
     { ls -d "$REAL"/*_r[1-4] | awk '{ n = $0; sub(/.*\//, "", n); sub(/_r[0-9]+$/, "", n); print "0\t0\t" n "\t" $0 }'; ls -d "$W/A0"/*_s*_* | awk '{ n = $0; sub(/.*\//, "", n); sub(/_s[0-9]+_[0-9]+$/, "", n); print "1\t0\t" n "\t" $0 }'; } > "$W/teacher/all"
-    cut -f3 "$W/teacher/all" | sort | uniq -c > /dev/null; awk -F'\t' 'NR == FNR { if ($1 == 1) m[$3]; else r[$3]; next } ($3 in m) && ($3 in r)' "$W/teacher/all" "$W/teacher/all" > "$W/teacher/list"   # looks that both sides have
+    awk -F'\t' 'FILENAME == ARGV[1] { sub(/\r$/, ""); if ($0 !~ /^#/) no[$0]; next } FNR == 1 { pass++ } { b = $4; sub(/.*\//, "", b); if (b in no) next } pass == 1 { if ($1 == 1) m[$3]; else r[$3]; next } ($3 in m) && ($3 in r)' \
+      "$h/data/critic-leave.txt" "$W/teacher/all" "$W/teacher/all" > "$W/teacher/list"   # looks that both sides have; no box with the holder in it
     # shellcheck disable=SC2086
     [ -e "$W/teacher/critic.net" ] || "$h/out/critic$x" train "$W/teacher/list" ${MORE:-} --out "$W/teacher" --fold 9 --levels 3 --steps "${TEACH:-3000}" --threads "$THREADS" > "$W/teacher/log" 2>&1 || { tail -5 "$W/teacher/log"; exit 1; }
     say "$(tail -1 "$W/teacher/log")";;
