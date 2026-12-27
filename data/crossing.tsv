@@ -1,0 +1,24 @@
+# how purely the two layers of a sheet show their own fibres, by real scan (27 December 2026; docs/next.md, "The two layers of a sheet cross far too clearly in ours"); 9.6 um, at points of traced fibres
+# other: the crossing way's share of both ways' lines at the fibre; own_half: the fibre's own way's share half a turn on, in the other layer (.5: no layer can be told); err: one error, places drawn anew
+# our drawing (c0, 2,232 places): other .27 +- .01, own_half .34 +- .01; solid .23 and .29, loose .30 and .38
+scan	places	other	err	own_half	err
+PHerc0125_20250821_L0	256	0.33	0.02	0.47	0.01
+PHerc0175A_20250521_L0	246	0.36	0.01	0.49	0.01
+PHerc0175B_20250521_L0	182	0.34	0.02	0.50	0.01
+PHerc0191_20250821_L0	249	0.37	0.02	0.50	0.01
+PHerc0211_20250821_L0	255	0.33	0.02	0.45	0.01
+PHerc0257_20250821_L0	175	0.35	0.03	0.48	0.02
+PHerc0268_20251110_L0	112	0.42	0.03	0.53	0.02
+PHerc0358_20250821_L0	174	0.37	0.02	0.46	0.01
+PHerc0483A_20250521_L0	256	0.31	0.02	0.52	0.01
+PHerc0483B_20251124_L0	247	0.39	0.02	0.53	0.01
+PHerc0490A_20250521_L0	227	0.36	0.02	0.46	0.02
+PHerc0490B_20250521_L0	219	0.40	0.02	0.48	0.01
+PHerc0800_20250521_L0	221	0.38	0.02	0.48	0.01
+PHerc0813_20250821_L0	235	0.39	0.02	0.51	0.01
+PHerc0826_20250821_L0	222	0.33	0.02	0.50	0.01
+PHerc0846A_20250728_L0	239	0.34	0.02	0.48	0.01
+PHerc0846B_20250804_L0	247	0.37	0.03	0.46	0.02
+PHerc1203_20250820_L0	250	0.36	0.02	0.48	0.01
+PHerc1218_20250521_L0	150	0.32	0.02	0.50	0.02
+PHerc1545_20250821_L0	256	0.31	0.02	0.47	0.01
