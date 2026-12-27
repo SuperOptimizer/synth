@@ -131,5 +131,6 @@ vctomo reads the same X-ray pictures anew. So: which of the figures above are th
 
 - **The old copies at q 8 did no harm:** shapes at q 8 are within 4 % of raw; faces are 5 % softer, fine grain is 8 % weaker, a piece 5 % wider.
 - **Shapes hold, sharpness does not.** How layers lie, bend, lead off and cross is as it was. What the old reconstruction blurred together, vctomo parts: thinner pieces, more single layers, more loose ends, deeper seams. There the drawing is further from real than we thought. How much of the fine grain is papyrus and how much the sharper picture's noise is not told apart here.
+- **The slant over more scrolls:** two boxes of each of 18 scrolls, all vctomo: 27.7 +- 3.3 % of ways lead off by over half a turn (loose places 26.6, solid ones 47 +- 9 on 9 scrolls), from 9 % (PHerc0358) to 60 % (PHerc0257); the six scrolls above lie over the middle. Ours, 28.9 +- 1.8, is right as it stands.
 - **Not settled:** how bright solid ground is. Only PHerc0175B has enough of it among these four.
 - **So:** aims for shapes stay; aims for parting, faces and fine grain are to be read off vctomo; the 47 styles were fitted to the old scans and are too soft for it.

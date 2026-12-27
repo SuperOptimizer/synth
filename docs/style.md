@@ -71,6 +71,11 @@ The defaults are the middles of the fitted styles, none of a scroll of the ladde
 | `askew_mm` | 2.5 | mm: the cells of that wave |
 | `askew_fine` | 0 | um per mm: slope of a short wave on top, cells of .5 mm: the layers waver on their way |
 | `askew_spread` | 0 | how unevenly both slopes are spread from place to place, by a field with cells of 2 mm: 1, from a third to three times. `askew 60`, `askew_mm 1.5`, `askew_fine 100`, `askew_spread 1` come near 40 real boxes (docs/design.md) |
+| `press_less` | 0 | how much less dense pressed ground is (`press_faint` over 0): so much is taken off, but no papyrus vanishes, and no label moves but the marks for holes. Real solid papyrus is hardly denser than loose, ours came out .05 to .1 too bright; what to take is the scan's own affair (docs/design.md) |
+| `press_bright` | 1 | how strong the bright half of the fibres' lines is there |
+| `press_holes` | -1 | swarms of lenses there: takes the place of `holes`, up to 5; below 0 `holes` counts as before |
+| `press_flat` | 1 | the length and width of those lenses, 1 as before; their height stays |
+| `crossed` | 0 | how impure a sheet's two layers are: here and there, by depth and place, the lines of the other way run in a layer as well as its own, or instead of them. 0: each layer shows only its own way; 1: over many places as much of the other. In all papyrus, pressed or loose |
 | `press_bond` | 1 | the line inside a sheet, over `press_line` |
 | `press_even` | 0 | 1: at pressed places nothing in one spot says which line is inside a sheet and which lies between two: both come from the same draw, one line each, as wide and as broken, the papyrus as firm beside both. A place is then pressed or not, with an edge of some .1 mm between: half pressed, the line to the next sheet would still be the wider one |
 | `press_way` | 1 | how strong the fibres' fine lines are at pressed places: 0 leaves the ribbons and plies alone to show which way a layer runs |

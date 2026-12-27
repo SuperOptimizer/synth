@@ -336,6 +336,23 @@ Against `askew .01`, paired by box: at 50 greys, lines and shades stay but for l
 - The traces wander too, so the real rows are too steep by an unknown share; where WSM v3 holds the trace's sheet they are 42 and 134 in solid and 30 and 81 in loose places (middle and 90th, 1.15 mm).
 - Lines, shades and seams of this setting against real papyrus are not measured yet.
 
+**The level of pressed ground** (`press_less`, `press_bright`, `press_holes`, `press_flat`; all off by default, in no list yet; 27 December 2026). Solid papyrus in our drawing was too bright and had too few dark places. Cubes of .43 mm that are over 95 % papyrus, as densities by the scan's own style (air 0, `sheet` 1); real: the old scans, raw:
+
+| | mean | brightest 2 %, over the mean | darkest 2 %, under it |
+|---|---|---|---|
+| real, looks of the 8 boxes it was set on | .538 | .600 | .771 |
+| as drawn before | .620 | .645 | .638 |
+| set | .535 | .652 | .781 |
+| real, looks of 17 to 23 other boxes | .570 | .547 | .729 |
+| as drawn before | .631 | .688 | .685 |
+| **set, not tuned on these** | **.570** | .648 | .776 |
+
+- *Set:* `press_less` by scan (ours less real over .84, .05 in the middle; a scan without a figure takes the middle), `press_bright` .5, `press_holes` 5, `press_flat` .7, `solid` .4. The mean is met on boxes it was not set on; **the brightest places are still a tenth to a sixth too bright.**
+- *The dark places* are now as much of the room as in real solid papyrus (4.2 against 3.9 %), but fewer and larger: 217 to 323 a cubic millimetre, 51 against 45 um wide, 33 against 28 high; as long (98 and 93 um). Lenses drawn longer looked better to the eye and were twice too long by this figure.
+- *Loose papyrus* well inside a sheet is as dense as solid papyrus in real scans (.60 and .61), so solid ground is no brighter than the rest by nature.
+- *Not only solid ground:* inside pieces of papyrus our greys run from 135 to 184 where the old scans have 116 to 161 (10 and 90 %, four looks, 16 and 8 boxes). Measured in units of the picture itself, solid ground lies at 1.07 of the way from air to papyrus in 51 real scans and at 1.03 in ours. So all our papyrus is too bright by a style's scale, not the solid alone, and `press_less` alone would make solid ground darker than its surroundings: **mend the level of all papyrus first, then look again.** Until then these dials stay off.
+- *Withdrawn:* a pattern that lasts along a sheet (it was the tracer that made it, not the papyrus), a dial for the broad shades.
+
 ### Less even stacking, on paper (26 December 2026; not built)
 
 One whole turn away the direction of the fibres tells the layer in our drawing (.75 of the ways that end on fibres end on the same family; by chance .5), in real papyrus hardly (.52). Why, and what to draw?
