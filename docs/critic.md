@@ -432,6 +432,8 @@ So at s 3 lock 1 alone holds every sheet, and hardly lets one shift. At s 6 a sh
 
 R, push, steps are chosen on the tuning boxes; the judging boxes are painted once by the version chosen.
 
+*The first painter's tuning, a short trial of the method* (written 03:25 UTC, before a box is painted for it). That painter knows no R wider than s 3, so it cannot do what the second is for; the trial only has to show that tuning lowers a fresh critic's score at all. 2000 steps, push .5, the critic alone for the first 250. Untuned and tuned are painted at s 3, k 3, noise .05, from the same noise; the untuned one in 8 steps, as it is used, the tuned one in 4, as it was tuned. Two critics a kind, for parts 1 and 2: trained on painted boxes of set A whose looks are not of the part, against r4 to r6 of the old scans; tested on roll 205 or 206 of set B with the part's nine looks, and the real boxes of its scrolls. So neither roll nor scroll of the test was seen, but it is half a judge: two rolls, and the painter was tuned on the boxes the critics learn from (tuned and untuned alike). *It works* if the score falls by more than two errors of the difference.
+
 ### The plan it came from (26 December 2026)
 
 **When.** Once the reduced score of our drawings has come near its floor (.48) while the plain picture still lies well above its own: then what is left is texture, the painter's part. Until then the drawing itself gives ours away, and the painter's locks forbid it to mend that.
