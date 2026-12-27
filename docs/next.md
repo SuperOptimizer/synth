@@ -538,6 +538,12 @@ Order: `simple`, `frayed`, `old`, `painted`, each as soon as its boxes are there
     - **It decides:** real solid places of the 40 boxes as they are (2,111 ways, both traces, equal turns): better than `blurm-1`'s 25.7 % by more than two paired errors, scrolls drawn anew (v3 1.5). Else it has failed, whatever else gets better.
     - *Not paid for elsewhere:* real loose places (23.1) not worse by more than two paired errors; the ladder, equal turns, `r3` to `r5` (34.6), by not more than one point.
     - *Beside it, deciding nothing:* the real pictures without greys (58.2) and without fibres (21.2); whether it follows the grain, on the same rolls as `blurm-1`; how often its sheets end where v3's go on (23 % of the real solid ways).
+- **Weights against following the grain** (marks written 27 December 2026, 01:35 UTC, before its boxes are drawn; docs/nets.md, "Options against it"): two short trainings on from `blurm-1`, on the same boxes with layers askew by 60 um a mm, 4,000 steps each, batch 2, learning rate 2e-4, seed 1, the last step counts. *Plain:* the loss as it is. *Weighted:* `--same 8 --qroot 1 --part .5`. Nothing else differs.
+    - *Why two:* the slant alone may do it. Weights can only make a net use what the picture holds, so weights without askew layers would try nothing.
+    - **They are taken into the next training if** *weighted* less *plain*, on the 2,111 solid ways of the 40 real boxes (both traces, equal turns), is wrong less often **and** follows the grain less, each by more than two paired errors, scrolls drawn anew. One of the two alone: not taken, and said so.
+    - *Not paid for elsewhere:* real loose ways and next sheets on the simple rolls not worse than *plain* by more than two errors. Beside the latter stands plain distance's 96.3 %.
+    - *Each beside `blurm-1`,* deciding nothing: what the slant alone does, and what 4,000 steps do.
+    - The third arm once planned (without the lasting pattern) falls away: that pattern was the tracer's, not the papyrus's, and is in no drawing.
 - **The two layers of a sheet cross far too clearly in ours** (27 December 2026, 01:00 UTC; no net, no line written before). At each place the lines that run along the scroll less those that run round it, 64 voxels long, at depths up to 16 voxels to both sides; places picked at random in the papyrus by one rule; depth counted in v3's turns. How alike two depths of one place are:
 
     | turns apart | .05 | .25 | .45 | .55 | .75 | .95 | 1.05 |
