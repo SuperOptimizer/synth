@@ -864,7 +864,7 @@ __global__ void k_cut(lat L, int pad, int nz, int ny, int nx, lab a, lab b)   /*
     X(strip_wide, 14000, 14000) X(slit, .6, .6) X(slit_open, 30, 30) X(rough, 12, 12.8) X(uneven, .12, .12) X(grain_rate, 73, 20) X(grain_size, 14, 14) X(grain_dense, 3, 3) \
     X(blur, .88, 1.84) X(fringe, .9, .46) X(fringe_wide, 1.45, 2.25) X(noise, 1.6, 3.8) X(noise_sheet, 5.3, 11.6) X(noise_wide, 2, 2.46) X(noise_fine, 0, .75) X(noise_fine_wide, 1.3, 1.27) X(ring, .7, .7) X(drift, 3, 3) X(drift_mm, 8, 8) \
     X(air, 58, 42) X(sheet, 170, 172) X(mask_mm, 1.5, 1.5) \
-    X(fray, FRAYED, FRAYED) X(lift, 1, 1) X(bend, .15 * FRAYED, .15 * FRAYED) X(bend_mm, 1.4, 1.4) X(crumble, .5 * FRAYED, .5 * FRAYED) X(dense, .5, .5) X(press, 0, 0) X(touch, 0, 0) X(holes, 0, 0) X(fibres, 0, 0) X(plates, 0, 0) X(press_line, 12, 12) X(press_bond, 1, 1) X(litter, 0, 0) X(rolls, 0, 0) X(press_even, 0, 0) X(press_gap, 240, 240) X(press_break, 0, 0) X(press_faint, 0, 0) X(press_way, 1, 1) X(crooked, 0, 0) X(askew, 0, 0) X(askew_mm, 2.5, 2.5) X(askew_fine, 0, 0) X(askew_spread, 0, 0)
+    X(fray, FRAYED, FRAYED) X(lift, 1, 1) X(bend, .15 * FRAYED, .15 * FRAYED) X(bend_mm, 1.4, 1.4) X(crumble, .5 * FRAYED, .5 * FRAYED) X(dense, .5, .5) X(press, 0, 0) X(touch, 0, 0) X(holes, 0, 0) X(fibres, 0, 0) X(plates, 0, 0) X(press_line, 12, 12) X(press_bond, 1, 1) X(litter, 0, 0) X(rolls, 0, 0) X(press_even, 0, 0) X(press_gap, 240, 240) X(press_break, 0, 0) X(press_faint, 0, 0) X(press_way, 1, 1) X(crooked, 0, 0) X(askew, 0, 0) X(askew_mm, 2.5, 2.5) X(askew_fine, 0, 0) X(askew_spread, 0, 0) X(press_less, 0, 0) X(press_bright, 1, 1) X(press_holes, -1, -1) X(press_flat, 1, 1) X(crossed, 0, 0)
 #define X(k, d, e) float k;
 typedef struct { STYLE(X) } style;
 #undef X
@@ -988,9 +988,20 @@ DEV float material(const geo *g, const style *y, const hit *h, float fine)   /* 
         if (y->fibres > 0)   /* the whole layer is fibres side by side, not its ribbons alone: light and dark lines along it */
         {
             const float more = unit(mix(g->seed + 133)), uneq = expf(((mix(g->seed + 134) & 1) == (unsigned)w ? 1 : -1) * (.1f + .3f * more));   /* one side's fibres stand out more than the other's, all through a box: real papyrus seen from the flat side has one way more often than two */
+            /* `crossed`: no layer is pure. Here and there, by depth and place, the lines of the other way run in it as well, or hardly any */
+            float own = 1, other = 0;
+            if (y->crossed > 0) {
+                const float to = y->crossed * clampf(.5f + 2.2f * (.6f * wave3(ar, 700, br, 500, (z + (w ? 400 : 0)) / 16, s + 141) + .4f * wave3(ar, 230, br, 230, (z + (w ? 400 : 0)) / 11, s + 142) - .5f), 0, 1), c = 1 / sqrtf(to * to + (1 - to) * (1 - to));   /* as strong together as one way alone */
+                own = (1 - to) * c, other = to * c;
+            }
             float x = tight < 1 ? .35f * wave3(ar, 9000, br, 90, z / 40, s + 107) + .35f * wave3(ar, 5000, br, 42, z / 22, s + 108) + .3f * wave3(ar, 2500, br, 20, z / 12, s + 109) - .5f : 0;
             if (tight > 0) x += tight * (.35f * wave3(ar, 420, br, 64, zw / 30, s + 119) + .35f * wave3(ar, 260, br, 34, zw / 18, s + 120) + .3f * wave3(ar, 150, br, 17, zw / 12, s + 121) - .5f - x);
-            d *= maxf(1 + (y->fibres - still * maxf(y->fibres - 1.2f, 0)) * uneq * (1 + still * (1.f - .6f * h->k.firm)) * (.5f + .5f * way) * (x < 0 ? (1 - still) * (1 - .45f * soft) * (2.2f * x - 1.6f * tight * maxf(-x - .05f, 0) + .11f * tight * minf(-x * 20, 1)) + still * 1.5f * x : (.45f + 1.f * still) * x), .05f);
+            if (other > 0) {
+                float x2 = tight < 1 ? .35f * wave3(br, 9000, ar, 90, z / 40, s + 143) + .35f * wave3(br, 5000, ar, 42, z / 22, s + 144) + .3f * wave3(br, 2500, ar, 20, z / 12, s + 145) - .5f : 0;
+                if (tight > 0) x2 += tight * (.35f * wave3(br, 420, ar, 64, zw / 30, s + 146) + .35f * wave3(br, 260, ar, 34, zw / 18, s + 147) + .3f * wave3(br, 150, ar, 17, zw / 12, s + 148) - .5f - x2);
+                x = own * x + other * x2;
+            }
+            d *= maxf(1 + (y->fibres - still * maxf(y->fibres - 1.2f, 0)) * uneq * (1 + still * (1.f - .6f * h->k.firm)) * (.5f + .5f * way) * (x < 0 ? (1 - still) * (1 - .45f * soft) * (2.2f * x - 1.6f * tight * maxf(-x - .05f, 0) + .11f * tight * minf(-x * 20, 1)) + still * 1.5f * x : (.45f + y->press_bright * still) * x), .05f);
         }
         if (y->plates > 0) {   /* and lies in thin plates, one on the other, 8 to 20 um thick: from the side fine bright and dark lines, some of them open */
             float x = tight < 1 ? .55f * wave3(ar, 4000, br, 650, z / 17, s + 115) + .45f * wave3(ar, 1700, br, 240, z / 9, s + 116) - .5f : 0;
@@ -1002,8 +1013,8 @@ DEV float material(const geo *g, const style *y, const hit *h, float fine)   /* 
                 h1 = .55f * wave3(ar, 270, br, 150, zw / 19, s + 110) + .45f * wave3(ar, 110, br, 72, zw / 15, s + 111), h2 = .55f * wave3(ar, 170, br, 95, zw / 17, s + 112) + .45f * wave3(ar, 78, br, 55, zw / 13, s + 113);
             d *= 1 - (1 - still) * clampf((maxf(h1, h2) - at) * 9, 0, 1);
             if (still > 0) {   /* pressed, there are few and other ones: short black lenses with a sharp edge, .05 to .2 mm long and 10 to 25 um high */
-                const float h3 = askew ? .6f * pack4(h->at, .18f, deep / 24, sp + 1) + .4f * pack4(h->at, .082f, deep / 14, sp + 2) : .6f * wave3(ar, 210, br, 150, zw / 24, s + 126) + .4f * wave3(ar, 95, br, 70, zw / 14, s + 127);
-                d *= 1 - clampf((h3 - (.815f - .03f * minf(y->holes, 3) + .02f * h->k.firm - .22f * ((askew ? pack3(h->at, 1, sp + 3) : wave2(ar, 1300, br, 700, s + 128)) - .5f))) * 25, 0, 1) * tight;   /* in swarms: solid ground is quiet over a millimetre, then has a dozen of them */
+                const float fl = y->press_flat, h3 = askew ? .6f * pack4(h->at, .18f * fl, deep / 24, sp + 1) + .4f * pack4(h->at, .082f * fl, deep / 14, sp + 2) : .6f * wave3(ar, 210, br, 150, zw / 24, s + 126) + .4f * wave3(ar, 95, br, 70, zw / 14, s + 127);
+                d *= 1 - clampf((h3 - (.815f - .03f * (y->press_holes < 0 ? minf(y->holes, 3) : y->press_holes) + .02f * h->k.firm - .22f * ((askew ? pack3(h->at, 1, sp + 3) : wave2(ar, 1300, br, 700, s + 128)) - .5f))) * 25, 0, 1) * tight;   /* in swarms: solid ground is quiet over a millimetre, then has a dozen of them */
             }
         }
         if (y->solid > 0 && tight > 0) {   /* pressed: thin plies as dense as wood here and there, a tenth of a millimetre long or three, at any depth. Loose sheets have their bright lines from the scanner, at their edges */
@@ -1051,6 +1062,7 @@ DEV float material(const geo *g, const style *y, const hit *h, float fine)   /* 
     if (lumps > 0) { const float x = wave3(u, 24, v, 22, dm / 17, s + 101) + wave3(u, 13, v, 12, dm / 10, s + 102) - 1; d *= maxf(1 + lumps * x * (soft > 0 ? 1 + tight * (x < 0 ? .7f : -.5f) : 1), .1f); }   /* collapsed cells and ash in lumps, no way before another */
     if (soft > 0) d = minf(d, .7f + (d - .7f) * (1 - .3f * tight));   /* pressed solid, papyrus has its odd greys on the dark side */
     if (askew) d *= maxf(1 + still * (.40f * pack4(h->at, .30f, deep / 34, sp + 5) + .35f * pack4(h->at, .55f, deep / 70, sp + 6) + .25f * pack4(h->at, .9f, deep / 140, sp + 7) - .5f), .2f);   /* the broad shades */
+    if (tight > 0 && y->press_less != 0 && d > 0) d = maxf(d - y->press_less * tight, minf(d, .02f));   /* pressed papyrus is hardly denser than loose: so much less of it, whatever its tone; never nothing, so no mark of a hole moves */
     d *= 1 + y->uneven * (2 * (.6f * wave2(u, 2600, v, 2600, s + 91) + .4f * wave2(u, 500, v, 500, s + 92)) - 1);
     if (y->bundle > 0 && y->specks > 0) {   /* fine bright specks, 3 to 8 um */
         int su, sv;

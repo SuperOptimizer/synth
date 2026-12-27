@@ -1,15 +1,16 @@
 /* tune.h: the critic as the painter's teacher (docs/critic.md, part B). Part of paint.c.
 
-     paint tune --net PAINTER.net --drawn LIST --list data/painter.tsv --data DIR --out DIR [--steps 6000 --batch 2 --patch 96 --lr 2e-5 --clr 5e-4 --rs 3, 0: no R --rk 3 --rn .05 --walk 4 --push .5 --critic CRITIC.net --alone 200 --leave FILE --save 500 --stop MIN]
+     paint tune --net PAINTER.net --drawn LIST --list data/painter.tsv --data DIR --out DIR [--steps 6000 --batch 2 --patch 96 --lr 2e-5 --clr 5e-4 --rs 3, 0: no R --rk 3 --rn .05 --walk 4 --match 64 --push .5 --critic CRITIC.net --alone 200 --extra 2 --store 128 --leave FILE --save 500 --stop MIN]
      paint locks BOXDIR OTHER [--rs S --rk K --patch 64]     what the three locks say of OTHER/ct.u8 as a painted BOXDIR
 
    LIST: a line a drawn box with its labels (ct.u8, ph.f32, box.txt): BOXDIR, or BOXDIR STYLE; the style is else read off the name, STYLE_sROLL_N. --leave: styles that neither side ever shows, a line each: for the judge.
    A step: the painter draws patches of ours from pure noise in --walk steps, the gradient going through all of them; the critic, trained beside it (from --critic, else from nothing), says of each place whether it is painted or real; real patches of the same
-   styles stand against them and are at the same time the painter's ordinary training (the anchor). Locks, so that the labels stay true:
+   styles, with about as much papyrus, stand against them and are at the same time the painter's ordinary training (the anchor). Locks, so that the labels stay true:
      1  R(painted) is R(drawn), at the s and k in use; what is finer is free, and so are a gain and an offset within what R's training draws
      2  the picture's first wave over a turn, a cos 2 pi ph and a sin 2 pi ph smoothed, stands to the drawn one's as it did: sheets neither change places nor go nor come. Under a sixth of a spacing costs nothing
      3  nothing lies in wide gaps
-   --push: how hard the critic pulls: its gradient on the painter's last layer, as a share of what the locks and the anchor give together; measured every 100 steps. --alone: so many steps the critic learns before it pulls. */
+   --push: how hard the critic pulls: its gradient on the painter's last layer, as a share of what the locks and the anchor give together; measured every 100 steps. --alone: so many steps the critic learns before it pulls.
+   --extra: after each step the critic takes so many of its own, on patches out of the last --store painted ones and the real ones beside them, under new guards: a teacher that is outplayed teaches nothing. */
 enum { CH = 22, CJ = 4, TBIN = 23, LOCKS = 3 };   /* the critic's reach to every side, voxels from answer to answer */
 
 /* ---- the locks: [B][1][P^3] in relative grey, 0 air, 1 papyrus; one figure a sample out, [B] ---- */
@@ -112,6 +113,7 @@ static nt guards(nt a, nt g, nt n)
     b = nt_add(b, nt_mul(v[4], nt_add(nt_mul(nt_adds(nt_neg(v[5]), 1), n), nt_mul(nt_muls(v[5], 4), sm3b(n, .8)))));
     return nt_muls(nt_adds(b, -.6), 2);
 }
+static void guard_draw(rng *r, float e[6]) { e[0] = (float)ru(r), e[1] = (float)(.25 * (2 * ru(r) - 1)), e[2] = (float)exp(.15 * rn(r)), e[3] = (float)(.08 * rn(r)), e[4] = (float)(.03 + .12 * ru(r)), e[5] = (float)ru(r); }
 static nt softplus(nt x) { return nt_add(nt_relu(x), nt_log(nt_adds(nt_exp(nt_neg(nt_abs(x))), 1))); }
 
 /* ---- drawn boxes ---- */
@@ -133,7 +135,7 @@ static dvol drawn_load(const char *dir)
     MAPPED = 0;
     dvol v = {.u = b.ct, .t = b.t, .n = {b.n[0], b.n[1], b.n[2]}, .s = -1, .c = -1};
     if (!strstr(b.text, "scroll ")) die("not a drawn box: no line `scroll`", dir);
-    if (!strstr(b.text, "grey ") || sscanf(strstr(b.text, "grey "), "grey %lf %lf", &v.air, &v.pap) != 2 || v.pap <= v.air) die("no line `grey AIR PAPYRUS`", dir);
+    if (!drawn_greys(b.text, &v.air, &v.pap)) die("no line `grey AIR PAPYRUS`", dir);
     if (!v.t) die("no turn: neither ph.f32 nor turn.i8", dir);
     for (int d = 0; d < 3; d++) if (b.n[d] % 2) die("odd sides", dir);
     return v;
@@ -184,12 +186,53 @@ static void gaps(float **a, float **t, int M, const uint8_t *bad, float *gap)
 }
 
 /* ---- a step's data ---- */
-typedef struct { batch r; float *z, *c, *c0, *ad, *tn, *gap, *n, *g, *rp, *ss, *sc, *ok, *sh; int64_t step; rpar R; } tbatch;
-static int same_style(int s, int c, rng *r)   /* a drawn box in that look, else any */
+typedef struct { batch r; float *z, *c, *c0, *ad, *tn, *gap, *n, *g, *rp, *ss, *sc, *ok, *sh, *off; int64_t step; rpar R; } tbatch;   /* off: how much more or less papyrus the real patch has than ours */
+/* the real boxes' share of papyrus in every patch laid on a lattice of 16 voxels. Real papyrus is seldom solid (3 % of the places at random), our drawings often: patches taken blindly would hardly ever show the critic solid real
+   ground, and the painter would hear nothing of its own. So each of ours meets a real patch of its look with about as much papyrus */
+static struct { float *sh; int64_t m[3]; } *RS;
+static void share_box(void *cx, int64_t i)
 {
-    int k = 0, q = -1;
-    for (int i = 0; i < TD.n; i++) if (TD.v[i].s == s && TD.v[i].c == c && ru(r) * ++k < 1) q = i;
-    return q >= 0 ? q : (int)(ru(r) * TD.n);
+    (void)cx;
+    const vol *v = &DV.v[i];
+    const int64_t K = 16, e = TR.P / K, *n = v->n, g[3] = {n[0] / K, n[1] / K, n[2] / K};
+    const double cut = 8 * (v->air + v->pap);   /* a cell of 16 greys (of 2 x 4 x 2 voxels), over half way */
+    float *c = calloc((size_t)(g[0] * g[1] * g[2]), 4);
+    if (!c) die("no memory", nullptr);
+    for (int64_t z = 0; z < g[0]; z++) for (int64_t y = 0; y < g[1]; y++) for (int64_t x = 0; x < g[2]; x++) {
+        int k = 0;
+        for (int a = 0; a < 16; a += 4) for (int b = 0; b < 16; b += 4) for (int d = 0; d < 16; d += 4) {
+            int t = 0;
+            for (int q = 0; q < 4; q++) { const uint8_t *u = v->u + ((z * K + a + (q & 1)) * n[1] + y * K + b + (q >> 1)) * n[2] + x * K + d; t += u[0] + u[1] + u[2] + u[3]; }
+            k += t > cut;
+        }
+        c[(z * g[1] + y) * g[2] + x] = (float)k / 64;
+    }
+    int64_t *m = RS[i].m;
+    for (int d = 0; d < 3; d++) m[d] = g[d] - e + 1;
+    RS[i].sh = xm((size_t)(m[0] * m[1] * m[2]) * 4);
+    for (int64_t z = 0, j = 0; z < m[0]; z++) for (int64_t y = 0; y < m[1]; y++) for (int64_t x = 0; x < m[2]; x++, j++) {
+        double t = 0;
+        for (int64_t a = 0; a < e; a++) for (int64_t b = 0; b < e; b++) for (int64_t d = 0; d < e; d++) t += c[((z + a) * g[1] + y + b) * g[2] + x + d];
+        RS[i].sh[j] = (float)(t / (double)(e * e * e));
+    }
+    free(c);
+}
+static int MATCH = 64;   /* so many places are looked at for one; 1: by chance */
+static double real_like(const dvol *w, double share, rng *r, int *vol_, int64_t o[3])   /* returns how far off the share is */
+{
+    int own[256], k = 0;
+    for (int i = 0; i < DV.n && k < 256; i++) if (DV.v[i].s == w->s && DV.v[i].c == w->c && DV.v[i].wt > 0) own[k++] = i;
+    if (!k) die("a drawn box in a look that no real box has", ST.s[w->s].nm);
+    double best = 9;
+    for (int t = 0; t < MATCH; t++) {
+        const int q = own[(int)(ru(r) * k)];
+        int64_t e[3];
+        for (int d = 0; d < 3; d++) e[d] = (int64_t)(ru(r) * (double)RS[q].m[d]);
+        const double b = fabs(RS[q].sh[(e[0] * RS[q].m[1] + e[1]) * RS[q].m[2] + e[2]] - share);
+        if (b < best) { best = b, *vol_ = q; for (int d = 0; d < 3; d++) o[d] = e[d] * 16; }
+    }
+    for (int d = 0; d < 3; d++) { const int64_t top = DV.v[*vol_].n[d] - TR.P; o[d] += (int64_t)(ru(r) * 16) - 8, o[d] = o[d] < 0 ? 0 : o[d] > top ? top : o[d]; }
+    return best;
 }
 static void cells(const float *a, const uint8_t *bad, float *ok, float *sh)   /* for each answer: does it count, and the share of papyrus in its cube */
 {
@@ -225,10 +268,8 @@ static void tsample(void *cx, int64_t i)   /* sample i: a real patch, and ours i
     tbatch *b = cx;
     const int noR = b->R.s == SNONE, P = TR.P, M = noR ? 8 : reach(b->R.s), Q = P + 2 * M, C = ccells();
     const int64_t PP = (int64_t)P * P * P, QQ = (int64_t)Q * Q * Q, C3 = (int64_t)C * C * C, B = TR.B, nq[3] = {Q, Q, Q};
-    sample(&(bjob){&b->r}, i);
-    const vol *rv = &DV.v[b->r.vol[i]];
     rng r = {mix(TR.seed * 31 + 17 ^ mix((uint64_t)b->step * 1000003u + (uint64_t)i + 1))};
-    const dvol *v = &TD.v[same_style(rv->s, rv->c, &r)];
+    const dvol *v = &TD.v[(int)(ru(&r) * TD.n)];
     int64_t o[3];
     for (int d = 0; d < 3; d++) o[d] = (int64_t)(ru(&r) * (double)(v->n[d] - P + 1));
     const int f[4] = {ru(&r) < .5, ru(&r) < .5, ru(&r) < .5, ru(&r) < .5};
@@ -250,9 +291,13 @@ static void tsample(void *cx, int64_t i)   /* sample i: a real patch, and ours i
     r.s = s;
     rp_of(&b->R, b->rp + i * NRP);
     memset(b->ss + i * MAXSTY, 0, MAXSTY * 4), memset(b->sc + i * MAXSTY, 0, MAXSTY * 4);
-    b->ss[i * MAXSTY + rv->s] = b->sc[i * MAXSTY + rv->c] = 1;
-    for (int q = 0; q < 2; q++) { float *e = b->g + (i + q * B) * 6; e[0] = (float)ru(&r), e[1] = (float)(.25 * (2 * ru(&r) - 1)), e[2] = (float)exp(.15 * rn(&r)), e[3] = (float)(.08 * rn(&r)), e[4] = (float)(.03 + .12 * ru(&r)), e[5] = (float)ru(&r); }
+    b->ss[i * MAXSTY + v->s] = b->sc[i * MAXSTY + v->c] = 1;
+    for (int q = 0; q < 2; q++) guard_draw(&r, b->g + (i + q * B) * 6);
     cells(b->ad + i * PP, bad, b->ok + i * C3, b->sh + i * C3);
+    double in = 0;
+    for (int64_t j = 0; j < PP; j++) in += b->ad[i * PP + j] > .5f;
+    b->off[i] = (float)real_like(v, in / (double)PP, &r, &b->r.vol[i], b->r.at[i]);
+    sample(&(bjob){&b->r}, i);
     for (int64_t j = 0; j < PP; j++) t[j] = a_of(b->r.x[i * PP + j]);
     cells(t, b->r.bad + i * PP, b->ok + (i + B) * C3, b->sh + (i + B) * C3);
     free(a), free(t), free(g), free(bad);
@@ -262,22 +307,82 @@ static tbatch tbatch_new(rpar R)
 {
     const size_t B = (size_t)TR.B, P = (size_t)TR.P, n = B * P * P * P * 4, C = (size_t)ccells(), c = 2 * B * C * C * C * 4;
     tbatch b = {.r = batch_new(), .z = nt_host_alloc(n), .c = nt_host_alloc(n), .c0 = nt_host_alloc(n), .ad = nt_host_alloc(n), .tn = nt_host_alloc(3 * n), .gap = nt_host_alloc(n), .n = nt_host_alloc(2 * n), .g = xm(B * 48),
-                .rp = xm(B * NRP * 4), .ss = xm(B * MAXSTY * 4), .sc = xm(B * MAXSTY * 4), .ok = xm(c), .sh = xm(c), .R = R};
-    b.r.vol = xm(B * sizeof(int)), b.r.bad = xm(B * P * P * P);
+                .rp = xm(B * NRP * 4), .ss = xm(B * MAXSTY * 4), .sc = xm(B * MAXSTY * 4), .ok = xm(c), .sh = xm(c), .off = xm(B * 4), .R = R};
+    b.r.vol = xm(B * sizeof(int)), b.r.at = xm(B * sizeof *b.r.at), b.r.bad = xm(B * P * P * P);
     return b;
 }
 /* both kinds count alike at every share of papyrus: from a running count of each. w: sums to 1 over each kind */
-static void weigh(const tbatch *b, double h[2][TBIN], float *w)
+static void weigh(const float *ok, const float *sh, double h[2][TBIN], float *w)
 {
     const int C = ccells(), n = TR.B * C * C * C;
     for (int k = 0; k < 2; k++) for (int j = 0; j < TBIN; j++) h[k][j] *= .98;
-    for (int k = 0; k < 2; k++) for (int j = 0; j < n; j++) { const float s = b->sh[k * n + j]; h[k][s < .95f ? (int)(s * 20) : s < .97f ? 19 : s < .99f ? 20 : s < .999f ? 21 : 22] += b->ok[k * n + j]; }
+    for (int k = 0; k < 2; k++) for (int j = 0; j < n; j++) { const float s = sh[k * n + j]; h[k][s < .95f ? (int)(s * 20) : s < .97f ? 19 : s < .99f ? 20 : s < .999f ? 21 : 22] += ok[k * n + j]; }
     for (int k = 0; k < 2; k++) {
         double t = 0, a[2] = {1e-9, 1e-9};
         for (int j = 0; j < TBIN; j++) a[0] += h[0][j], a[1] += h[1][j];
-        for (int j = 0; j < n; j++) { const float s = b->sh[k * n + j]; const int e = s < .95f ? (int)(s * 20) : s < .97f ? 19 : s < .99f ? 20 : s < .999f ? 21 : 22; const double p = h[k][e] / a[k], q = h[1 - k][e] / a[1 - k]; w[k * n + j] = b->ok[k * n + j] > 0 ? (float)((p < q ? p : q) / (p + 1e-9)) : 0, t += w[k * n + j]; }
+        for (int j = 0; j < n; j++) { const float s = sh[k * n + j]; const int e = s < .95f ? (int)(s * 20) : s < .97f ? 19 : s < .99f ? 20 : s < .999f ? 21 : 22; const double p = h[k][e] / a[k], q = h[1 - k][e] / a[1 - k]; w[k * n + j] = ok[k * n + j] > 0 ? (float)((p < q ? p : q) / (p + 1e-9)) : 0, t += w[k * n + j]; }
         for (int j = 0; j < n; j++) w[k * n + j] = (float)(w[k * n + j] / (t + 1e-9));
     }
+}
+/* the store: the last painted patches and the real ones beside them, for the critic's own steps. In 8 bits by the look's two levels, as boxes are: nothing finer than a grey can be hidden, nor learned */
+static struct { uint8_t *u; float *ok, *sh, *lev; int cap, n; int64_t put; } SO;   /* u: [cap][2][P^3], ours and real */
+static void store_new(int cap)
+{
+    const size_t PP = (size_t)TR.P * (size_t)TR.P * (size_t)TR.P, C = (size_t)ccells(), c = (size_t)cap * 2 * C * C * C * 4;
+    SO.cap = cap, SO.u = xm((size_t)cap * 2 * PP), SO.ok = xm(c), SO.sh = xm(c), SO.lev = xm((size_t)cap * 8);
+}
+typedef struct { const tbatch *q; const float *pics; } sjob;
+static void store_put(void *cx, int64_t i)
+{
+    const sjob *j = cx;
+    const tbatch *q = j->q;
+    const int C = ccells();
+    const int64_t PP = (int64_t)TR.P * TR.P * TR.P, C3 = (int64_t)C * C * C, k = (SO.put + i) % SO.cap;
+    const vol *v = &DV.v[q->r.vol[i]];
+    const float air = (float)v->air, d = (float)(v->pap - v->air);
+    SO.lev[2 * k] = air, SO.lev[2 * k + 1] = d;
+    for (int e = 0; e < 2; e++) {
+        uint8_t *u = SO.u + (2 * k + e) * PP;
+        for (int64_t m = 0; m < PP; m++) { const float g = air + d * (e ? a_of(q->r.x[i * PP + m]) : j->pics[i * PP + m]) + .5f; u[m] = g < 0 ? 0 : g > 255 ? 255 : (uint8_t)g; }
+        memcpy(SO.ok + (2 * k + e) * C3, q->ok + (i + e * TR.B) * C3, (size_t)C3 * 4), memcpy(SO.sh + (2 * k + e) * C3, q->sh + (i + e * TR.B) * C3, (size_t)C3 * 4);
+    }
+}
+typedef struct { float *y, *n, *g, *ok, *sh; const float *white; uint64_t seed; } sbatch;
+static void store_get(void *cx, int64_t i)
+{
+    sbatch *b = cx;
+    const int C = ccells();
+    const int64_t PP = (int64_t)TR.P * TR.P * TR.P, C3 = (int64_t)C * C * C, B = TR.B;
+    rng r = {mix(b->seed + (uint64_t)i)};
+    const int64_t k = (int64_t)(((double)i + ru(&r)) / (double)B * SO.n);   /* (one from every B-th of it: no patch twice) */
+    for (int e = 0; e < 2; e++) {
+        const uint8_t *u = SO.u + (2 * k + e) * PP;
+        float t[256], *y = b->y + (i + e * B) * PP, *g = b->g + (i + e * B) * 6;
+        for (int m = 0; m < 256; m++) t[m] = ((float)m - SO.lev[2 * k]) / SO.lev[2 * k + 1];
+        for (int64_t m = 0; m < PP; m++) y[m] = t[u[m]];
+        const int64_t o = (int64_t)(ru(&r) * (double)(2 * B * PP - PP));   /* the step's noise again, from another place on */
+        memcpy(b->n + (i + e * B) * PP, b->white + o, (size_t)PP * 4);
+        memcpy(b->ok + (i + e * B) * C3, SO.ok + (2 * k + e) * C3, (size_t)C3 * 4), memcpy(b->sh + (i + e * B) * C3, SO.sh + (2 * k + e) * C3, (size_t)C3 * 4);
+        guard_draw(&r, g);
+    }
+}
+/* what the critic learns by. y: both kinds, guarded; n: white noise, for the brake: a little noise should not change its mind */
+static nt critic_loss(nt y, nt n, nt W, double brake, nt *crit)
+{
+    const int64_t B = nt_dim(y, 0) / 2;
+    nt D1 = critic_net(y), D2 = critic_net(nt_add(y, nt_muls(nt_flip(n, 28), .1)));
+    *crit = nt_muls(nt_add(nt_sum_all(nt_mul(part(W, 0, B), softplus(nt_neg(part(D1, 0, B))))), nt_sum_all(nt_mul(part(W, B, B), softplus(part(D1, B, B))))), .5);
+    return nt_add(*crit, nt_muls(nt_sum_all(nt_mul(W, nt_square(nt_muls(nt_sub(D2, D1), 10)))), brake * .5));
+}
+static nt critic_step(nt lossc, nt_opt *oc, nt *gc)
+{
+    nt_grad(lossc, CN.n, CN.p, gc);
+    nt gk = nt_const(0);
+    for (int i = 0; i < CN.n; i++) gk = nt_add(gk, nt_sum_all(nt_square(gc[i])));
+    nt sk = nt_min(nt_const(1), nt_recip(nt_adds(nt_sqrt(gk), 1e-6)));
+    for (int i = 0; i < CN.n; i++) gc[i] = nt_mul(gc[i], sk);
+    nt_opt_step(oc, gc);
+    return gk;
 }
 typedef struct { float s, w; int y; } tsw;
 static int by_s(const void *a, const void *b) { const float x = ((const tsw *)a)->s, y = ((const tsw *)b)->s; return (x > y) - (x < y); }
@@ -311,12 +416,12 @@ static void drawn_list(const char *path)
         if (k < 2 && !nm_cut(d, s)) die("no style in the box's name, and none given", d);
         dvol v = drawn_load(d);
         for (int i = 0; i < ST.nk; i++) if (!strcmp(ST.k[i].nm, s)) v.s = ST.k[i].s, v.c = ST.k[i].c;
-        if (v.s < 0) die("the painter knows no such style", s);
+        if (v.s < 0) { printf("the painter knows no style %s: %s left out\n", s, d); continue; }
         for (int e = 0; e < 3; e++) if (v.n[e] < TR.P) die("a drawn box smaller than a patch", d);
         TD.v = realloc(TD.v, (size_t)(TD.n + 1) * sizeof *TD.v), TD.v[TD.n++] = v;
     }
     fclose(f);
-    if (!TD.n) die("an empty list", path);
+    if (!TD.n) die("no drawn box in a style that the painter knows", path);
 }
 static void leave_out(const char *path)   /* styles of the judge: neither side shows them */
 {
@@ -346,7 +451,7 @@ static int cmd_tune(void)
     if (TR.codec > 1) for (int i = 0; i < 1 << 14; i++) CF[i] = i % TR.codec == 0 || i % TR.codec == TR.codec - 1;
     if (TR.P % 16 || TR.P < 2 * CH + 1 + CJ) die("--patch: a multiple of 16, 64 or more", nullptr);
     const int64_t steps = (int64_t)optd("--steps", 6000), every = (int64_t)optd("--save", 500), alone = (int64_t)optd("--alone", 200), B = TR.B, P = TR.P, C = ccells();
-    const int K = (int)optd("--walk", 4), G = (int)optd("--through", K), say = (int)optd("--say", 50), gauge = (int)optd("--gauge", 100);
+    const int K = (int)optd("--walk", 4), G = (int)optd("--through", K), say = (int)optd("--say", 50), gauge = (int)optd("--gauge", 100), extra = (int)optd("--extra", 2);
     const double lr = optd("--lr", 2e-5), clr = optd("--clr", 5e-4), push = optd("--push", .5), brake = optd("--brake", .02), stop = optd("--stop", 1e9) * 60, t0 = now();
     rpar R = {optd("--rs", 3), optd("--rk", 3), optd("--rn", .05)};
     const int noR = R.s <= 0;   /* --rs 0: no R, the turn alone, as in use; lock 1 has nothing to hold then */
@@ -358,11 +463,19 @@ static int cmd_tune(void)
     const typeof(ST) keep = ST;   /* the net's own styles and their greys: the boxes at hand may be fewer */
     if (noR && !NP.T) die("this painter knows no turn: it needs R", nullptr);
     list_load(list, opt("--data", "."));
-    if (ST.ns != keep.ns || ST.nc != keep.nc) die("a real box of a scroll or scanner that the painter does not know", nullptr);
+    for (int i = 0; i < DV.n; i++) if (DV.v[i].s >= keep.ns || DV.v[i].c >= keep.nc) die("a real box of a scroll or scanner that the painter does not know", ST.s[DV.v[i].s].nm);   /* (new names come after the net's) */
     for (int i = 0; i < DV.n; i++) for (int k = 0; k < keep.nk; k++) if (keep.k[k].s == DV.v[i].s && keep.k[k].c == DV.v[i].c) DV.v[i].air = keep.k[k].air, DV.v[i].pap = keep.k[k].pap;
     ST = keep;
     drawn_list(dl);
     if (opt("--leave", nullptr)) leave_out(opt("--leave", nullptr));
+    MATCH = (int)optd("--match", 64), MATCH = MATCH < 1 ? 1 : MATCH;
+    for (int i = 0; i < TD.n;) {   /* looks without a real box teach nothing */
+        int k = 0;
+        for (int j = 0; j < DV.n; j++) k += DV.v[j].s == TD.v[i].s && DV.v[j].c == TD.v[i].c && DV.v[j].wt > 0;
+        if (k) i++; else printf("no real box in the look of a drawn one (%s): left out\n", ST.s[TD.v[i].s].nm), TD.v[i] = TD.v[--TD.n];
+    }
+    if (!TD.n) die("no drawn box has the look of a real one", nullptr);
+    RS = xm((size_t)DV.n * sizeof *RS), pfor(DV.n, share_box, nullptr);
     nt_step_begin(), (void)critic_net(nt_full(NT_F32, 5, (int64_t[]){1, 1, P, P, P}, 0)), nt_step_end();
     if (opt("--critic", nullptr)) critic_load(opt("--critic", nullptr));
     nt_opt o, oc;
@@ -383,26 +496,30 @@ static int cmd_tune(void)
     snprintf(st, sizeof st, "%s/state.nwc", out), snprintf(of, sizeof of, "%s/painter.net", out), snprintf(lg, sizeof lg, "%s/loss.tsv", out), snprintf(pk, sizeof pk, "%s/peek.f32", out);
     struct stat sb;
     int64_t at = 0;
-    if (!stat(st, &sb)) { if (nt_load_opt(st, &o)) die("cannot read", st); at = o.t, oc.t = o.t, nt_param_get(hold, held); printf("going on from step %lld\n", (long long)at); }
+    if (!stat(st, &sb)) { if (nt_load_opt(st, &o)) die("cannot read", st); at = o.t, oc.t = o.t * (1 + extra), nt_param_get(hold, held); printf("going on from step %lld\n", (long long)at); }
     FILE *L = fopen(lg, at ? "a" : "w");
     if (!L) die("cannot write", lg);
-    if (!at) fprintf(L, "step\tcritic\tauc\tpull\tlock1\tlock2\tlock3\tanchor\tweight\tgrad\tms\twaited\n");
+    if (!at) fprintf(L, "step\tcritic\tauc\tpull\tlock1\tlock2\tlock3\tanchor\tweight\tgrad\tms\twaited\tstore\n");
     printf("painter %.1f M parameters, critic %d tensors; %d real boxes, %d drawn; patches %d real and %d ours of %lld^3; R %.2f %.2f %.3f; %d steps from noise, the gradient through %d\n", (double)NP.count / 1e6, CN.n, DV.n, TD.n, TR.B, TR.B, (long long)P, R.s, R.k, R.n, K, G);
     tbatch b[2] = {tbatch_new(R), tbatch_new(R)};
     const int64_t C3 = C * C * C, PP = P * P * P, s5[5] = {B, 1, P, P, P}, s3[5] = {B, 3, P, P, P}, n5[5] = {2 * B, 1, P, P, P}, w5[5] = {2 * B, 1, C, C, C}, s1[5] = {B, 1, 1, 1, 1};
-    float *four = xm((size_t)B * FOUR * 4), *cs = xm((size_t)B * 4), *sn = xm((size_t)B * 4), *w = xm((size_t)(2 * B * C3) * 4), *ans = xm((size_t)(2 * B * C3) * 4), *peek = xm((size_t)(B * PP) * 4), *pics = xm((size_t)(B * PP) * 4);
-    double share[6] = {0};
+    float *four = xm((size_t)B * FOUR * 4), *cs = xm((size_t)B * 4), *sn = xm((size_t)B * 4), *w = xm((size_t)(2 * B * C3) * 4), *ans = xm((size_t)(2 * B * C3) * 4), *we = xm((size_t)(2 * B * C3) * 4), *peek = xm((size_t)(B * PP) * 4), *pics = xm((size_t)(B * PP) * 4);
+    sbatch eb = {0};
+    double he[2][TBIN] = {0};
+    if (extra) store_new((int)optd("--store", 128) < (int)B ? (int)B : (int)optd("--store", 128)), eb = (sbatch){.y = nt_host_alloc((size_t)(2 * B * PP) * 4), .n = nt_host_alloc((size_t)(2 * B * PP) * 4), .g = xm((size_t)B * 48), .ok = xm((size_t)(2 * B * C3) * 4), .sh = xm((size_t)(2 * B * C3) * 4)};
+    double share[6] = {0}, firm[2] = {0}, off = 0; int64_t nfirm = 0;   /* firm: the share of the critic's weight that lies on solid places, ours and real */
     tsw *sw = xm((size_t)say * (size_t)(2 * B * C3) * sizeof *sw);
     size_t nsw = 0;
     double h[2][TBIN] = {0}, sum[8] = {0}, tl = now(), wait = 0, ang[17];
     int cnt = 0;
+    int64_t none = 0;   /* steps in which the critic had nothing to compare */
     sched(K, ang);
     b[at & 1].step = b[at & 1].r.step = at, tfill(&b[at & 1]);
     for (; at < steps; at++) {
         tbatch *q = &b[at & 1], *nx = &b[(at + 1) & 1];
         pthread_t th;
         nx->step = nx->r.step = at + 1, pthread_create(&th, nullptr, tfill, nx);
-        weigh(q, h, w);
+        weigh(q->ok, q->sh, h, w);
         const int measure = at >= alone && (at - alone) % gauge == 0, last = at + 1 == steps || now() - t0 > stop;
         const float lam = at < alone ? 0 : held[0];
         o.lr = at < alone ? 0 : lr * fmin(1, (double)(at - alone + 1) / 200), oc.lr = clr * fmin(1, (double)(at + 1) / 100);
@@ -427,11 +544,8 @@ static int cmd_tune(void)
         }
         nt ap = nt_adds(nt_muls(x, .45), .7), rx = nt_input_ref(NT_F32, 5, s5, q->r.x), ar = nt_adds(nt_muls(rx, .45), .7);
         /* the critic on both */
-        nt n = nt_input_ref(NT_F32, 5, n5, q->n), y = guards(nt_concat(2, (nt[]){ap, ar}, 0), nt_input(NT_F32, 2, (int64_t[]){2 * B, 6}, q->g), n), D = critic_net(y), W = nt_input(NT_F32, 5, w5, w);
-        nt yd = nt_detach(y), D1 = critic_net(yd), D2 = critic_net(nt_add(yd, nt_muls(nt_flip(n, 28), .1)));
+        nt n = nt_input_ref(NT_F32, 5, n5, q->n), y = guards(nt_concat(2, (nt[]){ap, ar}, 0), nt_input(NT_F32, 2, (int64_t[]){2 * B, 6}, q->g), n), D = critic_net(y), W = nt_input(NT_F32, 5, w5, w), crit, lossc = critic_loss(nt_detach(y), n, W, brake, &crit);
         nt pull = nt_sum_all(nt_mul(part(W, 0, B), softplus(part(D, 0, B))));
-        nt crit = nt_muls(nt_add(nt_sum_all(nt_mul(part(W, 0, B), softplus(nt_neg(part(D1, 0, B))))), nt_sum_all(nt_mul(part(W, B, B), softplus(part(D1, B, B))))), .5);
-        nt lossc = nt_add(crit, nt_muls(nt_sum_all(nt_mul(W, nt_square(nt_muls(nt_sub(D2, D1), 10)))), brake * .5));
         /* the locks */
         nt ad = nt_input_ref(NT_F32, 5, s5, q->ad), l1 = noR ? nt_const(0) : nt_mean_all(lock_r(ap, nt_input_ref(NT_F32, 5, s5, q->c0), &R)), l2 = nt_mean_all(lock_turn(ap, ad, tn)), l3 = nt_mean_all(lock_gap(ap, nt_input_ref(NT_F32, 5, s5, q->gap)));
         /* the anchor: the ordinary training on the real patches */
@@ -440,22 +554,21 @@ static int cmd_tune(void)
                     nt_input(NT_F32, 2, (int64_t[]){B, MAXSTY}, q->r.ss), nt_input(NT_F32, 2, (int64_t[]){B, MAXSTY}, q->r.sc));
         nt anc = nt_mean_all(nt_div(nt_sum(nt_mul(nt_square(nt_sub(v, nt_sub(nt_mul(a, e), nt_mul(s, rx)))), rw), 30, 0), nt_adds(nt_sum(rw, 30, 0), 1)));
         nt rest = nt_add(anc, nt_add(nt_muls(l1, LOCKW[0]), nt_add(nt_muls(l2, LOCKW[1]), nt_muls(l3, LOCKW[2])))), loss = nt_add(rest, nt_mul(pull, nt_input(NT_F32, 0, nullptr, &lam)));
-        nt_grad(loss, NP.n, NP.p, g), nt_grad(lossc, CN.n, CN.p, gc);
-        nt gg = nt_const(0), gk = nt_const(0);
+        nt_grad(loss, NP.n, NP.p, g);
+        nt gg = nt_const(0);
         for (int i = 0; i < NP.n; i++) gg = nt_add(gg, nt_sum_all(nt_square(g[i])));
-        for (int i = 0; i < CN.n; i++) gk = nt_add(gk, nt_sum_all(nt_square(gc[i])));
-        gg = nt_sqrt(gg), gk = nt_sqrt(gk);
-        nt sg = nt_min(nt_const(1), nt_recip(nt_adds(gg, 1e-6))), sk = nt_min(nt_const(1), nt_recip(nt_adds(gk, 1e-6)));
+        gg = nt_sqrt(gg);
+        nt sg = nt_min(nt_const(1), nt_recip(nt_adds(gg, 1e-6)));
         for (int i = 0; i < NP.n; i++) g[i] = nt_mul(g[i], sg);
-        for (int i = 0; i < CN.n; i++) gc[i] = nt_mul(gc[i], sk);
-        nt_opt_step(&o, g), nt_opt_step(&oc, gc);
+        nt_opt_step(&o, g), (void)critic_step(lossc, &oc, gc);
         const float dec = at < alone ? 1 : (float)fmin(.999, (1 + (double)(at - alone)) / (10 + (double)(at - alone)));
         nt dc = nt_input(NT_F32, 0, nullptr, &dec);
         for (int i = 0; i < NP.n; i++) nt_assign(ema[i], nt_add(ema[i], nt_mul(nt_sub(NP.p[i], ema[i]), nt_sub(nt_const(1), dc))));
         nt lp = NP.p[NP.n - 2], m1, m2;   /* the last layer's weights */
         const int nl = (int)nt_numel(lp);
         float *g1 = xm((size_t)nl * 8), *g2 = g1 + nl;
-        if (measure) nt_grad(pull, 1, &lp, &m1), nt_grad(rest, 1, &lp, &m2), nt_out(m1, g1), nt_out(m2, g2), nt_out(ap, pics);
+        if (measure) nt_grad(pull, 1, &lp, &m1), nt_grad(rest, 1, &lp, &m2), nt_out(m1, g1), nt_out(m2, g2);
+        if (measure || extra) nt_out(ap, pics);
         nt_out(crit, &lc), nt_out(pull, &lg1), nt_out(l1, &k1), nt_out(l2, &k2), nt_out(l3, &k3), nt_out(anc, &la), nt_out(gg, &gn), nt_out(D, ans);
         nt_step_end();
         if (measure) {
@@ -466,31 +579,48 @@ static int cmd_tune(void)
         }
         if (measure) {
             double u[6] = {0};
-            uint8_t *none = calloc((size_t)PP, 1);
-            if (!none) die("no memory", nullptr);
-            for (int64_t i = 0; i < B; i++) dug(pics + i * PP, q->ad + i * PP, none, u);
-            free(none);
+            uint8_t *zero = calloc((size_t)PP, 1);
+            if (!zero) die("no memory", nullptr);
+            for (int64_t i = 0; i < B; i++) dug(pics + i * PP, q->ad + i * PP, zero, u);
+            free(zero);
             for (int k = 0; k < 6; k++) share[k] += u[k];
         }
         free(g1);
+        /* the critic's own steps, on the store */
+        if (extra) pfor(B, store_put, &(sjob){q, pics}), SO.put += B, SO.n = SO.put < SO.cap ? (int)SO.put : SO.cap;
+        for (int k = 0; k < extra; k++) {
+            float l1 = 0;
+            eb.white = q->n, eb.seed = mix(TR.seed * 131 + (uint64_t)at * 64 + (uint64_t)k), pfor(B, store_get, &eb), weigh(eb.ok, eb.sh, he, we);
+            nt_step_begin();
+            nt nn = nt_input_ref(NT_F32, 5, n5, eb.n), yy = guards(nt_input_ref(NT_F32, 5, n5, eb.y), nt_input(NT_F32, 2, (int64_t[]){2 * B, 6}, eb.g), nn), ce, le = critic_loss(yy, nn, nt_input(NT_F32, 5, w5, we), brake, &ce);
+            (void)critic_step(le, &oc, gc), nt_out(ce, &l1), nt_step_end();
+            sum[7] += l1 / (double)extra;
+        }
         const double tw = now();
         pthread_join(th, nullptr), wait += now() - tw;
         if (!(lc < 1e6f) || !(la < 1e6f) || !(gn < 1e30f)) die("the loss blew up", nullptr);
         for (int64_t j = 0; j < 2 * B * C3; j++) if (w[j] > 0) sw[nsw++] = (tsw){ans[j], w[j], j < B * C3};
+        double both[2] = {0};
+        for (int64_t j = 0; j < 2 * B * C3; j++) { both[j / (B * C3)] += w[j]; if (q->sh[j] >= .95f) firm[j / (B * C3)] += w[j]; }
+        nfirm++;
+        for (int64_t i = 0; i < B; i++) off += q->off[i] / (double)B;
+        none = both[0] > 0 && both[1] > 0 ? 0 : none + 1;
+        if (none == 200) die("for 200 steps the critic had no places of both kinds to compare: masked ground, or shares of papyrus that never meet", nullptr);
         const float v1[8] = {lc, lg1, k1, k2, k3, la, gn, 0};
         for (int k = 0; k < 7; k++) sum[k] += v1[k];
         cnt++;
         if (cnt == say || last) {
             const double ms = (now() - tl) * 1e3 / cnt;
             char m[320];
-            for (int k = 0; k < 7; k++) sum[k] /= cnt;
-            snprintf(m, sizeof m, "%lld\t%.4f\t%.3f\t%.4f\t%.3f\t%.4f\t%.5f\t%.4f\t%.2e\t%.2f\t%.0f\t%.0f", (long long)at + 1, sum[0], tauc(sw, nsw), sum[1], sum[2], sum[3], sum[4], sum[5], (double)(at < alone ? 0 : held[0]), sum[6], ms, wait * 1e3 / cnt);
+            for (int k = 0; k < 8; k++) sum[k] /= cnt;
+            snprintf(m, sizeof m, "%lld\t%.4f\t%.3f\t%.4f\t%.3f\t%.4f\t%.5f\t%.4f\t%.2e\t%.2f\t%.0f\t%.0f\t%.4f", (long long)at + 1, sum[0], tauc(sw, nsw), sum[1], sum[2], sum[3], sum[4], sum[5], (double)(at < alone ? 0 : held[0]), sum[6], ms, wait * 1e3 / cnt, sum[7]);
             printf("%s\n", m), fprintf(L, "%s\n", m), fflush(L), fflush(stdout);
             memset(sum, 0, sizeof sum), nsw = 0, cnt = 0, tl = now(), wait = 0;
         }
         if (share[4] > 0 && ((at + 1) % (5 * gauge) == 0 || last)) {
-            char m[200];
-            snprintf(m, sizeof m, "# step %lld: papyrus in ours, painted %.3f, drawn %.3f; where the drawing is solid %.3f, %.3f", (long long)at + 1, share[0] / share[4], share[1] / share[4], share[2] / (share[5] + 1e-9), share[3] / (share[5] + 1e-9));
+            char m[400];
+            snprintf(m, sizeof m, "# step %lld: papyrus in ours, painted %.3f, drawn %.3f; where the drawing is solid %.3f, %.3f; solid places have %.2f of the critic's weight in ours, %.2f in real ones; a real patch differs by %.3f from ours beside it", (long long)at + 1, share[0] / share[4], share[1] / share[4], share[2] / (share[5] + 1e-9), share[3] / (share[5] + 1e-9), firm[0] / (double)nfirm, firm[1] / (double)nfirm, off / (double)nfirm);
+            firm[0] = firm[1] = off = 0, nfirm = 0;
             printf("%s\n", m), fprintf(L, "%s\n", m), fflush(L), fflush(stdout), memset(share, 0, sizeof share);
         }
         if ((at + 1) % every == 0 || last) { if (nt_save_opt(st, &o)) die("cannot write", st); net_save(of, ema, at + 1), tl = now(); }

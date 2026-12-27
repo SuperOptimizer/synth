@@ -116,11 +116,26 @@ so it could mend none of that. The user's decision: more weight on painting; the
 **What is new**
 
 - *R much coarser:* s is drawn evenly in its logarithm from 1.2 to 10 voxels (.09 mm), one net for the whole range. One patch in eight gets no R at all.
-- *The turn of the sheets as a second input:* cos and sin of 2 pi ph, and where they are known. For real boxes from WSM v3's reading, where its overlapping cubes agree; for ours from the labels. Left out for a quarter of the patches; which way it counts is drawn by chance.
+- *The turn of the sheets as a second input:* cos and sin of 2 pi ph, and where they are known. For real boxes from WSM v3's reading, where its overlapping cubes agree; for ours from the labels. Left out for a quarter of the patches. It always grows outwards, in real boxes as in ours, so the net can tell the written side from the other.
   v3 only says where sheets lie in the painter's pictures; no unrolling net learns from it.
 - *The noisy end counts more.* With even angles all that is wide is settled in the first of 8 steps, before the net has seen anything of it, and comes out as a mean. Every other patch now has 8 times the noise, and in use the noise falls by the same factor each step.
 - *Patches of 128^3, eight a step.* The net is the same (26.9 M).
+- *How coarse in use:* what breaks our nets lies between 40 and 160 um (docs/next.md, "what in the look?"). A blur of s voxels leaves half of a wave of 5.3 s: at s 1.5, the first painter's, all of 80 to 160 um went through; at s 6 a twelfth of the waves of 160 um is left. So s 6 is where the choice begins.
+- *The two levels of a scan, mended at step 7,000.* Air is the lower peak of its smoothed histogram, papyrus the middle of what is over half way. Before, air was the lowest .3 %, which for ten of the new reconstructions was the smeared rim of masked ground: 1 to 7 instead of 41 to 48. Masked ground (blocks of 4^3 that are 0 throughout, and those beside them) is out of it; a lone 0 is dark air.
+  By this rule solid ground, smoothed by 6 voxels, lies at 1.07 of the way from air to papyrus (51 scans, four of five within 1.03 to 1.16). The drawing's own line `grey` names papyrus without a pore, and its solid ground lies at .87 by it: the painter was told that solid papyrus is a sixth too thin. Its papyrus now counts as .81 of the way.
+- *Out of the data:* 20 of the 517 boxes, looked at one by one: the scroll's case, foam packing, bare air, a masked corner with nothing but noise.
 - *Data:* `data/painter.tsv` with 12 boxes a scan, the newest reconstruction where there is one, no copy coded coarser than q 2. Boxes 1 to 9 of a scan train, 10 to 12 only judge.
+
+**Seen on the way (step 15,000 of 45,000):** a solid real place, painted from its own R and turn, against itself.
+
+| | real | s 2 | s 5 | s 10 |
+|---|---|---|---|---|
+| power at 19 to 178 um, four bands | 1 | .90 to 1.09 | .86 to .99 | .91 to 1.01 |
+| a streak's likeness with itself 8 and 16 voxels on | .22, .20 | .21, .20 | .18, .14 | .14, .11 |
+| layers over 45 degrees off the sheet | 28 % | 23 % | 8 % | 7 % |
+
+- *Steps:* 16 of second order (`--order 2`). By 8, 16, 32 steps of first order detail of 19 to 90 um has .5, .7, .8 of its power; by 12 and 16 of second order .9 to 1.0.
+- *Streaks break off too soon and layers follow the sheet too well where R is coarse.* Both get better with training so far (at s 5, step 9,000: .16, .12). The error by noise level is the same on the 40 most solid boxes as on all, so no noise level is taught too little for solid ground.
 
 **How it is judged,** on rolls and boxes no painter was trained or tuned on; s = 3, 6, 10 and no R at all. Which s, how many steps and how firmly the turn is followed is chosen on tuning rolls, once, before the judging rolls are painted.
 
@@ -141,7 +156,8 @@ so it could mend none of that. The user's decision: more weight on painting; the
 `data/painter.tsv` is drawn anew. Of the scans of 7.9 to 10.5 um, 18 are read in their new reconstruction (vctomo), 17 of them for the first time: it holds more of what is really there (PHerc0814 against its own 2.4 um scan: .56 instead of .43 of the waves of 19 to 23 um, .86 instead of .77 of those of 27 to 31 um). The old versions of these scans are out of the list.
 
 - **12 boxes a scan instead of 6.** Ranks 1 to 9 are for training. **Ranks 10 to 12 are only for judging:** critics read them, no painter trains on them.
-- **Places by chance** (`tools/places.py`): over the scan's whole height below its reserved third, at most one box a stretch of 1024 voxels, taken if a quarter of it is papyrus. So solid and loose ground come as often as the scrolls have them. The wrapped pieces and PHercMAN5 keep their 6 boxes picked by eye.
+- **Places by chance** (`tools/places.py`): over the scan's whole height below its reserved third, at most one box a stretch of 1024 voxels, taken if a quarter of it is papyrus (from now on: three tenths of what is not masked). So solid and loose ground come as often as the scrolls have them. The wrapped pieces and PHercMAN5 keep their 6 boxes picked by eye.
+- **20 of the 517 boxes are struck out,** 10 for training and 10 for judging, found by looking at all of them: the scroll's case, foam packing, bare air, or a masked corner with noise. Case and foam are as bright as papyrus, so the share alone let them through. What finds them once the turns are read: v3 sure of its sheets in under a fifth of the box. The other rows keep rank and order, so some scans have gaps in their ranks: 402 boxes train, 95 judge.
 - **Never a coarse copy:** `--best` takes a scan raw where it is open and else a volcomp copy of q 2 or finer; it refuses q 8. The new reconstructions are copies of q 2.
 - Single voxels of 0 in gaps and rims (1 to 3 %) are the new reconstruction's own, not the outside of the scan.
 - `tools/ground.py`, `packs.py` and `pressed.py` read the raw scans of rank 1 in this list; their figures so far are from the list before (9517a55) and its old scans.
@@ -173,6 +189,16 @@ Papyrus of the other 30 under such a scanner (`SCROLL:SCANNER`) would be a guess
 
 **So the painting is what costs, not the training.** Ways out, cheapest first: only the share of boxes that a 2.4 um scanner is to have made (a quarter, say); 4 steps in place of 8, if the likeness holds; boxes of 512^3; a net taught to do
 it in one or two steps, which is work of its own.
+
+**Reckoned anew with the second painter (27 December 2026), a box of 1088^3 at 2.4 um for the winding net:**
+
+| way | time a box on a 5090 | 200 boxes | what it gives |
+|---|---|---|---|
+| painted at 9.6 um (272^3) and enlarged, as a real coarse scan is | 5 s | 17 min, $.15 | the look of a scan of 8 to 10.5 um: all looks but ten |
+| the same, and below 40 um the drawing's own detail at 2.4 um | 5 s and the mixing | the same | a stand-in for a 2.4 um scanner. What our nets slide on lies between 40 and 160 um, and that part is painted. Detail finer than 40 um is drawn, not real |
+| a painter of its own at 2.4 um, 12 steps of second order, 27 tiles of 384^3 (1.19 times the voxels) | 5 min | 17 h, $8.50 | the real thing for the nine scrolls that have such a scan; its training is 2 to 4 hours more, $1 to $2 |
+
+Measured: 370 to 405 s a billion voxels at 12 steps beside a training that takes half the card, so about 190 with the card alone; tiles of 256 on a box of 320^3 cost 3.7 times that. 384^3 takes some 11 GB. *So the 9.6 um painter is of use at 2.4 um, and first:* most looks need nothing else, and the mixture can be tried before anything is trained.
 
 **To settle first:** how wide R smooths. 1.5 voxels are 14 um at 9.6 um and 3.6 um at 2.4. The renderer draws fibres and cells at 2.4 um itself, so with 1.5 voxels the painter would only add grain and must trust the drawn fibres; with 6 it would
 draw the fibres anew. Training draws the width from 1.2 to 3 voxels; for 2.4 um that should be 1.2 to 8, and the likeness test on 24 boxes says which is best.

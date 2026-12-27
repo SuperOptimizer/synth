@@ -365,45 +365,107 @@ static void turn_at(const int8_t *t, const int64_t n[3], const int64_t e[3], flo
     if (q < 63.5f || l < .4f * q) { o[0] = o[1] = o[2] = 0; return; }
     o[0] = c / 127 / l, o[1] = s / 127 / l, o[2] = 1;
 }
-/* the greys of air and papyrus, from a histogram of the smoothed picture (so that noise does not widen it): Otsu's cut; papyrus: the median above it; air: the lowest three thousandths, which is air also
-   where a packed box has little of it */
-static void greys(const int64_t h[256], double *air, double *pap)
+/* The levels of air and papyrus of one scan, from its boxes' histogram, smoothed so that noise does not widen it. Air: the peak in the lower half, if it stands clear; packed scans have none, there it is a little (.15) above the lowest .3 %.
+   Papyrus: the middle of what is over half way. By this rule solid ground, smoothed by 6 voxels, lies at 1.07 in the middle of 51 scans, 1.03 to 1.16 in four of five. (Until step 7,000 of the second painter air was the lowest .3 %, and that came
+   out at 1 to 7 for ten of the new reconstructions, where it lies at 41 to 48) */
+static int half(const double *h, double from)   /* the middle of a histogram's part above `from` */
 {
-    double w = 0, m = 0, W = 0, M = 0, best = -1;
-    int t = 128, i;
-    for (i = 1; i < 256; i++) W += (double)h[i], M += (double)h[i] * i;
-    for (i = 1; i < 256; i++) {
-        w += (double)h[i], m += (double)h[i] * i;
+    double n = 0, c = 0;
+    int i, a = (int)floor(from) + 1;
+    for (i = a; i < 256; i++) n += h[i];
+    for (i = a; i < 255 && (c += h[i]) * 2 < n; i++);
+    return i;
+}
+static void greys(const int64_t h0[256], double *air, double *pap)
+{
+    double h[256], g[256], w = 0, m = 0, W = 0, M = 0, best = -1, c = 0;
+    int t = 128, e, i, k = -1;
+    for (i = 0; i < 256; i++) h[i] = (double)h0[i], W += h[i], M += h[i] * i;
+    for (i = 0; i < 256; i++) {
+        double a = 0, b = 0;
+        for (int j = -6; j <= 6; j++) if (i + j >= 0 && i + j < 256) { const double q = exp(-j * j / 8.); a += q * h[i + j], b += q; }
+        g[i] = a / b;
+    }
+    for (i = 0; i < 256; i++) {   /* Otsu's cut, to begin with */
+        w += h[i], m += h[i] * i;
         if (w <= 0 || w >= W) continue;
         const double d = M / W * w - m, v = d * d / (w * (W - w));
         if (v > best) best = v, t = i;
     }
-    double c = 0, n = 0;
-    for (i = 1; i < 255 && (c += (double)h[i]) < .003 * W; i++);
-    *air = i;
-    for (i = t + 1; i < 256; i++) n += (double)h[i];
-    for (c = 0, i = t + 1; i < 255 && (c += (double)h[i]) * 2 < n; i++);
-    *pap = i > *air + 10 ? i : *air + 10;
+    for (e = 0; e < 255 && (c += h[e]) < .003 * W; e++);
+    double p = half(h, t), a = e + .15 * (p - e);
+    for (i = e + 2 > 3 ? e + 2 : 3; i < e + (p - e) / 2; i++) {
+        int top = 1;
+        for (int j = -3; j <= 3; j++) if (i + j < 256 && g[i + j] > g[i]) top = 0;
+        if (top && (k < 0 || g[i] > g[k])) k = i;
+    }
+    if (k > 0) {
+        double low = g[k];
+        for (i = k; i < p; i++) if (g[i] < low) low = g[i];
+        if (low < .6 * g[k]) a = k;
+    }
+    for (i = 0; i < 4; i++) p = half(h, (a + p) / 2);
+    *air = a, *pap = p > a + 10 ? p : a + 10;
 }
-static void hist_add(const uint8_t *u, const int64_t n[3], int64_t h[256])   /* of the middle of a box, up to 160^3, smoothed by 1.5 voxels */
+/* A drawn box's two levels, brought to the same rule. The drawing says its grey of air and of papyrus without a pore (`grey AIR PAPYRUS`), and its solid ground, smoothed by 6 voxels, lies at .87 of the way: FULL puts that where solid ground lies in
+   real scans. With the drawing's own levels the net was told that solid papyrus is a sixth too thin, and filled it with holes. */
+static const double FULL = .81;
+static int drawn_greys(const char *text, double *air, double *pap)
+{
+    const char *l = strstr(text, "grey ");
+    double p;
+    if (!l || sscanf(l, "grey %lf %lf", air, &p) != 2 || p <= *air) return 0;
+    *pap = *air + (NP.n && !NP.T ? 1 : FULL) * (p - *air);   /* (the first painters' nets learned with other levels: as they were) */
+    return 1;
+}
+/* What is masked in a scan, block by block (4^3 voxels) over the window lo .. hi of a box: blocks that are 0 throughout, and `grow` blocks next to them. A lone 0 is air as dark as the scale goes: the new reconstructions cut it off there, up to a
+   twelfth of the dark voxels. bo: the first block, bn: how many */
+enum { BK = 4 };
+static uint8_t *blank(const uint8_t *u, const int64_t n[3], const int64_t lo[3], const int64_t hi[3], int grow, int64_t bo[3], int64_t bn[3])
+{
+    for (int d = 0; d < 3; d++) {
+        int64_t a = (lo[d] < 0 ? 0 : lo[d]) / BK - grow, b = ((hi[d] > n[d] ? n[d] : hi[d]) - 1) / BK + grow;
+        const int64_t e = (n[d] - 1) / BK;
+        bo[d] = a < 0 ? 0 : a, bn[d] = (b > e ? e : b) - bo[d] + 1;
+    }
+    const size_t N = (size_t)(bn[0] * bn[1] * bn[2]);
+    uint8_t *m = xm(N), *t = xm(N);
+    for (int64_t z = 0, i = 0; z < bn[0]; z++) for (int64_t y = 0; y < bn[1]; y++) for (int64_t x = 0; x < bn[2]; x++, i++) {
+        const int64_t z0 = (z + bo[0]) * BK, y0 = (y + bo[1]) * BK, x0 = (x + bo[2]) * BK;
+        int any = 0;
+        for (int64_t c = z0; c < z0 + BK && c < n[0] && !any; c++) for (int64_t b = y0; b < y0 + BK && b < n[1] && !any; b++) for (int64_t a = x0; a < x0 + BK && a < n[2]; a++) any |= u[(c * n[1] + b) * n[2] + a];
+        m[i] = !any;
+    }
+    const int64_t st[3] = {bn[1] * bn[2], bn[2], 1};
+    for (int g = 0; g < grow; g++) for (int d = 0; d < 3; d++) {
+        memcpy(t, m, N);
+        for (int64_t i = 0; i < (int64_t)N; i++) if (!t[i]) { const int64_t k = i / st[d] % bn[d]; m[i] = (k > 0 && t[i - st[d]]) || (k + 1 < bn[d] && t[i + st[d]]); }
+    }
+    free(t);
+    return m;
+}
+static void hist_add(const uint8_t *u, const int64_t n[3], int64_t h[256])   /* of the middle of a box, up to 160^3, smoothed by 1.5 voxels; without what is masked and what the smoothing mixes with it */
 {
     int64_t m[3], o[3];
     for (int d = 0; d < 3; d++) m[d] = n[d] < 160 ? n[d] : 160, o[d] = (n[d] - m[d]) / 2;
     const size_t N = (size_t)(m[0] * m[1] * m[2]);
     float *a = xm(N * 4), *t = xm(N * 4);
-    uint8_t *z = xm(N);
-    for (int64_t i = 0, k = 0; k < m[0]; k++) for (int64_t y = 0; y < m[1]; y++) for (int64_t x = 0; x < m[2]; x++, i++) a[i] = z[i] = u[((k + o[0]) * n[1] + y + o[1]) * n[2] + x + o[2]];
+    int64_t hi[3] = {o[0] + m[0], o[1] + m[1], o[2] + m[2]}, bo[3], bn[3];
+    uint8_t *z = xm(N), *bl = blank(u, n, o, hi, 2, bo, bn);
+    for (int64_t i = 0, k = 0; k < m[0]; k++) for (int64_t y = 0; y < m[1]; y++) for (int64_t x = 0; x < m[2]; x++, i++) {
+        a[i] = u[((k + o[0]) * n[1] + y + o[1]) * n[2] + x + o[2]];
+        z[i] = !bl[(((k + o[0]) / BK - bo[0]) * bn[1] + (y + o[1]) / BK - bo[1]) * bn[2] + (x + o[2]) / BK - bo[2]];
+    }
     smooth(&a, &t, m, 1.5, 1);
     for (size_t i = 0; i < N; i++) if (z[i]) h[(int)(a[i] + .5f)]++;
-    free(a), free(t), free(z);
+    free(a), free(t), free(z), free(bl);
 }
 static void box_greys(const box *b, double *air, double *pap)
 {
     double v[3];
     const char *g = opt("--grey", nullptr);
     if (g && sscanf(g, "%lf,%lf", v, v + 1) == 2) { *air = v[0], *pap = v[1]; return; }
-    const char *l = strstr(b->text, "grey ");   /* the renderer's own, if it says so: the same in every box of a scroll */
-    if (l && sscanf(l, "grey %lf %lf", air, pap) == 2) return;
+    if (drawn_greys(b->text, air, pap)) return;   /* the renderer's own, if it says so: the same in every box of a scroll */
     int64_t h[256] = {0};
     hist_add(b->ct, b->n, h);
     greys(h, air, pap);
@@ -426,11 +488,23 @@ static inline float qg(uint64_t b) { const int i = (int)(b & 4095); return QT[i]
 typedef struct { uint8_t *u; const int8_t *t; int64_t n[3]; int s, c; double air, pap, wt; } vol;   /* t: the turn, as in box; wt: the share of the patches cut from it */
 static struct { vol *v; int n; double tot; } DV;
 static struct { int B, P, codec; double s0, s1, noR, noT; uint64_t seed; } TR;   /* s0, s1: R's blur; noR, noT: the shares of patches without R, without the turn */
-typedef struct { float *x, *c, *w, *e, *t, *rp, *ss, *sc; int64_t step; int *vol; uint8_t *bad; } batch;   /* vol, bad: if there, which box each sample came from, and its masked voxels */
+typedef struct { float *x, *c, *w, *e, *t, *rp, *ss, *sc; int64_t step; int *vol; uint8_t *bad; int64_t (*at)[3]; } batch;   /* if there: bad, each sample's voxels of grey 0; vol and at, given: which box each is cut from, and where */
 typedef struct { batch *b; } bjob;
 /* The scans on the server are coded with loss in cubes of 16^3, and at the cubes' faces the grey jumps by some 2 more than elsewhere. Voxels on a face do not count in the loss, so the net never learns to
    draw them (a box begins on a face: realbox.py's do) */
 static uint8_t CF[1 << 14];
+static void ahead(const uint8_t *u, const int64_t n[3], const int64_t lo[3], const int64_t hi[3], int f, int vols)   /* the window's pages of mapped volumes asked for at once, not one by one as they are touched: boxes that do not all fit into memory */
+{
+#ifdef MADV_WILLNEED
+    const int64_t X = n[2] / f, Y = n[1] / f, Z = n[0] / f, z1 = (hi[0] > n[0] ? n[0] : hi[0]) / f, y0 = (lo[1] < 0 ? 0 : lo[1]) / f, y1 = (hi[1] > n[1] ? n[1] : hi[1]) / f;
+    for (int v = 0; v < vols; v++) for (int64_t z = (lo[0] < 0 ? 0 : lo[0]) / f; z < z1; z++) {
+        const uintptr_t a = (uintptr_t)(u + ((v * Z + z) * Y + y0) * X), b = a & ~(uintptr_t)4095;
+        madvise((void *)b, (size_t)(a - b) + (size_t)((y1 - y0) * X), MADV_WILLNEED);
+    }
+#else
+    (void)u, (void)n, (void)lo, (void)hi, (void)f, (void)vols;
+#endif
+}
 static void sample(void *cx, int64_t i)   /* sample i of a step: a function of (seed, step, i) */
 {
     batch *b = ((bjob *)cx)->b;
@@ -440,9 +514,10 @@ static void sample(void *cx, int64_t i)   /* sample i of a step: a function of (
     int q = 0;
     while (q + 1 < DV.n && (pick -= DV.v[q].wt) > 0) q++;
     const vol *v = &DV.v[q];
-    if (b->vol) b->vol[i] = q;
+    if (b->vol) v = &DV.v[b->vol[i]];
     int64_t o[3];
     for (int d = 0; d < 3; d++) o[d] = (int64_t)(ru(&r) * (double)(v->n[d] - P + 1));
+    if (b->vol) memcpy(o, b->at[i], sizeof o);
     const int fz = ru(&r) < .5, fy = ru(&r) < .5, fx = ru(&r) < .5, sw = ru(&r) < .5;   /* mirrored, and y with x; z stays z: scanners and scrolls tell it apart */
     /* R, wider than it is used: blur, curve, gain, offset, a slow change of gain from corner to corner. A wide blur leaves a faint picture, so its noise is less too */
     rpar R = {TR.s0 * pow(TR.s1 / TR.s0, ru(&r)), 6 * ru(&r), .2 * pow(ru(&r), 1.5)};
@@ -454,16 +529,23 @@ static void sample(void *cx, int64_t i)   /* sample i of a step: a function of (
     float *a = xm((size_t)N * 4), *t = xm((size_t)N * 4), *x = b->x + i * PP, *w = b->w + i * PP, *c = b->c + i * PP, *tn = b->t + i * PP * TCH;
     if (noT) memset(tn, 0, (size_t)PP * TCH * 4);
     const float air = (float)v->air, k = (float)(1 / (v->pap - v->air));
+    int64_t lo[3], hi[3], bo[3], bn[3];
+    for (int d = 0; d < 3; d++) lo[d] = o[d] - M, hi[d] = lo[d] + Q;
+    ahead(v->u, v->n, lo, hi, 1, 1);
+    if (!noT) ahead((const uint8_t *)v->t, v->n, o, (int64_t[]){o[0] + P, o[1] + P, o[2] + P}, 2, 3);
+    uint8_t *bl = blank(v->u, v->n, lo, hi, 1, bo, bn);
     for (int z = 0; z < Q; z++) for (int y = 0; y < Q; y++) for (int xx = 0; xx < Q; xx++) {
         int64_t e[3] = {fz ? Q - 1 - z : z, fy ? Q - 1 - y : y, fx ? Q - 1 - xx : xx};
         if (sw) { const int64_t m = e[1]; e[1] = e[2], e[2] = m; }
         for (int d = 0; d < 3; d++) { e[d] += o[d] - M; e[d] = e[d] < 0 ? 0 : e[d] >= v->n[d] ? v->n[d] - 1 : e[d]; }
         const uint8_t g = v->u[(e[0] * v->n[1] + e[1]) * v->n[2] + e[2]];
-        const float s = g ? ((float)g - air) * k : 0;
+        const int no = bl[((e[0] / BK - bo[0]) * bn[1] + e[1] / BK - bo[1]) * bn[2] + e[2] / BK - bo[2]];
+        const float s = no ? 0 : ((float)g - air) * k;
         a[((int64_t)z * Q + y) * Q + xx] = s;
         const int zz = z - M, yy = y - M, x2 = xx - M;
-        if ((unsigned)zz < (unsigned)P && (unsigned)yy < (unsigned)P && (unsigned)x2 < (unsigned)P) { const int64_t j = ((int64_t)zz * P + yy) * P + x2; x[j] = x_of(s), w[j] = g && !(CF[e[0]] | CF[e[1]] | CF[e[2]]); if (b->bad) b->bad[i * PP + j] = !g; if (!noT) { float q3[TCH]; turn_at(v->t, v->n, e, q3); tn[j] = q3[0], tn[PP + j] = q3[1], tn[2 * PP + j] = q3[2]; } }
+        if ((unsigned)zz < (unsigned)P && (unsigned)yy < (unsigned)P && (unsigned)x2 < (unsigned)P) { const int64_t j = ((int64_t)zz * P + yy) * P + x2; x[j] = x_of(s), w[j] = !no && !(CF[e[0]] | CF[e[1]] | CF[e[2]]); if (b->bad) b->bad[i * PP + j] = (uint8_t)no; if (!noT) { float q3[TCH]; turn_at(v->t, v->n, e, q3); tn[j] = q3[0], tn[PP + j] = q3[1], tn[2 * PP + j] = q3[2]; } }
     }
+    free(bl);
     const float gain = (float)exp(.12 * rn(&r)), off = (float)(.06 * rn(&r));
     float cn[8]; const float am = (float)(.15 * ru(&r));
     for (int j = 0; j < 8; j++) cn[j] = 1 + am * (float)rn(&r);
@@ -806,7 +888,8 @@ static uint8_t *paint_box(const box *b, const char *style, uint64_t seed)
         }
     }
     uint8_t *u = xm((size_t)N);
-    for (int64_t i = 0; i < N; i++) { const double g = oa + a_of(sum[i]) * (op - oa); u[i] = b->ct[i] ? (uint8_t)(g < 1 ? 1 : g > 255 ? 255 : lrint(g)) : 0; }
+    const double dark = ic >= 0 && strstr(ST.c[ic].nm, "vctomo") ? 0 : 1;   /* the new reconstructions cut dark air off at 0, the old scans keep 0 for what is masked */
+    for (int64_t i = 0; i < N; i++) { const double g = oa + a_of(sum[i]) * (op - oa); u[i] = b->ct[i] ? (uint8_t)(g < dark ? dark : g > 255 ? 255 : lrint(g)) : 0; }
     nt_host_free(x), nt_host_free(c), nt_host_free(y), nt_host_free(x0), nt_host_free(y0), nt_host_free(tn), free(rp), free(fr), free(bs), free(bc), free(sum), free(W), free(o), free(a), free(t);
     TM.tiles += (double)m, TM.vox += (double)N, TM.all += now() - T0;
     return u;

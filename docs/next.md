@@ -604,6 +604,16 @@ Order: `simple`, `frayed`, `old`, `painted`, each as soon as its boxes are there
         - `rf40` does not, `rf80` or `rf160` do: the build inside a sheet, layers, splits, pith and holes, 40 to 160 um; the present painter hands that through unchanged, by design.
         - `rc160` or `rc320` carry it: shades as broad as a turn and more.
         - `rcX` and `rfX` both carry it at one cut: either half is enough. Neither does: it takes both together, how layers and fibres hang together at one place.
+    - **Result (27 December 2026, 04:06 UTC): it lies between 40 and 160 um, the build inside a sheet.** Wrong on the 1,831 ways, % (D 4.6, R 26.0; v3 .7 and .0):
+
+        | parted at | 40 um | 80 | 160 | 320 |
+        |---|---|---|---|---|
+        | real coarse part, our fine part | **25.2 +- 4.0** | 15.2 +- 2.5 | 5.0 +- 1.1 | 3.6 +- 1.0 |
+        | our coarse part, real fine part | 4.1 +- 1.3 | 7.5 +- 1.0 | 18.5 +- 3.0 | **22.9 +- 3.7** |
+
+        *What it is not:* detail finer than 40 um and shades broader than 160 um do nothing. Greys do nothing either way (`dhist` 4.9 +- 1.1, `rhist` 25.0 +- 4.4). The power by direction and wavelength is about half of it (`dspec` 14.0 +- 3.6, `rspec` 12.3 +- 2.2; with the greys 14.4 and 12.5); the rest is how layers and pores hang together.
+        `proof-1` says the same (25.3, 15.8, 8.0, 6.4; 6.0, 7.4, 20.8, 26.4). v3 stays under 3 % on all fourteen sets, at most 2.2 points over D, so all of them count.
+        *So:* the painter must redraw what lies between 40 and 160 um, and take no more of it from the drawing than where sheets are: a blur of 6 voxels or more (docs/painter.md).
     - It picks what is worked on first, and decides nothing else.
 - **the two nets that decide on the painter, and cells of 8** (arms; written 27 December 2026, 03:25 UTC, before a box for them is drawn; with the coordinator)
     - *Three arms,* each 20,000 steps on from `blurm-1`, batch 2, the same 192 boxes of 256^3 in the same order, layers leading off as strongly as real ones do as far as the dial allows: `plain` on the drawn boxes, `painted` on the same boxes painted (by the painter as trained or as tuned by the critic, whichever wins there), `cell8` on the boxes of whichever of the two did better, with the blocks that see the whole window on cells of 8 voxels instead of 16 (`--cell 8`; the blocks go on from `blurm-1`, only the ways in and out are new). A cell wider than a sheet may not tell a layer from its sheet; v3's cells are 8.

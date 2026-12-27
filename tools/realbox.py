@@ -79,6 +79,7 @@ def box(z, lv, o, n, out):
     s, v = z.split("/volumes/"); um = float(v.split("-")[1][:-2]) * 2 ** lv
     open(out + "/box.txt", "w").write(f"um {um:.4f}\norg {' '.join(f'{p * um / 1000:.4f}' for p in o)}\nn {' '.join(map(str, n))}\nreal {s}/{v} level {lv}\nat {' '.join(map(str, o))}\n{'source raw' if raw else 'source volcomp' + (f' q {q:g}' if q else '')}\n"); print(out, flush=True)
 def row(r): return f"{r['scroll']}/volumes/{r['volume']}", int(r["level"]), [int(r[k]) for k in "zyx"]
+def newer(r): return r if r.get("ct_volume", "-") == "-" else {**r, "volume": r["ct_volume"], "z": r["cz"], "y": r["cy"], "x": r["cx"]}   # a ladder box in the newer reconstruction, where it has one
 def main():
     a = [v for v in sys.argv[1:] if v not in ("--raw", "--best")]; jobs = 1
     if "--jobs" in a: i = a.index("--jobs"); jobs = int(a[i + 1]); del a[i:i + 2]
@@ -91,12 +92,12 @@ def main():
         with ThreadPoolExecutor(jobs) as e: list(e.map(one, [r for r in table("painter.tsv") if lo <= int(r["rank"]) <= hi and (len(a) == 3 or r["style"] in a[3:])]))
     elif a[:1] == ["ladder"] and len(a) > 1:
         for r in table("ladder.tsv"):
-            if len(a) == 2 or r["name"] in a[2:]: z, lv, o = row(r); box(z, lv, o, [int(r[k]) for k in ("nz", "ny", "nx")], f"{a[1]}/{r['name']}")
+            if len(a) == 2 or r["name"] in a[2:]: z, lv, o = row(newer(r)); box(z, lv, o, [int(r[k]) for k in ("nz", "ny", "nx")], f"{a[1]}/{r['name']}")
     elif a == ["check"]:
         bad = []; P, L, R = table("painter.tsv"), table("ladder.tsv"), table("real.tsv"); lad = {r["scroll"] for r in R if "ladder" in r["use"]}; seal = {r["scroll"] for r in R if r["use"] == "sealed"}
         for r in P:
             z, lv, o = row(r); why = allowed(z, lv, -(-(o[0] + int(r["side"])) // 128) * 128, False) or ("a ladder scroll" if r["scroll"] in lad else None) or ("the sealed scroll" if r["scroll"] in seal else None) or ("off the chunks" if any(v % 128 for v in o) else None); bad += [(z, o, why)] if why else []
-        for r in L: z, lv, o = row(r); why = (None if r["scroll"] in lad else "not a ladder scroll in real.tsv") or allowed(z, lv, -(-(o[0] + int(r["nz"])) // 128) * 128, False) or ("a Grand Prize scroll" if r["scroll"] in GP else None); bad += [(z, o, why)] if why else []
+        for r in L + [newer(r) for r in L if newer(r) is not r]: z, lv, o = row(r); why = (None if r["scroll"] in lad else "not a ladder scroll in real.tsv") or allowed(z, lv, -(-(o[0] + int(r["nz"])) // 128) * 128, False) or ("a Grand Prize scroll" if r["scroll"] in GP else None); bad += [(z, o, why)] if why else []
         for r in R:
             if r["scroll"] == "PHerc0332" or ("ladder" in r["use"] and "paint" in r["use"]) or ("out" in r["use"].split(",")) and "fit" in r["use"].split(","): bad.append((r["scroll"], r["use"]))
         print(f"{len(P)} painter boxes of {len({r['scroll'] for r in P})} scrolls, {len(L)} ladder boxes, {len(R)} scans: {len(bad)} not allowed", *bad, sep="\n"); sys.exit(bool(bad))

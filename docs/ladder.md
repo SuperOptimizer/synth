@@ -74,6 +74,22 @@ Share of pairs wrong, in %, 75 tiles a rung; `distance` in brackets.
 The two pressed rolls are the two hard ones, as meant. Even on loose sheets v3 miscounts the turns between two sheets in a quarter of the pairs or more: that is where most is to be won.
 Not run yet: the old generator's net (`tools/canary.sh` trains it) and the faults a centimetre, which need the box unrolled as a whole.
 
+## Three rungs in the new reconstruction (27 December 2026)
+
+PHerc0139, PHerc0009B and PHerc0814 have a newer reconstruction of the same scan (vctomo). `r1`, `r3` and `r4` were cut from it at the same places, moved by whole voxels only (nothing resampled; what is left over bends by at most half a voxel), and read by three nets beside the old boxes: the copy of quality 8 the ladder was frozen on, and the old scan as it is.
+
+One sheet at 120 voxels, equal turns, the mean of round and along, % wrong:
+
+| | quality 8 | old scan as it is | new |
+|---|---|---|---|
+| WSM v3 on `r1`, `r3`, `r4` | 3.9, 5.7, 16.7 | 3.9, 5.8, 16.0 | 4.1, 5.9, 15.6 |
+| `blurm-1` | 7.7, 19.8, 34.9 | 7.7, 20.3, 35.2 | 7.4, 19.8, 33.7 |
+| `fibre-1` | 9.8, 18.1, 36.0 | 9.7, 18.6, 36.1 | 9.4, 17.7, 35.8 |
+
+- **Quality 8 explains nothing** of what our nets lose on real boxes: without it they are .1 to .5 points worse, not better.
+- **The new reconstruction changes nothing either:** at most 1.3 points for any net on any rung, v3 even with itself by the rule on all three, the order of the nets the same. Single measures move by up to two points (paired errors .3 to .7), up as often as down.
+- **From here on the ladder is read on the new boxes** for these three rungs; `r2` and `r5` stay as they are (their scans have no new reconstruction). `data/ladder.tsv` names the places in both. Scores from before stand on the old boxes; whoever compares across takes a difference under 2 points for none.
+
 ## What was learnt from the boxes on 25 December 2026
 
 `r3-0009B`, `r4-0814` and `r5-0841` were looked at closely after the first two arms had been scored, to find out why the frayed arm loses them. The boxes stay the judge and the rule stays as it is, but **from here on what is built is built knowing this**, so a win on them proves less than it would have; the sealed box below is there for that.

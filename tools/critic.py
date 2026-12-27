@@ -1,5 +1,5 @@
 """critic.py: round src/critic.c (docs/critic.md). Real CT is the painter's (data/painter.tsv), fetched by realbox.py; nothing here is for an unrolling net.
-critic.py deal OUT.list --real DIR.. [--made DIR..] [--folds 4]      a line a box: KIND FOLD SCAN BOXDIR. Folds by whole scrolls; ours: a box's folder is SCAN_sROLL_N, it goes with its scan's scroll, and a roll lies in one fold only
+critic.py deal OUT.list --real DIR.. [--made DIR..] [--folds 4] [--both 1: only scrolls that both sides have]      a line a box: KIND FOLD SCAN BOXDIR. Folds by whole scrolls; ours: a box's folder is SCAN_sROLL_N, it goes with its scan's scroll, and a roll lies in one fold only
     real boxes named in data/critic-leave.txt, with the holder's wall, foam or glue in them, are left out everywhere
 critic.py halves OUT.list --real DIR.. --seed N                      real against real: the scrolls dealt into two kinds by chance
 critic.py scanners OUT.list --real DIR..                             real against real: 9.362 um, 113 keV against 8.640 um, 116 keV
@@ -169,7 +169,9 @@ def main():
     K = int(arg(a, "--folds", 4)); out = left_out(); real = [d for d in arg(a, "--real", [], True) if os.path.basename(d.rstrip("/")) not in out]; made = arg(a, "--made", [], True); f = fold_of(K)
     if a[0] == "deal":
         L = [(0, f(scroll(scan(d))), scan(d), d) for d in real] + [(1, f(scroll(scan(d))), scan(d), d) for d in made]; R = {}
-        for _, k, _, d in L[len(real):]: R.setdefault(re.search(r"_s(\d+)_", os.path.basename(d))[1], set()).add(k)
+        if "--both" in a:   # only scrolls that both kinds show: one that only the real side has would give the kinds away
+            q = [{scroll(l[2]) for l in L if l[0] == k} for k in (0, 1)]; gone = sorted(q[0] ^ q[1]); L = [l for l in L if scroll(l[2]) not in gone]; print("left out, on one side only:", *(gone or ["none"]))
+        for _, k, _, d in [l for l in L if l[0]]: R.setdefault(re.search(r"_s(\d+)_", os.path.basename(d))[1], set()).add(k)
         if any(len(v) > 1 for v in R.values()): sys.exit(f"a roll lies in two folds: {R}")
         write(a[1], L)
     elif a[0] == "halves":

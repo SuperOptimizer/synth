@@ -426,18 +426,30 @@ The user's decision: more weight on painting; the sheets may shift a little; it 
 |---|---|---|---|---|
 | none | 0 | 0 | 0 | 0 |
 | gain 1.12 and offset; detail of a voxel | .002 | 0 | 0 | 0 |
-| every sheet moved by a tenth of a spacing | 5.4 | 0 | 0 | .03 |
-| by a fifth | 16 | .007 | 0 | .8 |
-| by half: sheet and seam have changed places | 38 | **1.6** | 0 | **3.7** |
-| a sheet gone | **51** | .03 | 0 | 0 |
-| a sheet more, between two | **9.6** | .004 | 0 | **1.0** |
-| a clump of .1 mm in a gap | .08 | 0 | 0 | .0026 |
+| every sheet moved by a tenth of a spacing | 5.2 | 0 | 0 | .06 |
+| by a fifth | 15 | .007 | 0 | 1.6 |
+| by half: sheet and seam have changed places | 36 | **1.6** | 0 | **8.1** |
+| a sheet gone | **59** | .03 | 0 | 0 |
+| a sheet more, between two | **10** | .004 | 0 | **2.3** |
+| a clump of .1 mm in a gap | .09 | 0 | 0 | .0065 |
+
+(Measured again at 04:15 UTC, when the drawing's papyrus was put at .81 of the way from its air to its papyrus without a pore, as solid ground lies in the scans: lock 3 weighs twice as much as before, the others as they did.)
 
 *Digging.* Our tuning boxes are far more solid than real ones at random places (55 % against 3 % of places over 95 % papyrus), so the cheapest way to look real would be to dig gaps. Three things stand against it: places are weighed by the share of papyrus in the **drawing** the painter was given, not in what it painted; lock 1 (a tenth of a solid box dug out in holes of some .1 mm costs 6.3 at s 3 and 1.5 at s 6, where the anchor's loss is about .2); and the share of papyrus, painted against drawn, is told every 500 steps, solid places apart (in that box .910 against .996). Lock 2 does not see it, so without any R (`--rs 0`) digging is free.
 
-So at s 3 lock 1 alone holds every sheet, and hardly lets one shift. At s 6 a shift of a fifth costs .8 of lock 1, half a spacing 1.6, a sheet gone 40: there lock 2 is needed. A clump as small as the last row's costs little: it is what crumbs look like.
+*Like against like* (added 03:55 UTC, after the first 630 steps on the first painter, before any fresh critic). There the teacher rose to .85 by itself and fell to about .6 once it pulled, in some 200 steps, while lock 1 went from .29 to .02 and the anchor stayed. But in solid papyrus the painted layers had turned into a curly pattern without a direction, which the eye tells from real papyrus at once. My first thought, that solid ground is so rare among the real patches that the weights leave it out, is **wrong for that run**: the old boxes were picked in packed ground, and solid places had .3 to .45 of the critic's weight (36 patches, counted afterwards). It holds for the new boxes, whose places are taken by chance and are solid in 3 %. So for those each patch of ours meets a real one in the same look with about as much papyrus, the best of 64 places (`--match`); the curls are the first painter's own: its untuned boxes have them just as much (s 3 leaves no layers, and it is not told where the sheets run). Every 500 steps `tune` says how much of the critic's weight lies on solid places.
+
+*A teacher that is outplayed teaches nothing* (04:10 UTC, seen on the tuned boxes, before their fresh critics). The teacher's loss stood at chance (.68 of .69), but tuned and untuned boxes look alike to the eye. So I expect the fresh critics to find little difference: the painter has found what this one critic does not see, and two patches a step are too few for it to learn again. For the second painter the critic takes further steps of its own for each of the painter's (`--extra`), on a store of the last painted patches and the real ones beside them (`--store`), each time under new guards; the store is kept in 8 bits, as boxes are, so nothing finer than a grey can be hidden.
+
+*The two levels must agree on both sides.* Places are weighed so that both kinds count alike at every share of papyrus, and that share is read by the look's two levels: a scan's from its histogram, a drawing's from its line `grey`. In the made-up boxes of the test the two rules put half way 10 greys apart; ours then showed a tenth more papyrus everywhere, the shares never met, and the critic had nothing to learn from. On the scans the painter's rule matches both at solid ground. What tells of it in a run: a loss of 0, or little weight in the line every 500 steps.
+
+*Scrolls that only one side shows* are left out of a judge (`critic.py deal --both 1`): a scroll that only the real boxes have would give the kinds away. So PHerc0172 (7.9 um, outside the painter's range) is out for the painted and the drawn boxes alike.
+
+So at s 3 lock 1 alone holds every sheet, and hardly lets one shift. At s 6 a shift of a fifth costs .8 of lock 1, half a spacing 1.5, a sheet gone 48: there lock 2 is needed. A clump as small as the last row's costs little: it is what crumbs look like.
 
 **Data.** *To tune:* 136 drawn boxes of 192^3 in 34 looks (rolls 201, 204, 207, 210, 213, 214, 217 to 221, 223 to 225) and, for the first painter, three real boxes of each old scan. *To judge:* 68 other drawn boxes of 320^3 (rolls 202, 205, 206, 208, 209, 211, 212, 215) and other real boxes: r4 to r6 of the old scans for the first painter; for the second, ranks 10 to 12 of `data/painter.tsv`, which nothing trains on.
+
+*Lone zeros.* The new reconstructions are cut off at the scale's end: up to .4 % of their voxels are 0, singly, in dark air. Counted as masked ground they left no place for the critic in any new box; the dry run found it (the critic's loss was exactly 0). Masked is now only what lies in blocks of 4^3 that are 0 throughout, and the blocks beside them, as critic.c and the painter's own training have it; `tune` stops if the critic has nothing to compare for 200 steps.
 
 **What counts.** Three kinds of the judging boxes: as drawn, painted by the painter before tuning, painted by the tuned one, at the same R and from the same noise. For each, critics trained afresh in four parts, tested on scrolls and rolls they never saw; solid places first, then all.
 
