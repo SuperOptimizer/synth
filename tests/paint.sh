@@ -44,11 +44,12 @@ X
 ok "the net is told the turn where the labels have it"
 
 # 3. training: runs, learns, goes on where it stopped
-printf 'rank\tscroll\tvolume\tlevel\tum\tstyle\n1\tA\t1-9.362um-1.2m-113keV-masked.zarr\t0\t9.362\tone\n1\tB\t2-8.640um-1.2m-116keV-masked.zarr\t0\t8.64\ttwo\n2\tB\t2-8.640um-1.2m-116keV-masked.zarr\t0\t8.64\ttwo\n1\tB\t3-2.4um-masked.zarr\t0\t2.4\tfine\n' > "$T/list.tsv"
+printf 'rank\tscroll\tvolume\tlevel\tum\tstyle\n1\tZ\t0-9.362um-1.2m-113keV-masked.zarr\t0\t9.362\tnone\n1\tA\t1-9.362um-1.2m-113keV-masked.zarr\t0\t9.362\tone\n1\tB\t2-8.640um-1.2m-116keV-masked.zarr\t0\t8.64\ttwo\n2\tB\t2-8.640um-1.2m-116keV-masked.zarr\t0\t8.64\ttwo\n1\tB\t3-2.4um-masked.zarr\t0\t2.4\tfine\n' > "$T/list.tsv"
 for s in one two; do mkdir -p "$T/d/${s}_r1"; done; cp "$T/a/ct.u8" "$T/a/box.txt" "$T/a/turn.i8" "$T/d/one_r1/"; rm "$T/a/turn.i8"; cp "$T/b/ct.u8" "$T/b/box.txt" "$T/d/two_r1/"
 tr="$P train --list $T/list.tsv --data $T/d --out $T/net --batch 2 --patch 32 --width 8 --lr 3e-3 --warm 5 --say 20 --smax 3 --noR .1"
-$tr --steps 60 | tee "$T/tr.log"; $tr --steps 160 | tee -a "$T/tr.log"
-grep -q 'going on from step 60' "$T/tr.log"; grep -q '2 boxes (1 more in the list are not there), 1 with turns' "$T/tr.log"
+$tr --steps 160 --until 60 | tee "$T/tr.log"; $tr --steps 160 | tee -a "$T/tr.log"
+grep -q 'going on from step 60' "$T/tr.log"; grep -q '2 boxes (2 more in the list are not there), 1 with turns' "$T/tr.log"
+[ "$(head -c 4000 "$T/net/painter.net" | grep -a '^scroll ' | tr -d '\r' | tr '\n' ' ')" = 'scroll Z scroll A scroll B ' ]   # every scroll of the list has its number, also one whose boxes come later
 awk -F'\t' 'NR == 1 { a = $2 } { b = $2 } END { print "loss", a, "->", b; exit !(b < .9 * a) }' "$T/net/loss.tsv"
 $P styles "$T/net/painter.net" | grep -q '^two.*B:8.640um-1.2m-116keV-L0'; ok "the net trains, learns and goes on where it stopped"
 sed 's/\tA\t/\tPHerc0332\t/' "$T/list.tsv" > "$T/bad.tsv"
