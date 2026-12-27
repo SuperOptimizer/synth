@@ -21,6 +21,7 @@ spacing  along the sheets' normal, on the mean of nine lines within 60 um along 
          um (where its correlation has fallen to 1/e)
 shape    lean_10 lean_50 lean_90: the sheets against the z axis, degrees (0: upright); bz_50 bz_90, bs_50 bs_90: bending along z and in the slice, 1/mm over .12 mm; crink: angle between normals .06 mm apart,
          degrees, middle; coh: share of papyrus with one clear direction
+slits    in ground with 75 % papyrus and more within 15 voxels: sl_dark: % darker than half way to air; sl_3: % in dark pieces 3 voxels thick and more; sl_high, sl_long: how thick such a piece is and how long along the sheet, um, middle
 parting  pieces of papyrus between two stretches of air, followed along the sheet, 10 um a step, up to .4 mm: _s in the slice (round the scroll), _z along the axis. pt_split: how often a piece splits in two, a mm; pt_join: how often it joins
          the piece beside it; pt_end: how often it ends in air; pt_thin: share of the way on which it is under 60 um thick (a single layer or less); pt_len: how long such a thin stretch goes on, um; pt_w pt_w90: the pieces' thickness, um.
          At 4.8 um a voxel (from finer boxes) or the box's own: compare only boxes of one size. Air under 6 um does not count. The public copies are coded with loss: what is finer than about 4 voxels is partly gone"""
