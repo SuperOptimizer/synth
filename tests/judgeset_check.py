@@ -11,4 +11,5 @@ for s in R:
 X = {}
 for l in L: X.setdefault((l[0], l[1]), []).append(([float(x) for x in l[4].split(",")], int(l[5]) * .0096))
 apart = lambda p, q: any(a + p[1] <= b + 1e-3 or b + q[1] <= a + 1e-3 for a, b in zip(p[0], q[0])); n = [(r, i) for (s, r), P in X.items() if s == "T" for i, p in enumerate(P) if not all(apart(p, q) for q in P[:i] + X.get(("B", r), []))]
+w = {l.split("\t")[0] for l in open("data/pressed.tsv")}; q = subprocess.run([sys.executable, "tools/rolls.py", "press", "219", "none"], capture_output=True, text=True).stdout; say({l[1] for l in L} <= w and "angle=74" in q and "0.098" in q, "how each roll is pressed lies in data/pressed.tsv and is taken from there")
 say(not n, f"set T: its boxes share no ground with each other nor with B's {n[:3]}"); sys.exit(bad > 0)

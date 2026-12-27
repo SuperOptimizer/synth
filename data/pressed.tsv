@@ -1,0 +1,28 @@
+# how the rolls of data/judgeset.tsv and the held-back ones were pressed: the words for the second crush (tools/rolls.py press). Fixed here, since eight of them were pressed before the rule had its present numbers; a seed that is not here goes by the rule
+seed	words
+201	--most 1.02 --least 0.153 --rigid 6 --yield .5 --iron 3.1 --loads settle=1e-9:steps=60:crinkle=0,side=0.157:angle=37:wedge=-17:ra=0:rb=0:crinkle=0,side=0.086:angle=134:wedge=-16:ra=0:rb=0:crinkle=0,side=0.07:angle=217:ra=20:rb=43:crinkle=0
+202	--most 1.04 --least 0.147 --rigid 6 --yield .5 --iron 3.3 --loads settle=1e-9:steps=100:crinkle=0,shrink=0.034:crinkle=0
+203	--most 1.12 --least 0.156 --rigid 6 --yield .5 --iron 3.7 --loads settle=1e-9:steps=100:crinkle=0,side=0.117:angle=2:wedge=14:ra=0:rb=0:crinkle=0,side=0.031:angle=105:wedge=13:ra=0:rb=0:crinkle=0
+204	--most 1.05 --least 0.149 --rigid 6 --yield .5 --iron 3.2 --loads settle=1e-9:steps=60:crinkle=0,shrink=0.043:crinkle=0,side=0.08:angle=220:ra=17:rb=60:crinkle=0
+205	--most 1.11 --least 0.143 --rigid 6 --yield .5 --iron 3.5 --loads settle=1e-9:steps=60:crinkle=0,side=0.141:angle=112:wedge=-7:ra=0:rb=0:crinkle=0,side=0.070:angle=216:wedge=22:ra=0:rb=0:crinkle=0
+206	--most 1.13 --least 0.168 --rigid 6 --yield .5 --iron 3.3 --loads settle=1e-9:steps=100:crinkle=0,shrink=0.038:crinkle=0
+207	--most 1.06 --least 0.151 --rigid 6 --yield .5 --iron 3.2 --loads settle=1e-9:steps=60:crinkle=0,side=0.064:angle=97:wedge=62:ra=0:rb=0:crinkle=0,side=0.064:angle=224:wedge=53:ra=0:rb=0:crinkle=0,side=0.066:angle=352:wedge=56:ra=0:rb=0:crinkle=0
+208	--most 1.19 --least 0.185 --rigid 6 --yield .5 --iron 3.2 --loads settle=1e-9:steps=100:crinkle=0,side=0.154:angle=6:wedge=-10:ra=0:rb=0:crinkle=0,side=0.063:angle=102:wedge=-23:ra=0:rb=0:crinkle=0
+209	--most 1.11 --least 0.158 --rigid 6 --yield .5 --iron 3.8 --loads settle=1e-9:steps=60:crinkle=0,side=0.164:angle=89:wedge=-18:ra=0:rb=0:crinkle=0,side=0.070:angle=190:wedge=20:ra=0:rb=0:crinkle=0
+210	--most 1.07 --least 0.152 --rigid 6 --yield .5 --iron 3.7 --loads settle=1e-9:steps=100:crinkle=0,side=0.160:angle=1:wedge=13:ra=0:rb=0:crinkle=0,side=0.055:angle=79:wedge=9:ra=0:rb=0:crinkle=0
+211	--most 1.13 --least 0.161 --rigid 6 --yield .5 --iron 3.1 --loads settle=1e-9:steps=100:crinkle=0,side=0.161:angle=180:wedge=1:ra=0:rb=0:crinkle=0,side=0.063:angle=265:wedge=-5:ra=0:rb=0:crinkle=0
+212	--most 1.19 --least 0.115 --rigid 6 --yield .5 --iron 3.4 --loads settle=1e-9:steps=100:crinkle=0,side=0.154:angle=62:wedge=-8:ra=0:rb=0:crinkle=0,side=0.043:angle=143:wedge=19:ra=0:rb=0:crinkle=0,side=0.07:angle=57:ra=11:rb=57:crinkle=0
+213	--most 1.18 --least 0.162 --rigid 6 --yield .5 --iron 3.2 --loads settle=1e-9:steps=100:crinkle=0,side=0.135:angle=139:wedge=1:ra=0:rb=0:crinkle=0,side=0.062:angle=242:wedge=28:ra=0:rb=0:crinkle=0
+214	--most 1.03 --least 0.152 --rigid 6 --yield .5 --iron 3.9 --loads settle=1e-9:steps=60:crinkle=0,shrink=0.043:crinkle=0
+215	--most 1.03 --least 0.139 --rigid 6 --yield .5 --iron 3.0 --loads settle=1e-9:steps=100:crinkle=0,side=0.149:angle=57:wedge=-19:ra=0:rb=0:crinkle=0,side=0.070:angle=151:wedge=-18:ra=0:rb=0:crinkle=0
+216	--most 1.08 --least 0.163 --rigid 6 --yield .5 --iron 3.7 --loads settle=1e-9:steps=100:crinkle=0,side=0.140:angle=32:wedge=-11:ra=0:rb=0:crinkle=0,side=0.035:angle=120:wedge=19:ra=0:rb=0:crinkle=0
+217	--most 1.16 --least 0.148 --rigid 6 --yield .5 --iron 3.3 --loads settle=1e-9:steps=100:crinkle=0,side=0.105:angle=97:wedge=-6:ra=0:rb=0:crinkle=0,side=0.049:angle=185:wedge=19:ra=0:rb=0:crinkle=0
+218	--most 1.1 --least 0.137 --rigid 6 --yield .5 --iron 3.6 --loads settle=1e-9:steps=100:crinkle=0,side=0.117:angle=59:wedge=13:ra=0:rb=0:crinkle=0,side=0.055:angle=153:wedge=15:ra=0:rb=0:crinkle=0,side=0.07:angle=273:ra=14:rb=35:crinkle=0
+219	--most 1.11 --least 0.168 --rigid 6 --yield .5 --iron 3.9 --loads settle=1e-9:steps=100:crinkle=0,side=0.175:angle=74:wedge=-6:ra=0:rb=0:crinkle=0,side=0.098:angle=164:wedge=16:ra=0:rb=0:crinkle=0
+220	--most 1.05 --least 0.164 --rigid 6 --yield .5 --iron 3.7 --loads settle=1e-9:steps=100:crinkle=0,side=0.154:angle=176:wedge=-2:ra=0:rb=0:crinkle=0,side=0.049:angle=277:wedge=-12:ra=0:rb=0:crinkle=0
+221	--most 1.01 --least 0.163 --rigid 6 --yield .5 --iron 3.6 --loads settle=1e-9:steps=100:crinkle=0,shrink=0.034:crinkle=0,side=0.08:angle=90:ra=14:rb=30:crinkle=0
+222	--most 1.12 --least 0.115 --rigid 6 --yield .5 --iron 3.8 --loads settle=1e-9:steps=100:crinkle=0,side=0.117:angle=164:wedge=5:ra=0:rb=0:crinkle=0,side=0.068:angle=260:wedge=-20:ra=0:rb=0:crinkle=0
+223	--most 1.07 --least 0.172 --rigid 6 --yield .5 --iron 3.2 --loads settle=1e-9:steps=100:crinkle=0,side=0.126:angle=67:wedge=12:ra=0:rb=0:crinkle=0,side=0.049:angle=149:wedge=10:ra=0:rb=0:crinkle=0
+224	--most 1.15 --least 0.164 --rigid 6 --yield .5 --iron 3.6 --loads settle=1e-9:steps=100:crinkle=0,side=0.154:angle=131:wedge=-10:ra=0:rb=0:crinkle=0,side=0.056:angle=222:wedge=-18:ra=0:rb=0:crinkle=0
+225	--most 1.05 --least 0.175 --rigid 6 --yield .5 --iron 4.0 --loads settle=1e-9:steps=100:crinkle=0,side=0.154:angle=36:wedge=25:ra=0:rb=0:crinkle=0,side=0.043:angle=114:wedge=-17:ra=0:rb=0:crinkle=0,side=0.08:angle=216:ra=18:rb=56:crinkle=0
+226	--most 1.08 --least 0.156 --rigid 6 --yield .5 --iron 3.9 --loads settle=1e-9:steps=100:crinkle=0,side=0.133:angle=138:wedge=8:ra=0:rb=0:crinkle=0,side=0.070:angle=230:wedge=28:ra=0:rb=0:crinkle=0,side=0.06:angle=321:ra=24:rb=49:crinkle=0
