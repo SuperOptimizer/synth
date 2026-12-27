@@ -76,7 +76,7 @@ Two parts, both unable to make a crossing:
    | `bend 0` | 2.7 | 6.0 | .14 - .15 | .07 |
 
    So the fine bends of single sheets (the table above, under 1 mm) are too weak now. They can come back when neighbours bend each their own way.
-   *Back at under half strength since 27 December 2026:* `bend .42`, `bend_mm .55`. Against the new scans, 63 to 68 boxes, the drawing was too smooth at every length, by half and more; not only the finest crinkle was missing. The same 20 places drawn with both, ways of 1.86 mm (power in degrees squared; real, `bend .15` with 1.4 mm, and this):
+   *Back at under half strength since 27 December 2026:* `bend .42`, `bend_mm .55`, and since the evening of that day `bend_long 1.6` (below). Against the new scans, 63 to 68 boxes, the drawing was too smooth at every length, by half and more; not only the finest crinkle was missing. The same 20 places drawn with both, ways of 1.86 mm (power in degrees squared; real, `bend .15` with 1.4 mm, and this):
 
    | wavelength, mm | .28 | .35 | .45 | .56 | .89 | 1.78 | neighbours .15 mm apart bend alike |
    |---|---|---|---|---|---|---|---|
@@ -87,7 +87,22 @@ Two parts, both unable to make a crossing:
    | `bend .15`, 1.4 mm | 4.2 | 3.3 | 5.0 | 7.4 | 16 | 23 | .43 |
    | **`bend .42`, .55 mm** | 5.6 | 5.5 | 8.6 | 17 | 39 | 42 | **.56** |
 
-   What it costs: the way a sheet runs until it has turned by 15 degrees, middle, on whole sections: roll 214 2.23 mm for 2.30, roll 221 1.69 for 1.77 (real 3.0; a sixth of the scans below 2.2). What it does not mend: neighbours bend more alike than before, and still as one pack.
+   *Read again on allowed boxes, 27 December 2026, evening: calmer along the scroll.* 42 of those 68 boxes lie in scrolls that nets are judged on, from which no look and no aim is to be taken (tools/boxes.py now asks). On the other 26, of 11 scrolls, `bend .42` holds round the scroll and is too much along it. Cells longer along the scroll (`bend_long`) mend that; five drawings of 20 places, looks of free scrolls only:
+
+   | wavelength, mm | .28 | .35 | .45 | .56 | .89 | 1.78 | off by, in errors |
+   |---|---|---|---|---|---|---|---|
+   | round the scroll: real | 4.7 +- .4 | 5.9 +- 1.3 | 7.2 +- 1.6 | 15.5 +- 2.8 | 26.5 +- 4.5 | 25.8 +- 2.7 | |
+   | `bend .15`, 1.4 mm | 3.8 | 3.2 | 4.6 | 6.2 | 10 | 9.2 | 2.95 |
+   | `bend .42`, .55 mm | 4.6 | 4.4 | 7.3 | 11 | 19 | 20 | .80 |
+   | **the same, `bend_long 1.6`** | 4.9 | 4.9 | 8.8 | 12 | 19 | 15 | .87 |
+   | along it: real | 3.2 +- .6 | 3.6 +- 1.8 | 5.8 +- .8 | 12.0 +- 1.0 | 22 +- 5 | 29 +- 5 | |
+   | `bend .15`, 1.4 mm | 6.5 | 4.7 | 6.9 | 11 | 20 | 21 | .85 |
+   | `bend .42`, .55 mm | 7.1 | 6.6 | 9.1 | 18 | 32 | 35 | 1.84 |
+   | **the same, `bend_long 1.6`** | 6.5 | 5.0 | 8.1 | 14 | 24 | 24 | 1.07 |
+
+   Over both ways .97 errors off, for 1.32 without and 1.90 for the old bends; `bend .30` 1.59, `bend_long 1.3` 1.22. The rule (the least of these) was set before anything was drawn; 1.6 was the longest tried. Neighbours .15 mm apart bend alike by .50 and .39, before .55 and .56, real .28 and .32. Still too much: the finest waves along the scroll, twice the real power, and they were there without any bends.
+
+   What it costs (measured before `bend_long`): the way a sheet runs until it has turned by 15 degrees, middle, on whole sections: roll 214 2.23 mm for 2.30, roll 221 1.69 for 1.77 (real 3.0; a sixth of the scans below 2.2). What it does not mend: neighbours bend more alike than before, and still as one pack.
    *Tried and left out: every sheet waves on its own.* Each sheet of the crushed roll was moved along its normal by noise of .7 to 2.2 mm, as far as the way to its neighbours allows, before drawing. In pressed ground there is no way to go. A turn's height then changes along the sheet (middle way of all ground, as a share of itself; real .092) by .067 with it for .068 without, over these bends, and .056 for .045 over the old ones, +- .006; neighbours bend alike by .56 for .61. Not worth a step of its own. For more, sheets would have to be pressed unevenly in the crush.
    **`cross` does not judge the bends**: the leaves above are those before them. That a sample falls in one leaf only rests on the map being one to one, which `tests/fray_check.cu` tests on random places (back within .0001 mm, least volume .18, never turned over). As a check on top, `render --leaves-bent` writes the corners after the bends: in three boxes of 128 voxels, 1,234 quads reach into them and none cross there. More than .6 mm outside a box some do: neighbours have not all been gathered there, and nothing is drawn.
 

@@ -8,14 +8,14 @@ int main(void)
 {
     int bad = 0;
     double worst = 0, most = 0, sum = 0, tilt = 0, least = 1e9, slopes = 0;
-    for (int c = 0; c < 6; c++) {
-        const bends B = {.on = c % 3 == 0 ? 1.2f : .8f, .crumble = c & 1 ? 1.f : .4f, .cell = c > 3 ? .3f : .6f, .seed = 100u + (unsigned)c};
+    for (int c = 0; c < 12; c++) {   /* the last six with cells longer along the scroll */
+        const bends B = {.on = c % 3 == 0 ? 1.2f : .8f, .crumble = c & 1 ? 1.f : .4f, .cell = c % 6 > 3 ? .3f : .6f, .seed = 100u + (unsigned)c, .tall = c < 6 ? 0 : c & 1 ? 1.3f : c == 10 ? 4 : 2};
         for (int k = 0; k < 20000; k++) {
             const f3 p = F3(200 * rnd(), 60 * rnd() - 30, 60 * rnd() - 30);
             f3 n = F3(0, 0, 1);
             float sq;
             const f3 o = unbend(&B, p, &n, &sq), r = sub(bend(&B, o), p), m = sub(p, o);
-            worst = fmax(worst, sqrt(dot(r, r))), most = fmax(most, sqrt(dot(m, m)) - bend_reach(&B)), sum += sqrt(dot(m, m)) / 120000, tilt += acos(fmin(1, fabs(n.x))) * 57.3 / 120000;
+            worst = fmax(worst, sqrt(dot(r, r))), most = fmax(most, sqrt(dot(m, m)) - bend_reach(&B)), sum += sqrt(dot(m, m)) / 240000, tilt += acos(fmin(1, fabs(n.x))) * 57.3 / 240000;
             /* volume: positive */
             const float e = 2e-3f;
             const f3 q = bend(&B, o), a = sub(bend(&B, mad(o, F3(1, 0, 0), e)), q), b = sub(bend(&B, mad(o, F3(0, 1, 0), e)), q), d = sub(bend(&B, mad(o, F3(0, 0, 1), e)), q);

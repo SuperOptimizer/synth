@@ -864,7 +864,7 @@ __global__ void k_cut(lat L, int pad, int nz, int ny, int nx, lab a, lab b)   /*
     X(strip_wide, 14000, 14000) X(slit, .6, .6) X(slit_open, 30, 30) X(rough, 12, 12.8) X(uneven, .12, .12) X(grain_rate, 73, 20) X(grain_size, 14, 14) X(grain_dense, 3, 3) \
     X(blur, .88, 1.84) X(fringe, .9, .46) X(fringe_wide, 1.45, 2.25) X(noise, 1.6, 3.8) X(noise_sheet, 5.3, 11.6) X(noise_wide, 2, 2.46) X(noise_fine, 0, .75) X(noise_fine_wide, 1.3, 1.27) X(ring, .7, .7) X(drift, 3, 3) X(drift_mm, 8, 8) \
     X(air, 58, 42) X(sheet, 170, 172) X(mask_mm, 1.5, 1.5) \
-    X(fray, FRAYED, FRAYED) X(lift, 1, 1) X(bend, .42f * FRAYED, .42f * FRAYED) X(bend_mm, .55f, .55f) X(crumble, .5 * FRAYED, .5 * FRAYED) X(dense, .5, .5) X(press, 0, 0) X(touch, 0, 0) X(holes, 0, 0) X(fibres, 0, 0) X(plates, 0, 0) X(press_line, 12, 12) X(press_bond, 1, 1) X(litter, 0, 0) X(rolls, 0, 0) X(press_even, 0, 0) X(press_gap, 240, 240) X(press_break, 0, 0) X(press_faint, 0, 0) X(press_way, 1, 1) X(crooked, 0, 0) X(askew, 0, 0) X(askew_mm, 2.5, 2.5) X(askew_fine, 0, 0) X(askew_spread, 0, 0) X(press_less, 0, 0) X(press_deep, 0, 0) X(press_slits, 0, 0) X(slit_high, 15, 15) X(slit_in, .5, .5) X(slit_lean, .5, .5) X(slit_lean_long, 0, 0) X(press_bright, 1, 1) X(press_holes, -1, -1) X(press_flat, 1, 1) X(crossed, 0, 0) X(muddle, 0, 0)
+    X(fray, FRAYED, FRAYED) X(lift, 1, 1) X(bend, .42f * FRAYED, .42f * FRAYED) X(bend_mm, .55f, .55f) X(bend_long, 1.6f, 1.6f) X(crumble, .5 * FRAYED, .5 * FRAYED) X(dense, .5, .5) X(press, 0, 0) X(touch, 0, 0) X(holes, 0, 0) X(fibres, 0, 0) X(plates, 0, 0) X(press_line, 12, 12) X(press_bond, 1, 1) X(litter, 0, 0) X(rolls, 0, 0) X(press_even, 0, 0) X(press_gap, 240, 240) X(press_break, 0, 0) X(press_faint, 0, 0) X(press_way, 1, 1) X(crooked, 0, 0) X(askew, 0, 0) X(askew_mm, 2.5, 2.5) X(askew_fine, 0, 0) X(askew_spread, 0, 0) X(press_less, 0, 0) X(press_deep, 0, 0) X(press_slits, 0, 0) X(slit_high, 15, 15) X(slit_in, .5, .5) X(slit_lean, .5, .5) X(slit_lean_long, 0, 0) X(press_bright, 1, 1) X(press_holes, -1, -1) X(press_flat, 1, 1) X(crossed, 0, 0) X(muddle, 0, 0)
 #define X(k, d, e) float k;
 typedef struct { STYLE(X) } style;
 #undef X
@@ -1655,7 +1655,7 @@ static void piece(const int o[3], const int n[3], out H, const int at[2], const 
     if (!thickest) { for (int64_t k = 0; k < scr_n(&S); k++) { const double h = .5 * (S.t[k] + S.ply[k]); if (h > thickest) thickest = h; } }
     tmax = thickest;
     const unsigned sd = mix((unsigned)S.h.seed + 0x9e37u * mix((unsigned)(S.h.seed >> 32)));
-    const bends bn = {.on = leaves_to && !leaves_bent ? 0 : minf(maxf(opt.y.bend, 0), 1.2f), .crumble = minf(maxf(opt.y.crumble, 0), 1) * (opt.y.bend > 0), .cell = clampf(opt.y.bend_mm, .1f, 3), .seed = sd};
+    const bends bn = {.on = leaves_to && !leaves_bent ? 0 : minf(maxf(opt.y.bend, 0), 1.2f), .crumble = minf(maxf(opt.y.crumble, 0), 1) * (opt.y.bend > 0), .cell = clampf(opt.y.bend_mm, .1f, 3), .seed = sd, .tall = clampf(opt.y.bend_long, 1, 4)};
     static geo ready;   /* the sheets near the box and what lies between them: worked out once a box, for all its pieces */
     if (boxed.fresh) {
         boxed.fresh = 0;

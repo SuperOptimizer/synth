@@ -89,6 +89,7 @@ The defaults are the middles of the fitted styles, none of a scroll of the ladde
 | `crooked` | 0 | cracks through a sheet: 0 straight slots, 1 they wander, lean from leaf to leaf and are bridged here and there |
 | `bend` | .42 | strength of the fine bends, 0 .. 1.2, crumbled places included. The labels go with it. Until 26 December 2026 1 with `bend_mm` .55, too much; until 27 December .15 with 1.4, too smooth: sheets drawn so wave half as much as real ones (docs/design.md) |
 | `bend_mm` | .55 | their size, mm; a second set is .42 times as large |
+| `bend_long` | 1.6 | their size along the scroll, times `bend_mm`, 1 .. 4: real sheets wave less along the scroll than round it, for their length. 1: as they were until 27 December 2026 |
 | `crumble` | .5 | how much of the scroll is crumbled and pressed together beyond telling, 0 .. 1.5 |
 
 Papyrus of the default style is about .6 dense on average, its walls and fibres 1 and more, so a sheet's own mean grey is well below `sheet`.

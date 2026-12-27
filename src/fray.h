@@ -71,7 +71,7 @@ HD float wave3(int x, float sx, int y, float sy, float z, unsigned s)
 enum { NLEAF = 6, NBEND = 6 };
 
 /* ---- bends ---- */
-typedef struct { float on, crumble, cell; unsigned seed; } bends;
+typedef struct { float on, crumble, cell; unsigned seed; float tall; } bends;   /* tall: cells so many times as long along the scroll (z); 0 or 1: as long as round it */
 typedef struct { float f, g[3]; } fg;   /* a value and its slope along three directions */
 HD fg value3(const float p[3], unsigned s)   /* smooth noise, -1 .. 1, one cell a unit; its slope is never over 3.75 a unit */
 {
@@ -97,16 +97,20 @@ HD float bend_cell(const bends *B, int k) { return k < 3 ? B->cell : B->cell * .
 HD float bend_most(const bends *B, int k) { return PRESS * STRETCH * bend_cell(B, k) / 3.75f; }   /* mm: the furthest it moves anything */
 HD fg shear(const bends *B, int k, const f3 e[3], f3 p)   /* f and its slopes along e[0..2], 1/mm */
 {
+    const float tall = maxf(B->tall, 1), less = 1 - 1 / tall, top = 1 / (1 + 1.35f * less);   /* top: a long cell is tilted against the shear, so the slopes along e[1] and e[2] add to the one along e[0], by |e[0].z| (|e[1].z| + |e[2].z|) STRETCH less = 1.35 less at most: the strongest places give way */
+    p.z /= tall;
     const float c = 1 / bend_cell(B, k), q[3] = {dot(p, e[0]) * c / STRETCH, dot(p, e[1]) * c, dot(p, e[2]) * c}, z[3] = {q[0] * (STRETCH / 9) + 7.3f, q[1] / 9 + 1.7f, q[2] / 9 + 4.1f}, big = c / 9;
     const fg v = value3(q, B->seed + 401 + 13u * (unsigned)k), m = value3(z, B->seed + 499 + (unsigned)(k / 3));   /* m: where it bends much and where little */
     const float da0 = B->on * (.5f + B->crumble), lo = .1f * B->on;
     float a = .55f * B->on + da0 * m.f, da = da0;
-    if (a > 1) a = 1, da = 0;
+    if (a > top) a = top, da = 0;
     if (a < lo) a = lo, da = 0;
     const float A = bend_most(B, k);
     fg r;
     r.f = A * a * v.f;
     r.g[0] = A * (a * v.g[0] * c / STRETCH + v.f * da * m.g[0] * big), r.g[1] = A * (a * v.g[1] * c + v.f * da * m.g[1] * big), r.g[2] = A * (a * v.g[2] * c + v.f * da * m.g[2] * big);
+    const float dz = less * (e[0].z * r.g[0] + e[1].z * r.g[1] + e[2].z * r.g[2]);
+    r.g[0] -= e[0].z * dz, r.g[1] -= e[1].z * dz, r.g[2] -= e[2].z * dz;   /* the slope along z is that much less */
     return r;   /* |g[0]| <= PRESS (1 + 2 da / 9) < 1 while da0 <= 1.8 (on <= 1.2, crumble <= 1) */
 }
 HD float bend_reach(const bends *B) { float s = 0; if (B->on > 0) for (int k = 0; k < NBEND; k++) s += bend_most(B, k) * minf(B->on * (1.05f + B->crumble), 1); return s; }   /* mm: no point moves further */
