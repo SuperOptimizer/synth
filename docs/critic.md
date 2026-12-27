@@ -485,7 +485,8 @@ The tuned painter lost grain at 2.4 to 4 voxels, where it was too weak before. T
 |---|---|---|---|---|---|
 | blur 2 voxels | 3000 | 4 | .947 +- .023 | .966 +- .013 | .958 +- .012 |
 | blur 5 | 3000 | 4 | .697 +- .063 | .825 +- .039 | .805 +- .040 |
-| blur 5, the same critics trained on | 7000 | 2 | .957 +- .021 | .982 +- .006 | **.975 +- .009** |
+| blur 5, the same critics trained on | 7000 | 3 | .953 +- .018 | .974 +- .010 | **.970 +- .009** |
+| the plain drawing, no painter | 7000 | 2 | .992 +- .006 | .987 +- .009 | **.986 +- .008** |
 
 **A mistake of the judging script, found by its own curves (06:29 UTC).** It stopped at 3000 steps, whatever the critic was doing; at blur 5 the critics were still climbing, and .805 looked like a success that was none. A coarse R makes the boxes slower to learn, not harder to tell. Since then every table takes 7000 steps, and `judge.sh` marks a critic that rose by over .02 in the last sixth of its training (unfinished ones: .033 and .035; finished ones: .001 to .013). Scores from fewer steps, those of the drawings above among them, are what they were always said to be: the least that a critic can tell. The aim of .70 for the painted boxes was set beside such a score and is dropped. Near 1 the score hardly moves, so results are also given as a *distance*, how far the two kinds lie apart in units of their own spread (.75: .95, .90: 1.81, .975: 2.77).
 
@@ -496,6 +497,30 @@ The tuned painter lost grain at 2.4 to 4 voxels, where it was too weak before. T
 3. *Between:* the two distances side by side say how much is whose, and both lists are made.
 
 *What do the critics hold on to?* `tools/cover.py` covers or evens out one property at a time (air, bright specks, pores, grain inside sheets, their faces; how often each grey comes, the strength of detail by wave), and a finished critic judges again. The list is sorted by how far the distance falls. A finished critic never saw such boxes, so what comes out on top is asked again of a fresh one.
+
+*Blur 5 at step 17,000, finished critics of parts 0 and 1* (27 December, 07:30 UTC; lower by, errors with scans and rolls drawn anew):
+
+| covered in both kinds | solid | lower by | layered | all |
+|---|---|---|---|---|
+| nothing | .955 | | .976 | .974 |
+| grain finer than 4 voxels, inside sheets | .514 | .441 +- .102 | .769 | .704 |
+| all covers together | .610 | .345 +- .080 | .757 | .711 |
+| pores | .915 | .040 +- .034 | .935 | .917 |
+| the sheets' faces | .938 | .017 +- .034 | .924 | .924 |
+| bright specks | .955 | .000 +- .008 | .979 | .976 |
+| air | .954 | .001 +- .002 | .971 | .967 |
+| *evened out in ours:* strength by wave | .873 | .082 +- .034 | .940 | .934 |
+| *evened out in ours:* greys | .968 | -.013 +- .017 | .974 | .973 |
+| detail finer than a blur of 1.5 voxels | .915 | .041 +- .019 | .969 | .963 |
+| 1.5 to 3 | .847 | .108 +- .048 | .957 | .938 |
+| 3 to 6 | .887 | .068 +- .025 | .956 | .935 |
+| 6 to 12 | .949 | .006 +- .011 | .978 | .972 |
+| all under 3 | .692 | .263 +- .093 | .908 | .865 |
+| all under 12 | .529 | .426 +- .095 | .571 | .558 |
+| grain flipped, cube by cube | .827 | .128 +- .069 | .930 | .911 |
+| grain turned by 90 degrees | .863 | .092 +- .045 | .935 | .920 |
+
+So these critics hold on to the detail inside sheets between about 1.5 and 6 voxels: more to its pattern than to its strength, and to no single band. Two guesses at the pattern did not hold. *Noise left at the end of the sampling:* the finest detail alone explains little. *Its direction:* turning costs no more than flipping, which keeps every direction. The painter does get the direction wrong, only that is not what gives it away: in the 18 real and 39 painted boxes with enough solid ground, the share of the grain's power that runs across the layers (.33: no direction) hangs on the scan in the real ones and hardly in ours (slope of ours on real .36 at waves of 4 to 3 voxels, .08 at 3 to 2.5, .00 at 2.5 to 2). What had been written down before that measure: the shares alone part the kinds at .80 or better (.96, .93 and .39 in three parts: not clearly), and real boxes near ours in it are taken for ours more often, rank correlation .4 or more (-.04: no). Flipping leaves seams at the cubes' faces, so its own fall does not prove that the link with the coarser picture matters.
 
 *The decision over all this is not the critic's:* a winding net trained on painted against plain drawings, judged on real boxes. Boxes can fail the critic and still teach well.
 
