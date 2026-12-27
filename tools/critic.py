@@ -173,7 +173,9 @@ def main():
         L = [(0, f(scroll(scan(d))), scan(d), d) for d in real] + [(1, f(scroll(scan(d))), scan(d), d) for d in made]; R = {}
         if "--both" in a:   # only scrolls that both kinds show: one that only the real side has would give the kinds away
             q = [{scroll(l[2]) for l in L if l[0] == k} for k in (0, 1)]; gone = sorted(q[0] ^ q[1]); L = [l for l in L if scroll(l[2]) not in gone]; print("left out, on one side only:", *(gone or ["none"]))
-        for _, k, _, d in [l for l in L if l[0]]: R.setdefault(re.search(r"_s(\d+)_", os.path.basename(d))[1], set()).add(k)
+        for _, k, _, d in [l for l in L if l[0]]:
+            q = re.search(r"_s(\d+)_", os.path.basename(d))   # (none: a real box painted anew; it lies in its scroll's fold, as the real one does)
+            if q: R.setdefault(q[1], set()).add(k)
         if any(len(v) > 1 for v in R.values()): sys.exit(f"a roll lies in two folds: {R}")
         write(a[1], L)
     elif a[0] == "halves":
