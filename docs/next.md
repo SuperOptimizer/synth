@@ -639,7 +639,17 @@ Order: `simple`, `frayed`, `old`, `painted`, each as soon as its boxes are there
           | looser | 20.3 +- 2.9 | 35.7 +- 3.8 | 12.0 +- 2.7 |
 
           So in solid ground the drawing is as hard as the scans, and v3's 1.5 % on the 40 real boxes' solid ways is a figure of easy places, those where a fibre could be traced. **From now on every new set is read twice before a net learns from it, and is to come out at real's 35, 22 and 20 %** (coordinator).
+        - **Slits at the seams between two turns are right** (10:20 UTC; the drawing's owner has moved them, a few smaller ones stay between a sheet's two layers; not on main yet, the looks are still to be fitted to them). 31 of the same boxes drawn again, v3's two readings, steps that differ:
+
+          | ground | real | old slits | new slits | new, none inside a sheet | no slits |
+          |---|---|---|---|---|---|
+          | solid | 35 +- 5 % | 42 +- 8 | 21 +- 7 | 8 +- 2 | 24 +- 6 |
+          | .80 to .95 | 22 +- 3 | 38 +- 5 | **20 +- 5** | 12 +- 3 | 28 +- 6 |
+          | looser | 20 +- 3 | 34 +- 5 | **18 +- 5** | 12 +- 4 | 19 +- 6 |
+
+          On the five bad boxes v3 errs on 0, 12, 1, 0, 0 % of the ways (old slits 44, 36, 20, 30, 32). Slits at the seams alone make a box easier than none: each then marks a border. Solid ground may now be a little too easy; that is read again on the fitted looks.
         - **The rule for this pair, fixed 09:12 UTC before a net has begun** (coordinator): the boxes stay as they are, both arms have the same slits. **Solid ground on the 40 real boxes decides alone; loose ways are written down and decide nothing.** A second pair, with the slits mended, follows only if this one says that painting helps or leaves it open; if it says no, that is thought about first.
+        - *The nets from the old plain drawings on the same 40 boxes, read before the pair* (wrong by both traces, equal turns): solid `blurm-1` 24.8 +- 3.3 %, `old-1` 23.4 +- 2.2, `pressedm-1` 25.1 +- 3.6, `drawnm-1` 25.3 +- 2.9, `redrawnm-1` 31.1 +- 3.8, v3 1.5 +- .6; loose 18.0, 20.3, 17.6, 21.6, 20.2 and .9. **No change to the drawing so far has moved the solid figure:** the first generator's net is as good as any.
         - *What the painter has met* (`met.py`, by scan and place): of all 20 scrolls of the 40 boxes it has seen some ground, so there is no box to call unmet. In **14 boxes it learned from the very voxels** (0175A, 0483B, 0800, 0826, 0846A, 0846B, 1545: scans without a new reconstruction, whose ranks 1 and 2 these boxes are), in 26 from the same scroll in another reconstruction. The nets that unroll never see any of it, but only the painted arm learns from the greys of a painter that has. The result is given for the 14 and the 26 apart, and the ladder's five scrolls, which no painter has seen, are read at the end beside them. The painter of step 45,000 also learned from PHerc1451 (18 boxes); from step 54,000 on it no longer does (`--skip`).
         - *Which boxes are left out,* of both arms alike: those that fail `paintsame.py`, and those where v3, on all ways of the middle 192^3, is worse than on the drawing by more than 20 points. If over a tenth of the boxes goes that way, the blur is wrong and is chosen anew before a net begins.
         - *On the way* only roll 223 is watched; roll 224 is not crushed for it.
