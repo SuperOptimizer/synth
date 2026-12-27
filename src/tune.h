@@ -1,10 +1,10 @@
 /* tune.h: the critic as the painter's teacher (docs/critic.md, part B). Part of paint.c.
 
-     paint tune --net PAINTER.net --drawn LIST --list data/painter.tsv --data DIR --out DIR [--steps 6000 --batch 2 --patch 96 --lr 2e-5 --clr 5e-4 --rs 3, 0: no R --rk 3 --rn .05 --walk 4 --match 64 --push .5 --critic CRITIC.net --alone 200 --extra 2 --store 128 --leave FILE --save 500 --stop MIN]
+     paint tune --net PAINTER.net --drawn LIST --list data/painter.tsv --data DIR --out DIR [--steps 6000 --batch 2 --patch 96 --lr 2e-5 --clr 5e-4 --rs 3, 0: no R --rk 3 --rn .05 --walk 16 --order 2 --through 8 --match 64 --push .5 --critic CRITIC.net --alone 200 --extra 2 --store 128 --leave FILE --save 500 --stop MIN]
      paint locks BOXDIR OTHER [--rs S --rk K --patch 64]     what the three locks say of OTHER/ct.u8 as a painted BOXDIR
 
    LIST: a line a drawn box with its labels (ct.u8, ph.f32, box.txt): BOXDIR, or BOXDIR STYLE; the style is else read off the name, STYLE_sROLL_N. --leave: styles that neither side ever shows, a line each: for the judge.
-   A step: the painter draws patches of ours from pure noise in --walk steps, the gradient going through all of them; the critic, trained beside it (from --critic, else from nothing), says of each place whether it is painted or real; real patches of the same
+   A step: the painter draws patches of ours from pure noise in --walk steps, the very steps it is used with, the gradient going through the last --through of them; the critic, trained beside it (from --critic, else from nothing), says of each place whether it is painted or real; real patches of the same
    styles, with about as much papyrus, stand against them and are at the same time the painter's ordinary training (the anchor). Locks, so that the labels stay true:
      1  R(painted) is R(drawn), at the s and k in use; what is finer is free, and so are a gain and an offset within what R's training draws
      2  the picture's first wave over a turn, a cos 2 pi ph and a sin 2 pi ph smoothed, stands to the drawn one's as it did: sheets neither change places nor go nor come. Under a sixth of a spacing costs nothing
@@ -451,7 +451,7 @@ static int cmd_tune(void)
     if (TR.codec > 1) for (int i = 0; i < 1 << 14; i++) CF[i] = i % TR.codec == 0 || i % TR.codec == TR.codec - 1;
     if (TR.P % 16 || TR.P < 2 * CH + 1 + CJ) die("--patch: a multiple of 16, 64 or more", nullptr);
     const int64_t steps = (int64_t)optd("--steps", 6000), every = (int64_t)optd("--save", 500), alone = (int64_t)optd("--alone", 200), B = TR.B, P = TR.P, C = ccells();
-    const int K = (int)optd("--walk", 4), G = (int)optd("--through", K), say = (int)optd("--say", 50), gauge = (int)optd("--gauge", 100), extra = (int)optd("--extra", 2);
+    const int K = (int)optd("--walk", 16), G = (int)fmin(K, optd("--through", 8)), say = (int)optd("--say", 50), gauge = (int)optd("--gauge", 100), extra = (int)optd("--extra", 2);
     const double lr = optd("--lr", 2e-5), clr = optd("--clr", 5e-4), push = optd("--push", .5), brake = optd("--brake", .02), stop = optd("--stop", 1e9) * 60, t0 = now();
     rpar R = {optd("--rs", 3), optd("--rk", 3), optd("--rn", .05)};
     const int noR = R.s <= 0;   /* --rs 0: no R, the turn alone, as in use; lock 1 has nothing to hold then */
@@ -459,6 +459,7 @@ static int cmd_tune(void)
     if (noR) R = (rpar){SNONE, 0, 0};
     if (K < 1 || K > 16) die("--walk: 1 .. 16", nullptr);
     qt_init(), net_load(nf);
+    const int ord = (int)optd("--order", NP.T ? 2 : 1);
     TR.s0 = optd("--smin", 1.2), TR.s1 = optd("--smax", NP.T ? 10 : 3), TR.noR = NP.T ? .125 : 0, TR.noT = .25;   /* the anchor: as the painter was trained */
     const typeof(ST) keep = ST;   /* the net's own styles and their greys: the boxes at hand may be fewer */
     if (noR && !NP.T) die("this painter knows no turn: it needs R", nullptr);
@@ -500,7 +501,7 @@ static int cmd_tune(void)
     FILE *L = fopen(lg, at ? "a" : "w");
     if (!L) die("cannot write", lg);
     if (!at) fprintf(L, "step\tcritic\tauc\tpull\tlock1\tlock2\tlock3\tanchor\tweight\tgrad\tms\twaited\tstore\n");
-    printf("painter %.1f M parameters, critic %d tensors; %d real boxes, %d drawn; patches %d real and %d ours of %lld^3; R %.2f %.2f %.3f; %d steps from noise, the gradient through %d\n", (double)NP.count / 1e6, CN.n, DV.n, TD.n, TR.B, TR.B, (long long)P, R.s, R.k, R.n, K, G);
+    printf("painter %.1f M parameters, critic %d tensors; %d real boxes, %d drawn; patches %d real and %d ours of %lld^3; R %.2f %.2f %.3f; %d steps from noise of order %d, the gradient through the last %d\n", (double)NP.count / 1e6, CN.n, DV.n, TD.n, TR.B, TR.B, (long long)P, R.s, R.k, R.n, K, ord, G);
     tbatch b[2] = {tbatch_new(R), tbatch_new(R)};
     const int64_t C3 = C * C * C, PP = P * P * P, s5[5] = {B, 1, P, P, P}, s3[5] = {B, 3, P, P, P}, n5[5] = {2 * B, 1, P, P, P}, w5[5] = {2 * B, 1, C, C, C}, s1[5] = {B, 1, 1, 1, 1};
     float *four = xm((size_t)B * FOUR * 4), *cs = xm((size_t)B * 4), *sn = xm((size_t)B * 4), *w = xm((size_t)(2 * B * C3) * 4), *ans = xm((size_t)(2 * B * C3) * 4), *we = xm((size_t)(2 * B * C3) * 4), *peek = xm((size_t)(B * PP) * 4), *pics = xm((size_t)(B * PP) * 4);
@@ -533,14 +534,19 @@ static int cmd_tune(void)
         /* the walk from noise to a picture */
         nt x = nt_input_ref(NT_F32, 5, s5, q->z), c = nt_input_ref(NT_F32, 5, s5, q->c), tn = nt_input_ref(NT_F32, 5, s3, q->tn);
         nt rp = nt_input(NT_F32, 2, (int64_t[]){B, NRP}, q->rp), ss = nt_input(NT_F32, 2, (int64_t[]){B, MAXSTY}, q->ss), sc = nt_input(NT_F32, 2, (int64_t[]){B, MAXSTY}, q->sc);
+        nt seen = x;
         for (int k = 0; k < K; k++) {
             float *fr = xm((size_t)B * FOUR * 4);
             for (int64_t j = 0; j < B; j++) fourier(ang[k], fr + j * FOUR);
-            if (k == K - G) x = nt_detach(x);
+            if (k && k == K - G) x = nt_detach(x), seen = nt_detach(seen);
             nt v = net(x, c, tn, nt_input(NT_F32, 2, (int64_t[]){B, FOUR}, fr), rp, ss, sc);
             free(fr);
-            const double d = ang[k] - ang[k + 1];
-            x = nt_sub(nt_muls(x, cos(d)), nt_muls(v, sin(d)));
+            /* the very step of paint_box: the picture as seen now, and at second order how it changed since the last step */
+            const double p = ang[k], q1 = ang[k + 1], dl = k && k + 1 < K ? log(tan(p) / tan(q1)) : 0, r2 = ord > 1 && dl > 0 && k > 1 ? dl / (2 * log(tan(ang[k - 1]) / tan(p))) : 0, H = r2 * (cos(q1) - sin(q1) * cos(p) / sin(p));
+            nt pic = nt_sub(nt_muls(x, cos(p)), nt_muls(v, sin(p)));
+            x = nt_sub(nt_muls(x, cos(p - q1)), nt_muls(v, sin(p - q1)));
+            if (H != 0) x = nt_add(x, nt_muls(nt_sub(pic, seen), H));
+            seen = pic;
         }
         nt ap = nt_adds(nt_muls(x, .45), .7), rx = nt_input_ref(NT_F32, 5, s5, q->r.x), ar = nt_adds(nt_muls(rx, .45), .7);
         /* the critic on both */

@@ -6,10 +6,10 @@
 #   paint1   set B painted by the tuned net         judge1  fresh critics on it, and the difference to judge0: W/judge1/score.txt
 #   drawn    fresh critics on set B as it is drawn (against the same real boxes, so partly the reconstruction is judged where the look is an old scan's)
 # Wants: NET; A, B: folders of tools/judgeset.sh; REAL: the painter's boxes, ranks 1 to 9; JREAL: ranks 10 to 12, which nothing trains on; MCCDIR, NWC (built), NWC_MCC, NWC_CACHE, PY.
-# Settings: S K N (R in use: 6 3 .015; S 0: no R), STEPS0 (8, the painter's as it is), WALK (4, the tuned one's), TUNE (2500 steps), TEACH (3000), PUSH (.5), BATCH (4), PATCH (96), THREADS (16), PAINT (further words for paint, both nets), TUNEX (for tune); STEPS and MORE as for judge.sh. The first mention of a word counts, so these go before the script's own
+# Settings: S K N (R in use: 6 3 .015; S 0: no R), WALK (16) and ORDER (2): steps from noise, the same for the untuned net, in the tuning and for the tuned one; THROUGH (8: so many of them, the last, have the gradient), TUNE (2500 steps), TEACH (3000), PUSH (.5), BATCH (2), PATCH (96), THREADS (16), PAINT (further words for paint, both nets), TUNEX (for tune); STEPS and MORE as for judge.sh. The first mention of a word counts, so these go before the script's own
 set -e
 [ $# -ge 1 ] || { sed -n '2,10p' "$0"; exit 2; }
-W=$1; shift; h=$(cd "$(dirname "$0")/.." && pwd); : "${NET:?}" "${A:?}" "${B:?}" "${REAL:?}" "${JREAL:?}" "${PY:=python3}" "${S:=6}" "${K:=3}" "${N:=.015}" "${WALK:=4}" "${THREADS:=16}"; export PY THREADS
+W=$1; shift; h=$(cd "$(dirname "$0")/.." && pwd); : "${NET:?}" "${A:?}" "${B:?}" "${REAL:?}" "${JREAL:?}" "${PY:=python3}" "${S:=6}" "${K:=3}" "${N:=.015}" "${WALK:=16}" "${ORDER:=2}" "${THREADS:=16}"; export PY THREADS
 [ $# -gt 0 ] || set -- paint0 judge0 teacher tune paint1 judge1
 mkdir -p "$W"; for p in paint critic; do [ -e "$h/out/$p" ] || [ -e "$h/out/$p.exe" ] || (cd "$h" && sh build.sh $p); done
 x=; [ -e "$h/out/paint" ] || x=.exe
@@ -36,11 +36,11 @@ paint() {   # SET OUT NET STEPS
   mkdir -p "$2"; jobs "$1" "$2" > "$2.jobs"; n=$(wc -l < "$2.jobs"); while read -r a b c; do [ -e "$b/box.txt" ] || echo "$a $b $c"; done < "$2.jobs" > "$2.todo"
   if [ -s "$2.todo" ]; then
     # shellcheck disable=SC2086
-    "$h/out/paint$x" many "$2.todo" ${PAINT:-} --net "$3" --steps "$4" --rs "$S" --rk "$K" --rn "$N" --whole 1 --labels 0 --threads "$THREADS" > "$2.log" 2>&1 || { tail -5 "$2.log"; exit 1; }
+    "$h/out/paint$x" many "$2.todo" ${PAINT:-} --net "$3" --steps "$4" --order "$ORDER" --rs "$S" --rk "$K" --rn "$N" --whole 1 --labels 0 --threads "$THREADS" > "$2.log" 2>&1 || { tail -5 "$2.log"; exit 1; }
   fi; say "$2: $n boxes; $(tail -2 "$2.log" | head -1)"
 }
 for s; do say "$s"; case $s in
-  paint0) paint "$B" "$W/B0" "$NET" "${STEPS0:-8}";;
+  paint0) paint "$B" "$W/B0" "$NET" "$WALK";;
   judge0) sh "$h/tools/judge.sh" "$W/judge0" "$JREAL" "$W/B0";;
   drawn) sh "$h/tools/judge.sh" "$W/drawn" "$JREAL" "$B";;
   teacher) paint "$A" "$W/A0" "$NET" "$WALK"; mkdir -p "$W/teacher"
@@ -52,7 +52,7 @@ for s; do say "$s"; case $s in
     say "$(tail -1 "$W/teacher/log")";;
   tune) jobs "$A" x | awk '{ print $1, $3 }' > "$W/drawnA"
     # shellcheck disable=SC2086
-    "$h/out/paint$x" tune ${TUNEX:-} --net "$NET" --critic "$W/teacher/critic.net" --drawn "$W/drawnA" --list "$h/data/painter.tsv" --data "$REAL" --out "$W/tune" --rs "$S" --rk "$K" --rn "$N" --walk "$WALK" --batch "${BATCH:-4}" --patch "${PATCH:-96}" \
+    "$h/out/paint$x" tune ${TUNEX:-} --net "$NET" --critic "$W/teacher/critic.net" --drawn "$W/drawnA" --list "$h/data/painter.tsv" --data "$REAL" --out "$W/tune" --rs "$S" --rk "$K" --rn "$N" --walk "$WALK" --order "$ORDER" --through "${THROUGH:-8}" --batch "${BATCH:-2}" --patch "${PATCH:-96}" \
       --steps "${TUNE:-2500}" --alone 100 --push "${PUSH:-.5}" --save 500 --threads "$THREADS" > "$W/tune.log" 2>&1 || { tail -5 "$W/tune.log"; exit 1; }
     say "step critic auc pull lock1 lock2 lock3 anchor weight grad ms waited"; tail -4 "$W/tune.log" | tee -a "$W/log";;
   paint1) paint "$B" "$W/B1" "$W/tune/painter.net" "$WALK";;

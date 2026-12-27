@@ -413,7 +413,7 @@ New reconstructions of scans we have (vctomo) are to stand among the real patche
 
 The user's decision: more weight on painting; the sheets may shift a little; it should fool the critic. So part B starts now, not when the reduced score has reached its floor. The plan below stands but for this:
 
-- **A step.** Two patches of 96^3 of our drawings are painted from noise alone in four steps, with the gradient through all four (what is wide is settled in the first). Two real patches of the same looks stand beside them. The teacher starts from a finished critic and goes on learning beside the painter, on both kinds, through the guards (blur, bend, gain, offset, noise; the change of size is left out for both). Places are weighed by their share of papyrus.
+- **A step.** Two patches of 96^3 of our drawings are painted from noise alone, with the gradient through the last steps. (At first four steps of first order, all with the gradient; since 05:00 UTC, 27 December, the very 16 steps of second order that the painter is used with, the gradient through the last 8: see the trial below.) Two real patches of the same looks stand beside them. The teacher starts from a finished critic and goes on learning beside the painter, on both kinds, through the guards (blur, bend, gain, offset, noise; the change of size is left out for both). Places are weighed by their share of papyrus.
 - **Lock 1** only at the s and k the painter is given. What is finer is free, and so are a gain and an offset as far as training draws them.
 - **Lock 2 hangs on the field of turns,** not on faces: the picture's first wave over a turn (a cos 2 pi ph and a sin 2 pi ph, smoothed over 6 voxels, their mean taken off) against the drawing's, wherever the drawing shows one. No cost while their agreement is over .3 of the drawing's: a shift of a fifth of a spacing. A swap of sheet and seam costs most.
 - **Lock 3** as planned: matter over half way to papyrus where nothing of ours lies within three voxels.
@@ -460,6 +460,22 @@ So at s 3 lock 1 alone holds every sheet, and hardly lets one shift. At s 6 a sh
 R, push, steps are chosen on the tuning boxes; the judging boxes are painted once by the version chosen.
 
 *The first painter's tuning, a short trial of the method* (written 03:15 UTC, before a box is painted for it). That painter knows no R wider than s 3, so it cannot do what the second is for; the trial only has to show that tuning lowers a fresh critic's score at all. 2000 steps, push .5, the critic alone for the first 250. Untuned and tuned are painted at s 3, k 3, noise .05, from the same noise; the untuned one in 8 steps, as it is used, the tuned one in 4, as it was tuned. Two critics a kind, for parts 1 and 2: trained on painted boxes of set A whose looks are not of the part, against r4 to r6 of the old scans; tested on roll 205 or 206 of set B with the part's nine looks, and the real boxes of its scrolls. So neither roll nor scroll of the test was seen, but it is half a judge: two rolls, and the painter was tuned on the boxes the critics learn from (tuned and untuned alike). *It works* if the score falls by more than two errors of the difference.
+
+**It did not: the score rose** (04:43 UTC, part 1 of 2; tuned for 628 steps, the critic pulling in 378 of them).
+
+| fresh critics, unseen scans and roll 205 | untuned, 8 steps | tuned, 4 steps | difference |
+|---|---|---|---|
+| solid places | .990 | .999 | +.009 +- .006 |
+| all places | .977 | .997 | **+.020 +- .009** |
+
+*What gives the tuned boxes away* (seen afterwards, so a guess and no result; power in solid papyrus, mean over 11 looks, 60 to 65 windows of 64^3 a kind):
+
+| waves of, voxels | 16-24 | 12-16 | 8-12 | 6-8 | 5-6 | 4-5 | 3.3-4 | 2.8-3.3 | 2.4-2.8 | 2-2.4 | under 2 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| untuned over real | .88 | 1.00 | .78 | .82 | .75 | .65 | .57 | .63 | .73 | .64 | .64 |
+| tuned over real | .68 | .79 | .64 | 1.04 | .93 | .64 | .46 | .44 | .46 | .49 | **1.28** |
+
+The tuned painter lost grain at 2.4 to 4 voxels, where it was too weak before. The excess in the finest waves I first took for what gives the boxes away; **that is not shown, and it can hardly be the main thing.** Measured on the second painter's boxes (66 grey steps from air to papyrus), waves under 1.7 voxels hold some 3 grey steps squared, and the noise that every critic is given as a guard 4 to 97. A part of that noise is smoothed, by chance, so the finest waves show in about a third of the draws and are hidden in the rest. The untuned second painter has the same excess (1.6 to 1.7 times the real power). So what the fresh critic saw is not known. And two things differ between the kinds, the tuning and the number of steps, and this trial cannot part them. By the painter's own measure (docs/painter.md) 8 steps of first order leave half the power of detail of 19 to 90 um, and four must leave less: the critic pulled at a picture that was weak to begin with. So from here on the painter is tuned along the steps it is used with, and tuned and untuned boxes are painted alike. The second part was dropped with one critic of two done (untuned: .969 on all places).
 
 ### The plan it came from (26 December 2026)
 

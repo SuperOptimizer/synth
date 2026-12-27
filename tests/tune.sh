@@ -48,7 +48,7 @@ printf 'rank\tscroll\tvolume\tlevel\tum\tstyle\n1\tA\t1-9.362um-1.2m-113keV-mask
 printf '%s\n%s two\n' "$T/w/one_s1_0" "$T/w/two_s1_0" > "$T/drawn"
 rm -f "$T/net/state.nwc" "$T/net/painter.net" "$T/tuned/state.nwc" "$T/tuned/painter.net"
 "$P" train --list "$T/list.tsv" --data "$T/d" --out "$T/net" --batch 2 --patch 32 --width 8 --lr 3e-3 --warm 5 --say 20 --steps 60 | tail -2
-tu="$P tune --net $T/net/painter.net --drawn $T/drawn --list $T/list.tsv --data $T/d --batch 1 --patch 64 --alone 2 --gauge 2 --say 1 --save 100 --rs 3"
+tu="$P tune --net $T/net/painter.net --drawn $T/drawn --list $T/list.tsv --data $T/d --batch 1 --patch 64 --alone 2 --gauge 2 --say 1 --save 100 --rs 3 --walk 5 --through 3"
 $tu --out "$T/tuned" --steps 4 | tee "$T/tu.log"; $tu --out "$T/tuned" --steps 6 | tee -a "$T/tu.log"
 grep -q 'going on from step 4' "$T/tu.log"; grep -q '^# step 6: papyrus in ours, painted' "$T/tuned/loss.tsv"; awk -F'\t' 'NR > 1 && !/^#/ { n++; if ($9 > 0) p++; if ($2 > 0) c++; if ($13 > 0) e++ } END { exit !(n == 6 && p == 4 && c >= 4 && e >= 4) }' "$T/tuned/loss.tsv"; no cmp "$T/net/painter.net" "$T/tuned/painter.net"
 "$P" "$T/w/one_s1_0" "$T/painted" --net "$T/tuned/painter.net" --style one --seed 3 --tile 32 --halo 4 --ramp 8 --steps 2 > "$T/use.log"; ok "a step runs, the critic pulls after its time alone, takes steps of its own on what was painted before, it goes on where it stopped, and the tuned net paints"
