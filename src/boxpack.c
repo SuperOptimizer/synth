@@ -33,7 +33,7 @@ static void *enc(void *p)
     }
     return free(v), free(o), nullptr;
 }
-static void *whole(const char *dir, const char *nm, size_t n)
+static void *readall(const char *dir, const char *nm, size_t n)
 {
     char p[1200];
     snprintf(p, sizeof p, "%s/%s", dir, nm);
@@ -61,7 +61,7 @@ static head headof(const char *dir)
 static int16_t *phase(const char *dir, const head *h)   /* null: the winding's axis is in the box */
 {
     const int64_t n = h->c[0] * h->c[1] * h->c[2];
-    float *ph = whole(dir, "ph.f32", 4 * (size_t)n), *T = whole(dir, "T.f32", 4 * (size_t)n);
+    float *ph = readall(dir, "ph.f32", 4 * (size_t)n), *T = readall(dir, "T.f32", 4 * (size_t)n);
     if (runon(ph, T, h->c)) return nullptr;
     double m = 0, k = 0;
     for (int64_t i = 0; i < n; i++) if (!isn(ph[i])) m += ph[i], k++;
@@ -117,7 +117,7 @@ int main(int argc, char **argv)
     const size_t V = (size_t)(h.n[0] * h.n[1] * h.n[2]), C = (size_t)(h.c[0] * h.c[1] * h.c[2]), W = (size_t)(h.wn * h.wn * h.wn);
     int16_t *ph = phase(dir, &h);
     if (!ph) return printf("%s: holds the winding's axis: not packed\n", dir), 3;
-    uint8_t *ct = whole(dir, "ct.u8", V), *m = whole(dir, "m.u8", C), *see = whole(dir, "see.u8", C), *n3 = whole(dir, "n.i8", 3 * C), *n[3], *wd = h.wn ? whole(dir, "wide.u8", W) : nullptr;
+    uint8_t *ct = readall(dir, "ct.u8", V), *m = readall(dir, "m.u8", C), *see = readall(dir, "see.u8", C), *n3 = readall(dir, "n.i8", 3 * C), *n[3], *wd = h.wn ? readall(dir, "wide.u8", W) : nullptr;
     for (int a = 0; a < 3; a++) { n[a] = xm(C); for (size_t i = 0; i < C; i++) n[a][i] = n3[3 * i + (size_t)a] ^ 128; }
     const int64_t w3[3] = {h.wn, h.wn, h.wn};
     struct { const char *nm; const void *v; int dt, bytes; const int64_t *n; double q; } A[] = {{"ct", ct, VOLCOMP_DTYPE_U8, 1, h.n, q}, {"ph", ph, VOLCOMP_DTYPE_I16, 2, h.c, 0}, {"m", m, VOLCOMP_DTYPE_U8, 1, h.c, 0}, {"see", see, VOLCOMP_DTYPE_U8, 1, h.c, 0},
