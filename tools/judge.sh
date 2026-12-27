@@ -16,8 +16,9 @@ done
 {
   echo "real $r, made $m: $(grep -c '^0' "$o/list") and $(grep -c '^1' "$o/list") boxes; .5: not to be told apart, 1: always"
   echo "solid places (over 95 % papyrus):"; $C score "$o" --share .95,1.01
+  echo "layered places (30 to 95 %):"; $C score "$o" --share .3,.95
   echo "all places:"; $C score "$o"
-  if [ -n "$g" ]; then echo "less than $g, solid:"; $C pair "$o" "$g" --share .95,1.01; echo "all:"; $C pair "$o" "$g"; fi
+  if [ -n "$g" ]; then echo "less than $g, solid:"; $C pair "$o" "$g" --share .95,1.01 --by scroll; echo "layered (30 to 95 %):"; $C pair "$o" "$g" --share .3,.95 --by scroll; echo "all:"; $C pair "$o" "$g" --by scroll; fi
   grep -h '^AUC' "$o"/log[0-3]
 } > "$o/score.txt"
 cat "$o/score.txt"
