@@ -1,4 +1,5 @@
 # blurbox.py LIST [K 3] [SEED 1]: beside each box's ct.u8 K copies ct.1.u8 .. smoothed by the picture's own sheet directions (for cube train --blurred K; docs/next.md, "blurred"): across the sheets by sd 0 to 1.5 voxels, then in their plane by sd 0 to 6, both even draws; blur.txt holds the draws
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import boxes
 import sys, os, numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from measure import Dirs
 from scipy.ndimage import map_coordinates
@@ -14,7 +15,7 @@ def smooth(v, p, z, ax, off, w):
         out[a:a + (1 << 18)] = s
     return np.where(z, 0, np.maximum(out, 1))
 def box(a):
-    i, d = a; n = tuple(int(x) for x in next(l for l in open(d + "/box.txt") if l.startswith("n ")).split()[1:4]); u = np.fromfile(d + "/ct.u8", "u1").reshape(n); rng = np.random.default_rng([SEED, i]); S = rng.uniform(0, 1, (K, 2)) * (MA, MP)
+    i, d = a; n = tuple(int(x) for x in next(l for l in boxes.lines(d) if l.startswith("n ")).split()[1:4]); u = np.fromfile(d + "/ct.u8", "u1").reshape(n); rng = np.random.default_rng([SEED, i]); S = rng.uniform(0, 1, (K, 2)) * (MA, MP)
     if os.path.exists(d + "/blur.txt") and all(os.path.exists(f"{d}/ct.{k + 1}.u8") for k in range(K)): return d, S
     v = u.astype(np.float32); D = Dirs(v); p = np.stack(np.meshgrid(*[np.arange(m) for m in n], indexing="ij"), -1).reshape(-1, 3).astype(np.float32); m = np.concatenate([D(p[k:k + (1 << 20)])[0] for k in range(0, len(p), 1 << 20)]).astype(np.float32); e = np.where(np.abs(m[:, :1]) < .7, [[1., 0, 0]], [[0, 1., 0]]).astype(np.float32); t = np.cross(m, e); t /= np.linalg.norm(t, axis=1, keepdims=True); b = np.cross(m, t); z = u.ravel() == 0
     for k, (sa, sp) in enumerate(S):

@@ -1,12 +1,12 @@
 # the scans looked at (names, sizes at level 0 z y x, use), all in SCROLL/volumes under dl.ash2txt.org/community-uploads/forrest/volcomp. Use: paint: the painter trains on boxes of it (data/painter.tsv); fit: a style is fitted to it;
-# ladder: a development scroll, boxes in data/ladder.tsv, never painted from; out: kept out of all fitting; sealed: holds the sealed box (docs/ladder.md), used for nothing else; none: not used. Not here, so refused: PHerc0332 (the test scroll), the other DLS scans, PHerc1203's 2.4 um scan (reserved)
+# ladder: a development scroll, boxes in data/ladder.tsv, never painted from; out: kept out of all fitting; sealed: holds the sealed box (docs/ladder.md), used for nothing else; judge: nets are judged on it, or it is only looked at: no drawn box wears its look and no aim is taken from it (tools/looks.py, tools/boxes.py); none: not used. Not here, so refused: PHerc0332 (the test scroll), the other DLS scans, PHerc1203's 2.4 um scan (reserved)
 scroll	volume	nz	ny	nx	use	note
 PHerc0009B	20250521125136-8.640um-1.2m-116keV-masked.zarr	9598	7837	7837	ladder,out	
 PHerc0009B	20261223152530-8.640um-1.2m-116keV-vctomo-pag1000-masked.zarr	9597	7837	7837	ladder,out	new of 20250521125136: the same scan built anew with vctomo, q 2
 PHerc0009B	20250820154339-2.401um-0.3m-77keV-masked.zarr	29112	28259	28259	ladder,out	
 PHerc0009B	20260319104112-2.401um-0.3m-77keV-masked.zarr	29112	28259	28259	ladder,out	
-PHerc0125	20250821151825-9.362um-1.2m-113keV-masked.zarr	20840	8387	8387	paint	
-PHerc0125	20261223220532-9.362um-1.2m-113keV-vctomo-pag1000-masked.zarr	20976	8388	8388	paint	new of 20250821151825: the same scan built anew with vctomo, q 2
+PHerc0125	20250821151825-9.362um-1.2m-113keV-masked.zarr	20840	8387	8387	paint,judge	
+PHerc0125	20261223220532-9.362um-1.2m-113keV-vctomo-pag1000-masked.zarr	20976	8388	8388	paint,judge	new of 20250821151825: the same scan built anew with vctomo, q 2
 PHerc0139	20250728140407-9.362um-1.2m-113keV-masked.zarr	20974	6621	6621	ladder,fit	
 PHerc0139	20261223220525-9.362um-1.2m-113keV-vctomo-pag1000-masked.zarr	20975	6624	6624	ladder,fit	new of 20250728140407: the same scan built anew with vctomo, q 2
 PHerc0139	20250820105138-2.403um-0.2m-77keV-masked.zarr	19393	26105	26105	ladder,fit	
@@ -16,17 +16,17 @@ PHerc0139	20260319133050-2.403um-0.2m-77keV-masked.zarr	15137	26061	26061	ladder
 PHerc0139	20260319133554-2.403um-0.2m-77keV-masked.zarr	19368	26105	26105	ladder,fit	
 PHerc0139	20260413113053-1.129um-0.2m-59keV-masked.zarr	19297	35971	32318	ladder,fit	
 PHerc0172	20261206143101-7.910um-53keV-vctomo-pag80-masked.zarr	20820	6700	9100	paint	its DLS scan built anew, the one DLS scan let in (tools/vcbox.py)
-PHerc0175A	20250521115057-8.640um-1.2m-116keV-masked.zarr	12748	9363	9363	paint	
-PHerc0175B	20250521125822-8.640um-1.2m-116keV-masked.zarr	15897	9613	9613	paint	
-PHerc0175B	20261223152650-8.640um-1.2m-116keV-vctomo-pag1000-masked.zarr	15899	9613	9613	paint	new of 20250521125822: the same scan built anew with vctomo, q 2
-PHerc0191	20250821151635-9.362um-1.2m-113keV-masked.zarr	18977	8387	8387	paint	
-PHerc0191	20261223220531-9.362um-1.2m-113keV-vctomo-pag1000-masked.zarr	18989	8388	8388	paint	new of 20250821151635: the same scan built anew with vctomo, q 2
-PHerc0211	20250821151803-9.362um-1.2m-113keV-masked.zarr	19416	7948	7948	paint	
-PHerc0211	20261223201402-9.362um-1.2m-113keV-vctomo-pag1000-masked.zarr	19982	7949	7949	paint	new of 20250821151803: the same scan built anew with vctomo, q 2
-PHerc0257	20250821151750-9.362um-1.2m-113keV-masked.zarr	18872	8388	8388	paint	
-PHerc0257	20261223202814-9.362um-1.2m-113keV-vctomo-pag1000-masked.zarr	18988	8388	8388	paint	new of 20250821151750: the same scan built anew with vctomo, q 2
-PHerc0268	20251110183117-8.640um-1.2m-116keV-masked.zarr	14833	12145	12145	paint	
-PHerc0268	20261223214137-8.640um-1.2m-116keV-vctomo-pag1000-masked.zarr	14848	12145	12145	paint	new of 20251110183117: the same scan built anew with vctomo, q 2
+PHerc0175A	20250521115057-8.640um-1.2m-116keV-masked.zarr	12748	9363	9363	paint,judge	
+PHerc0175B	20250521125822-8.640um-1.2m-116keV-masked.zarr	15897	9613	9613	paint,judge	
+PHerc0175B	20261223152650-8.640um-1.2m-116keV-vctomo-pag1000-masked.zarr	15899	9613	9613	paint,judge	new of 20250521125822: the same scan built anew with vctomo, q 2
+PHerc0191	20250821151635-9.362um-1.2m-113keV-masked.zarr	18977	8387	8387	paint,judge	
+PHerc0191	20261223220531-9.362um-1.2m-113keV-vctomo-pag1000-masked.zarr	18989	8388	8388	paint,judge	new of 20250821151635: the same scan built anew with vctomo, q 2
+PHerc0211	20250821151803-9.362um-1.2m-113keV-masked.zarr	19416	7948	7948	paint,judge	
+PHerc0211	20261223201402-9.362um-1.2m-113keV-vctomo-pag1000-masked.zarr	19982	7949	7949	paint,judge	new of 20250821151803: the same scan built anew with vctomo, q 2
+PHerc0257	20250821151750-9.362um-1.2m-113keV-masked.zarr	18872	8388	8388	paint,judge	
+PHerc0257	20261223202814-9.362um-1.2m-113keV-vctomo-pag1000-masked.zarr	18988	8388	8388	paint,judge	new of 20250821151750: the same scan built anew with vctomo, q 2
+PHerc0268	20251110183117-8.640um-1.2m-116keV-masked.zarr	14833	12145	12145	paint,judge	
+PHerc0268	20261223214137-8.640um-1.2m-116keV-vctomo-pag1000-masked.zarr	14848	12145	12145	paint,judge	new of 20251110183117: the same scan built anew with vctomo, q 2
 PHerc0306B	20250510063106-4.320um-1.20002m-116keV-masked.zarr	15942	8848	8848	none	1.1 or 4.3 um: no box of this size of voxel is made
 PHerc0306B	20250521133212-8.640um-1.2m-116keV-masked.zarr	15898	8849	8849	paint	
 PHerc0306B	20261202112005-8.640um-1.2m-116keV-vctomo-pag1000-masked.zarr	15898	8849	8849	paint	new of 20250521133212: the same scan built anew with vctomo, q 2
@@ -35,44 +35,44 @@ PHerc0343	20261223155043-8.640um-1.2m-116keV-vctomo-pag1000-masked.zarr	17999	85
 PHerc0343P	20250521134555-8.640um-1.2m-116keV-masked.zarr	5398	5057	5057	paint	
 PHerc0343P	20261223151716-8.640um-1.2m-116keV-vctomo-pag1000-masked.zarr	5398	5057	5057	paint	new of 20250521134555: the same scan built anew with vctomo, q 2
 PHerc0343P	20260304131111-2.215um-0.4m-111keV-masked.zarr	20714	13155	13155	paint	
-PHerc0358	20250821151737-9.362um-1.2m-113keV-masked.zarr	14744	7783	7783	paint	
-PHerc0358	20261223203033-9.362um-1.2m-113keV-vctomo-pag1000-masked.zarr	15013	7783	7783	paint	new of 20250821151737: the same scan built anew with vctomo, q 2
-PHerc0483A	20250521140913-8.640um-1.2m-116keV-masked.zarr	15898	8849	8849	paint	
-PHerc0483A	20261223153213-8.640um-1.2m-116keV-vctomo-pag1000-masked.zarr	15898	8849	8849	paint	new of 20250521140913: the same scan built anew with vctomo, q 2
-PHerc0483B	20251124083638-8.640um-1.2m-116keV-masked.zarr	11880	8343	8343	paint	
-PHerc0490A	20250521151210-8.640um-1.2m-116keV-masked.zarr	11698	9101	9101	paint	
-PHerc0490A	20261223153121-8.640um-1.2m-116keV-vctomo-pag1000-masked.zarr	11698	9101	9101	paint	new of 20250521151210: the same scan built anew with vctomo, q 2
-PHerc0490B	20250521151215-8.640um-1.2m-116keV-masked.zarr	10648	8343	8343	paint	
-PHerc0490B	20261223160523-8.640um-1.2m-116keV-vctomo-pag1000-masked.zarr	10649	8343	8343	paint	new of 20250521151215: the same scan built anew with vctomo, q 2
+PHerc0358	20250821151737-9.362um-1.2m-113keV-masked.zarr	14744	7783	7783	paint,judge	
+PHerc0358	20261223203033-9.362um-1.2m-113keV-vctomo-pag1000-masked.zarr	15013	7783	7783	paint,judge	new of 20250821151737: the same scan built anew with vctomo, q 2
+PHerc0483A	20250521140913-8.640um-1.2m-116keV-masked.zarr	15898	8849	8849	paint,judge	
+PHerc0483A	20261223153213-8.640um-1.2m-116keV-vctomo-pag1000-masked.zarr	15898	8849	8849	paint,judge	new of 20250521140913: the same scan built anew with vctomo, q 2
+PHerc0483B	20251124083638-8.640um-1.2m-116keV-masked.zarr	11880	8343	8343	paint,judge	
+PHerc0490A	20250521151210-8.640um-1.2m-116keV-masked.zarr	11698	9101	9101	paint,judge	
+PHerc0490A	20261223153121-8.640um-1.2m-116keV-vctomo-pag1000-masked.zarr	11698	9101	9101	paint,judge	new of 20250521151210: the same scan built anew with vctomo, q 2
+PHerc0490B	20250521151215-8.640um-1.2m-116keV-masked.zarr	10648	8343	8343	paint,judge	
+PHerc0490B	20261223160523-8.640um-1.2m-116keV-vctomo-pag1000-masked.zarr	10649	8343	8343	paint,judge	new of 20250521151215: the same scan built anew with vctomo, q 2
 PHerc0500P2	20250526151718-2.215um-0.4m-111keV-masked.zarr	28096	18209	18209	sealed	the sealed box of docs/ladder.md; until 25 December 2026 styles were fitted to it and the painter's list had it
 PHerc0500P2	20250528085330-4.317um-1.2m-111keV-masked.zarr	15838	9423	9423	sealed	the sealed box of docs/ladder.md; until 25 December 2026 styles were fitted to it and the painter's list had it
 PHerc0500P2	20250820143440-9.362um-1.2m-113keV-masked.zarr	7057	4196	4196	sealed	the sealed box of docs/ladder.md; until 25 December 2026 styles were fitted to it and the painter's list had it
 PHerc0525	20261202220017-8.139um-1.65m-99keV-masked.zarr	10293	8563	8563	paint	wrapped, the wrapping in the scan: boxes inside only
 PHerc0608p	20261205092544-8.139um-1.65m-99keV-masked.zarr	6668	5744	5744	paint	a piece pressed nearly solid
-PHerc0800	20250521135224-8.640um-1.2m-116keV-masked.zarr	24298	9867	9867	paint	
-PHerc0813	20250821151723-9.362um-1.2m-113keV-masked.zarr	16993	7947	7947	paint	
-PHerc0813	20261223203449-9.362um-1.2m-113keV-vctomo-pag1000-masked.zarr	17000	7949	7949	paint	new of 20250821151723: the same scan built anew with vctomo, q 2
+PHerc0800	20250521135224-8.640um-1.2m-116keV-masked.zarr	24298	9867	9867	paint,judge	
+PHerc0813	20250821151723-9.362um-1.2m-113keV-masked.zarr	16993	7947	7947	paint,judge	
+PHerc0813	20261223203449-9.362um-1.2m-113keV-vctomo-pag1000-masked.zarr	17000	7949	7949	paint,judge	new of 20250821151723: the same scan built anew with vctomo, q 2
 PHerc0814	20250804134230-9.362um-1.2m-113keV-masked.zarr	19390	5784	5784	ladder,out	
 PHerc0814	20261223201937-9.362um-1.2m-113keV-vctomo-pag1000-masked.zarr	19981	5787	5787	ladder,out	new of 20250804134230: the same scan built anew with vctomo, q 2
 PHerc0814	20260309142202-2.399um-0.2m-78keV-masked.zarr	74568	23891	23891	ladder,out	
 PHerc0814	20260521123630-1.129um-0.2m-59keV-masked.zarr	46721	22078	20284	ladder,out	
-PHerc0826	20250821151701-9.362um-1.2m-113keV-masked.zarr	16920	8169	8169	paint	
+PHerc0826	20250821151701-9.362um-1.2m-113keV-masked.zarr	16920	8169	8169	paint,judge	
 PHerc0841	20250821151531-9.366um-1.2m-113keV-masked.zarr	19400	7703	7703	ladder,out	
 PHerc0841	20260319124803-2.403um-0.2m-77keV-masked.zarr	15121	30469	30469	ladder,out	
-PHerc0846A	20250728152254-9.362um-1.2m-113keV-masked.zarr	14019	7726	7726	paint	
-PHerc0846A	20260319102732-2.403um-0.2m-77keV-masked.zarr	15137	29587	29587	paint	
-PHerc0846B	20250804142305-9.362um-1.2m-113keV-masked.zarr	13926	7859	7859	paint	
-PHerc1203	20250820131727-9.362um-1.2m-113keV-masked.zarr	18977	6844	6844	paint	
-PHerc1203	20261223201356-9.362um-1.2m-113keV-vctomo-pag1000-masked.zarr	18987	6845	6845	paint	new of 20250820131727: the same scan built anew with vctomo, q 2
-PHerc1218	20250521120456-8.640um-1.2m-116keV-masked.zarr	23247	7593	7593	paint	
-PHerc1218	20261223210333-8.640um-1.2m-116keV-vctomo-pag1000-masked.zarr	23249	7593	7593	paint	new of 20250521120456: the same scan built anew with vctomo, q 2
+PHerc0846A	20250728152254-9.362um-1.2m-113keV-masked.zarr	14019	7726	7726	paint,judge	
+PHerc0846A	20260319102732-2.403um-0.2m-77keV-masked.zarr	15137	29587	29587	paint,judge	
+PHerc0846B	20250804142305-9.362um-1.2m-113keV-masked.zarr	13926	7859	7859	paint,judge	
+PHerc1203	20250820131727-9.362um-1.2m-113keV-masked.zarr	18977	6844	6844	paint,judge	
+PHerc1203	20261223201356-9.362um-1.2m-113keV-vctomo-pag1000-masked.zarr	18987	6845	6845	paint,judge	new of 20250820131727: the same scan built anew with vctomo, q 2
+PHerc1218	20250521120456-8.640um-1.2m-116keV-masked.zarr	23247	7593	7593	paint,judge	
+PHerc1218	20261223210333-8.640um-1.2m-116keV-vctomo-pag1000-masked.zarr	23249	7593	7593	paint,judge	new of 20250521120456: the same scan built anew with vctomo, q 2
 PHerc1299	20260309130042-2.399um-0.2m-78keV-masked.zarr	49233	20579	20579	paint	
 PHerc1447	20250521151220-8.640um-1.2m-116keV-masked.zarr	24297	8343	8343	paint	
 PHerc1447	20261223155235-8.640um-1.2m-116keV-vctomo-pag1000-masked.zarr	24298	8343	8343	paint	new of 20250521151220: the same scan built anew with vctomo, q 2
-PHerc1451	20250521151225-8.640um-1.2m-116keV-masked.zarr	17998	5815	5815	paint	
-PHerc1451	20260319101107-2.399um-0.2m-78keV-masked.zarr	59944	20811	20811	paint	
+PHerc1451	20250521151225-8.640um-1.2m-116keV-masked.zarr	17998	5815	5815	paint,judge	
+PHerc1451	20260319101107-2.399um-0.2m-78keV-masked.zarr	59944	20811	20811	paint,judge	
 PHerc1482p	20261201174606-8.139um-1.65m-99keV-masked.zarr	7217	6466	6466	paint	wrapped piece: boxes inside only
-PHerc1545	20250821151648-9.362um-1.2m-113keV-masked.zarr	20961	7506	7506	paint	
+PHerc1545	20250821151648-9.362um-1.2m-113keV-masked.zarr	20961	7506	7506	paint,judge	
 PHerc1585p	20261205015902-8.139um-1.65m-99keV-masked.zarr	10527	8163	8163	paint	wrapped piece: boxes inside only
 PHerc1592p	20261204170816-8.139um-1.65m-99keV-masked.zarr	12861	7558	7558	paint	wrapped piece: boxes inside only
 PHerc1667	20251217075048-2.399um-0.2m-78keV-masked.zarr	37076	15229	15229	ladder,out	

@@ -18,6 +18,7 @@ Evened out, ours alone brought to what the real boxes of the same look have:
   power   the strength of detail inside papyrus, wave by wave from 24 voxels down
   even    both, greys last
 A finished critic never saw covered boxes, so a fall can also be its confusion: for what comes out on top a fresh critic has to say it again. The last two columns say how far each kind's mean answer moved (logits; up: more like ours)."""
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import boxes
 import os, re, sys, multiprocessing as mp
 import numpy as np
 from scipy import ndimage as nd
@@ -29,7 +30,7 @@ def arg(k, d=None): return sys.argv[sys.argv.index(k) + 1] if k in sys.argv else
 def levels(p): return {l.split("\t")[0]: (float(l.split()[-3]), float(l.split()[-1])) for l in open(p, encoding="utf-8") if l.strip() and l[0] != "#"}   # `air A papyrus P` ends each line of `paint styles`
 def key(s): return cr.scroll(s) + s[s.rfind("_"):]
 def load(d, side):   # the middle of the box
-    t = [l.split() for l in open(d + "/box.txt") if l.strip()]; n = [int(v) for v in next(l for l in t if l[0] == "n")[1:4]]; m = [min(side, v) // 16 * 16 for v in n]; o = [(a - b) // 2 // 16 * 16 for a, b in zip(n, m)]
+    t = [l.split() for l in boxes.lines(d) if l.strip()]; n = [int(v) for v in next(l for l in t if l[0] == "n")[1:4]]; m = [min(side, v) // 16 * 16 for v in n]; o = [(a - b) // 2 // 16 * 16 for a, b in zip(n, m)]
     v = np.memmap(d + "/ct.u8", np.uint8, "r", shape=tuple(n)); return np.array(v[tuple(slice(a, a + b) for a, b in zip(o, m))]), t, n, o
 def rel(u, l): return (u.astype(np.float32) - l[0]) / (l[1] - l[0])
 P = 64; HW = np.hanning(P).astype(np.float32); HW = HW[:, None, None] * HW[None, :, None] * HW[None, None, :]

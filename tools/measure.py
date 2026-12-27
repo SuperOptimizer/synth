@@ -25,6 +25,7 @@ slits    in ground with 75 % papyrus and more within 15 voxels: sl_dark: % darke
 parting  pieces of papyrus between two stretches of air, followed along the sheet, 10 um a step, up to .4 mm: _s in the slice (round the scroll), _z along the axis. pt_split: how often a piece splits in two, a mm; pt_join: how often it joins
          the piece beside it; pt_end: how often it ends in air; pt_thin: share of the way on which it is under 60 um thick (a single layer or less); pt_len: how long such a thin stretch goes on, um; pt_w pt_w90: the pieces' thickness, um.
          At 4.8 um a voxel (from finer boxes) or the box's own: compare only boxes of one size. Air under 6 um does not count. The public copies are coded with loss: what is finer than about 4 voxels is partly gone"""
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import boxes
 import json, os, sys, numpy as np
 from scipy import ndimage as nd
 NAN = float("nan")
@@ -35,7 +36,7 @@ def gauss(v, s, **more):   # nd.gaussian_filter for wide blurs of whole boxes: w
     for a, n in enumerate(v.shape): F *= (np.cos(np.pi * np.arange(n)[:, None] * k / n) @ w).astype(np.float32).reshape([-1 if i == a else 1 for i in range(3)])
     return fft.idctn(F, overwrite_x=True)
 def boxof(d):
-    t = {l.split()[0]: l.split()[1:] for l in open(d + "/box.txt") if l.strip()}; n = tuple(int(v) for v in t["n"]); return np.memmap(d + "/ct.u8", np.uint8, "r", shape=n), float(t["um"][0])
+    t = boxes.head(d); n = tuple(int(v) for v in t["n"]); return np.memmap(d + "/ct.u8", np.uint8, "r", shape=n), float(t["um"][0])
 def otsu(h): p = h / h.sum(); w = np.cumsum(p); m = np.cumsum(p * np.arange(256)); return int(np.argmax((m[-1] * w - m) ** 2 / np.maximum(w * (1 - w), 1e-12)))
 def middle(a): return float(np.median(a)) if len(a) else NAN
 def pct(a, q, least=50): return [float(v) for v in np.percentile(a, q)] if len(a) >= least else [NAN] * len(q)

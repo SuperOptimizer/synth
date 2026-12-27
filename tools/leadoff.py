@@ -1,6 +1,7 @@
 """leadoff.py [--procs 4] [--n 400] [--turns DIR] NAME=GLOB ..     how far a sheet's layers lead off the sheet, by one rule in real and drawn boxes: ways of 120 voxels laid along the sheet by its turn, from places at random in the papyrus, either way within the sheet; beside each the way the picture's own grain runs
 Turns: BOX/turn.i8 (tools/turnjoin.py; or DIR/BOX's, for another picture of the same place), else the labels ph.f32 and see.u8. Grain: the normal of the grey's structure tensor smoothed by 10 voxels. Lead: the grain's rise over the sheet, summed along the way, in turns.
 Solid: 95 % and more papyrus within .43 mm (by the greys' own two levels, over all boxes of a scan and group). Printed: share of ways whose grain leads off by over half a turn, all, solid, loose, +- one error by boxes; the slope over the whole way, um a mm, middle and 90th percentile, solid."""
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import boxes
 import os, sys, glob, re
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1"); sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np, critic as C
@@ -12,7 +13,7 @@ def turns(d, T, n):
     f = [x + "/turn.i8" for x in ((T + "/" + os.path.basename(os.path.normpath(d)),) if T else ()) + (d,) if os.path.exists(x + "/turn.i8")]; h = tuple(x // 2 for x in n)
     if f: q = np.fromfile(f[0], "i1").reshape((3,) + h).astype("f4") / 127; return q[0] + 1j * q[1], q[2]
     p = np.fromfile(d + "/ph.f32", "<f4").reshape(h); return np.exp(2j * np.pi * np.nan_to_num(p)).astype("c8"), np.fromfile(d + "/see.u8", "u1").reshape(h) / np.float32(255) * np.isfinite(p)
-def box(d): t = {l.split()[0]: l.split()[1:] for l in open(d + "/box.txt") if l.strip()}; n = tuple(int(x) for x in t["n"][:3]); return np.fromfile(d + "/ct.u8", "u1").reshape(n).astype("f4"), n, float(t["um"][0])
+def box(d): t = boxes.head(d); n = tuple(int(x) for x in t["n"][:3]); return np.fromfile(d + "/ct.u8", "u1").reshape(n).astype("f4"), n, float(t["um"][0])
 def hist(d): v = box(d)[0]; return np.bincount(np.rint(gaussian_filter(v, 1.5)[v > 0]).astype(int), minlength=256)
 def one(a):
     d, T, m, lev, e = a; v, n, um = box(d); u, sure = turns(d, T, n); w = np.min(n); g = []

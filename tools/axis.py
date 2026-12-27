@@ -2,6 +2,7 @@
 
 For nets that may be told which way is outwards. The line is a straight one through the middles of the innermost turn, height by height, over the box's height and .5 mm more on each side: a rolled scroll's middle wanders by
 millimetres over its length, but little over a box of 2.6 mm. Where the innermost turn is gone at that height, the innermost that is there stands in. A box that has the line already keeps it."""
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from boxes import lines
 import os, sys
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -23,7 +24,7 @@ def line(s, org, n, um):
 
 def write(s, boxes):
     for d in boxes:
-        p = os.path.join(d, "box.txt"); t = open(p).read(); L = {l.split()[0]: l.split()[1:] for l in t.split("\n") if l.split()}
+        p = os.path.join(d, "box.txt"); t = "".join(lines(d)); L = {l.split()[0]: l.split()[1:] for l in t.split("\n") if l.split()}
         if "axis" in L: continue
         a = line(s, [float(v) for v in L["org"]], [int(v) for v in L["n"]], float(L["um"][0]))
         with open(p, "w", newline="\n") as f: f.write(t.rstrip("\n") + "\naxis " + " ".join(f"{v:.1f}" for v in a) + "\n")

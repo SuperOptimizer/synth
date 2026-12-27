@@ -3,12 +3,13 @@
 From points on the labels' middle lines straight along the labels' slope, .75 of a turn either way: the bright run at the point (over half way from the box's air to its papyrus): is it closed on both sides, how wide is it, and how dark
 is its own middle (0: as bright as the brighter parts beside it, 1: air). Then the mean grey by the labels' turns, which the labels' jitter smears, and the grey against itself so many turns further along the line, which needs only their
 rate: a second layer at a steady distance shows there. Everything by the step from sheet to sheet in um. Middle 192 voxels of each box; 30 boxes take 20 s on 6 cores."""
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import boxes
 import sys, os, numpy as np
 from multiprocessing import Pool
 from scipy.ndimage import gaussian_filter, map_coordinates
 bins = ((0, 80), (80, 110), (110, 140), (140, 180), (180, 230)); T = np.linspace(-.75, .75, 121); T2 = np.linspace(-1.5, 1.5, 121)   # lags of .025 of a turn
 def one(d):
-    B = {l.split()[0]: l.split()[1:] for l in open(d + "/box.txt") if l.strip()}; n, um = int(B["n"][0]), float(B["um"][0]); who = B["real"][0].split("/")[0] if "real" in B else "drawn"; h, S = n // 2, min(192, n // 2 * 2); s = (n - S) // 2 // 2 * 2; w = slice(s // 2, (s + S) // 2); real = os.path.exists(d + "/ph.i16")
+    B = boxes.head(d); n, um = int(B["n"][0]), float(B["um"][0]); who = B["real"][0].split("/")[0] if "real" in B else "drawn"; h, S = n // 2, min(192, n // 2 * 2); s = (n - S) // 2 // 2 * 2; w = slice(s // 2, (s + S) // 2); real = os.path.exists(d + "/ph.i16")
     P = (np.fromfile(d + "/ph.i16", "<i2") / 512. if real else np.fromfile(d + "/ph.f32", "<f4")).reshape(h, h, h)[w, w, w].astype("f4")
     if real: P[P < -60] = np.nan
     if os.path.exists(d + "/see.u8"): P[np.fromfile(d + "/see.u8", "u1").reshape(h, h, h)[w, w, w] < 32] = np.nan

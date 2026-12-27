@@ -3,11 +3,12 @@ turn.i8: three volumes one after the other, each z y x at half the box's resolut
 A cube counts turns from its own start, most of them inwards, its whole number on the written face, .13 of a turn inwards of the sheet's middle (measured by a1's readings: .2 in drawn boxes by their labels, .1 in real ones by the grey). Joined: from the middle cube outwards, each onto what is there: which way
 by the likeness of the slopes, by how much by the middle of the difference over the overlap (circular, faces weighing less); then every cube twice more against all others; one that is like none of them is left out. The way most cubes count and their mean zero are the box's.
 sure = v3 calls it papyrus x the cubes that lie over each other agree (a quarter of a turn apart: 0; where only one cube answered: .6) x a turn takes between 6 and 60 voxels there."""
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import boxes
 import glob, os, sys
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 import numpy as np
 def load(d, tiles):
-    n = [int(x) for x in next(l for l in open(d + "/box.txt") if l.startswith("n ")).split()[1:4]]; L = [l.split() for f in sorted(glob.glob(f"{d}/{tiles}/tiles*.tsv")) for l in open(f) if l.strip() and l[0] != "#"]; out = []
+    n = [int(x) for x in next(l for l in boxes.lines(d) if l.startswith("n ")).split()[1:4]]; L = [l.split() for f in sorted(glob.glob(f"{d}/{tiles}/tiles*.tsv")) for l in open(f) if l.strip() and l[0] != "#"]; out = []
     for l in L:
         b = np.fromfile(f"{d}/{tiles}/t{int(l[0]):07d}.bin", "u1"); m = round((len(b) / 4) ** (1 / 3)); assert len(b) == 4 * m ** 3, (d, l[0], len(b)); out.append((tuple(int(x) // 2 for x in l[4:7]), b[:2 * m ** 3].view("<i2").reshape((m,) * 3) / np.float32(2048), b[3 * m ** 3:].reshape((m,) * 3) > 0))
     return [x // 2 for x in n], out

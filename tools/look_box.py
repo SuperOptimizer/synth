@@ -1,5 +1,6 @@
 """look_box.py BOX.. -o OUT.png [--k K] [--axis z|y|x] [--size 512] [--real FILE Z,Y,X]: pictures of rendered boxes, a row each: a slice of the CT and, when the box has labels, the sheet's phase, the turn, the marks, `see`.
 --real: a slice of a raw u8 volume of that shape as the first row, to compare by eye."""
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import boxes
 import argparse
 import os
 import numpy as np
@@ -7,7 +8,7 @@ from PIL import Image
 
 
 def read(box):
-    d = {l.split(None, 1)[0]: l.split(None, 1)[1].split() for l in open(box + "/box.txt") if l.strip()}
+    d = {l.split(None, 1)[0]: l.split(None, 1)[1].split() for l in boxes.lines(box) if l.strip()}
     n = tuple(int(v) for v in d["n"])
     h = tuple(v // 2 for v in n)
     r = {"um": float(d["um"][0]), "org": [float(v) for v in d["org"]], "size": n}

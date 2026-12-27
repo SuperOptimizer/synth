@@ -5,11 +5,12 @@ DRAWNLIST: a file of drawn box folders; SET: a folder with list.txt, the painted
 The painted picture is smoothed again and set beside the drawing's, both as shares between air and papyrus. The largest body of places that are open air in the drawing (under .35) and at least .3 more in the painted picture is a gap filled;
 papyrus (over .65) that has lost as much is a sheet emptied. A box fails if either is over LINE. Planted by hand over 1.2 mm in 4 boxes, a sheet added in an open gap gave .004 to .046 mm^3 and one taken out .03 to .20; the same boxes as painted,
 and 66 others at two blurs, stayed under .0007. A net's turns do not show such patches: it counts on evenly past them. Writes SET/same.txt, a line a box: name, filled, emptied, ok or FAILED."""
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import boxes
 import os, sys, tempfile, numpy as np
 from multiprocessing import Pool
 from scipy.ndimage import gaussian_filter, label
 S, LINE, FULL = float(os.environ.get("SIGMA", 3)), float(os.environ.get("LINE", .002)), .81   # FULL: as in src/paint.c, drawn_greys
-def line(d, k): return next((l.split()[1:] for l in open(d + "/box.txt") if l.startswith(k + " ")), None)
+def line(d, k): return next((l.split()[1:] for l in boxes.lines(d) if l.startswith(k + " ")), None)
 def pic(d): return np.fromfile(d + "/ct.u8", "u1").reshape([int(v) for v in line(d, "n")[:3]]).astype("f4")
 def share(v, a, p): return gaussian_filter(np.clip((v - a) / (p - a), 0, 1.5), S)[2::4, 2::4, 2::4]
 def one(j):

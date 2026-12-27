@@ -5,12 +5,13 @@ flip: how strongly do the fibres' directions change from layer to layer? Across 
 on: how far does a pattern of lines across the sheets go on along them? The grey across the sheets, 160 um to either side, against the same 120, 240, 360 um further along (the normal taken anew there), the best correlation over
     shifts of up to a third of the way; in brackets chance, another place of the box. The last lines: over chance, 0 .. 1
 docs/bignet.md has what was found. NP: processes; PLACES (150): lines a box, for flip"""
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import boxes
 import os, sys, numpy as np
 from scipy import ndimage as nd
 from multiprocessing import Pool
 UM, HALF, DT, Q = 2.4, 160, 2, 32
 def box(d, m):
-    t = {l.split()[0]: l.split()[1:] for l in open(d + "/box.txt") if l.strip()}; n = [int(x) for x in t["n"]]; v = np.memmap(d + "/ct.u8", "u1", "r", shape=tuple(n)); return np.asarray(v[tuple(slice((x - min(x, m)) // 2, (x - min(x, m)) // 2 + min(x, m)) for x in n)]).astype("f4")
+    t = boxes.head(d); n = [int(x) for x in t["n"]]; v = np.memmap(d + "/ct.u8", "u1", "r", shape=tuple(n)); return np.asarray(v[tuple(slice((x - min(x, m)) // 2, (x - min(x, m)) // 2 + min(x, m)) for x in n)]).astype("f4")
 def flip(a):
     nm,d=a; v=box(d, 512); v=nd.gaussian_filter(v,1.); g=np.gradient(v)
     def small(x): return x[1::4,1::4,1::4]   # at every fourth voxel after a mean of the squares over 4

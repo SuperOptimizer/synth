@@ -4,6 +4,7 @@ ct.1..3.u8: the broad grey of the layers taken away, wholly or partly: the pictu
             The wavering is smooth noise of sd 4 to 20 voxels that knows nothing of the labels: how much is taken away tells nothing of where a layer or a sheet ends
 ct.4.u8:    smoothed, by the draws of tools/blurbox.py (across the layers sd 0 to 1.5, in their plane 0 to 6)
 grain.txt holds the draws. Nothing here reads a label"""
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import boxes
 import sys, os, time, numpy as np, torch, torch.nn.functional as F
 from concurrent.futures import ThreadPoolExecutor
 dev = os.environ.get("DEV", "cuda")
@@ -45,7 +46,7 @@ def copies(u, i, seed):
     yield 4, w, "\n".join(say + [f"4 across {sa:.3f} plane {sp:.3f}"]) + "\n"
 if __name__ == "__main__":
     L = [l.strip() for l in open(sys.argv[1]) if l.strip()]; seed = int(sys.argv[2]) if len(sys.argv) > 2 else 1; TO = os.environ.get("TO"); t0 = time.time(); END = float(os.environ.get("MINUTES", 1e9)) * 60; done = 0
-    def load(a): i, d = a; n = tuple(int(x) for x in next(l for l in open(d + "/box.txt") if l.startswith("n ")).split()[1:4]); return i, d, None if not TO and os.path.exists(d + "/grain.txt") else np.fromfile(d + "/ct.u8", "u1").reshape(n)
+    def load(a): i, d = a; n = tuple(int(x) for x in next(l for l in boxes.lines(d) if l.startswith("n ")).split()[1:4]); return i, d, None if not TO and os.path.exists(d + "/grain.txt") else np.fromfile(d + "/ct.u8", "u1").reshape(n)
     def save(o, k, a): a.tofile(f"{o}/ct.{k}.tmp"); os.replace(f"{o}/ct.{k}.tmp", f"{o}/ct.{k}.u8")
     with ThreadPoolExecutor(4) as q:
         J = list(enumerate(L)); fu = []; wr = []

@@ -11,6 +11,7 @@ critic.py inside [--real DIR..] [--made DIR..] [--at .95,1.01] [--cubes 24] [--a
 critic.py depth A.tsv ..                                             from critic depth, a file a part: how far the answer falls when the picture is changed at one depth of the sheet; errors: scans and rolls drawn anew
 critic.py seam RUN [--by PRESS.tsv ..]                                 a run asked for seams (critic train --ask seam): its AUC roll by roll, the error by drawing the rolls anew, and piece by piece against how faint the seam is drawn (presslist's press.tsv)
 critic.py rolls N SCAN..                                             which rolls go with which fold's scans, for drawing"""
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import boxes
 import os, re, sys, warnings, zlib, numpy as np
 scan = lambda d: re.sub(r"(_s\d+_\d+|_r\d+)$", "", os.path.basename(d.rstrip("/"))); scroll = lambda s: re.match(r"[^_]+", s)[0]
 def arg(a, k, d=None, many=False):
@@ -76,7 +77,7 @@ def pick(D, sign, n, per_scan, per_roll):   # the farthest out, one a box, few a
     return out
 def cuts(d, i, side=96, px=176):   # the slice across the roll's axis and the one along it, through a place; a frame: what the answer sees
     from PIL import Image, ImageDraw
-    t = {l.split()[0]: l.split()[1:] for l in open(d["box"] + "/box.txt") if l.strip()}; n = [int(v) for v in t["n"]]; um = float(t["um"][0]); v = np.memmap(d["box"] + "/ct.u8", np.uint8, "r", shape=tuple(n)); c = [(d["first"] + d["step"] * k) / um for k in i]; h = side * d["sees"] / 432 * 9.6 / um / 2; O = []
+    t = boxes.head(d["box"]); n = [int(v) for v in t["n"]]; um = float(t["um"][0]); v = np.memmap(d["box"] + "/ct.u8", np.uint8, "r", shape=tuple(n)); c = [(d["first"] + d["step"] * k) / um for k in i]; h = side * d["sees"] / 432 * 9.6 / um / 2; O = []
     for ax in (0, 1):
         a = [k for k in range(3) if k != ax]; lo = [int(round(c[k] - h)) for k in a]; w = int(round(2 * h)); s = np.take(v, int(round(c[ax])), axis=ax); q = np.zeros((w, w), np.float32); y0, x0 = max(0, -lo[0]), max(0, -lo[1]); p = s[max(lo[0], 0):lo[0] + w, max(lo[1], 0):lo[1] + w]; q[y0:y0 + p.shape[0], x0:x0 + p.shape[1]] = p
         g = np.clip(40 + 110 * (q - d["grey"][0]) / (d["grey"][1] - d["grey"][0]), 0, 255).astype(np.uint8); im = Image.fromarray(g).resize((px, px), Image.BICUBIC).convert("RGB"); f = px * d["sees"] / um / (4 * h); ImageDraw.Draw(im).rectangle([px / 2 - f, px / 2 - f, px / 2 + f, px / 2 + f], outline=(255, 190, 0)); O.append(im)
@@ -117,7 +118,7 @@ def inside1(q):   # one scan's boxes of one kind, the middle 256^3 of each; lev:
     from scipy import ndimage as nd
     D, at, cubes, lev = q; V, H, O, W = [], np.zeros(256), [], []
     for d in D:
-        t = {l.split()[0]: l.split()[1:] for l in open(d + "/box.txt") if l.strip()}; n = [int(v) for v in t["n"]]; um = float(t["um"][0]); k = max(256, 4 * int(432 / um / 2)); v = np.memmap(d + "/ct.u8", np.uint8, "r", shape=tuple(n)); v = np.array(v[tuple(slice(max(a - k, 0) // 2, max(a - k, 0) // 2 + min(a, k)) for a in n)]); n = v.shape; m = [k // 4 for k in n]
+        t = boxes.head(d); n = [int(v) for v in t["n"]]; um = float(t["um"][0]); k = max(256, 4 * int(432 / um / 2)); v = np.memmap(d + "/ct.u8", np.uint8, "r", shape=tuple(n)); v = np.array(v[tuple(slice(max(a - k, 0) // 2, max(a - k, 0) // 2 + min(a, k)) for a in n)]); n = v.shape; m = [k // 4 for k in n]
         z = v[:m[0] * 4, :m[1] * 4, :m[2] * 4].reshape(m[0], 4, m[1], 4, m[2], 4).max((1, 3, 5)) == 0; z = nd.binary_dilation(z, np.ones((3, 3, 3))).repeat(4, 0).repeat(4, 1).repeat(4, 2); z = np.pad(z, [(0, a - b) for a, b in zip(n, z.shape)], mode="edge")
         f = nd.gaussian_filter(v.astype(np.float32), 1.5 * 9.6 / max(um, 9.6)); H += np.bincount(np.rint(f[~z]).astype(int), minlength=256); V.append((v, f, z, um))
     air, pap = lev or levels(H)
@@ -129,7 +130,7 @@ def inside1(q):   # one scan's boxes of one kind, the middle 256^3 of each; lev:
 def of_real(D):   # a scan's air and papyrus from its real boxes: ours in its look are read by the same two, for found in ours they hang on how solid those are
     from scipy import ndimage as nd
     H = np.zeros(256)
-    for d in D: t = {l.split()[0]: l.split()[1:] for l in open(d + "/box.txt") if l.strip()}; v = np.fromfile(d + "/ct.u8", np.uint8).reshape([int(x) for x in t["n"]]); f = nd.gaussian_filter(v.astype(np.float32), 1.5 * 9.6 / max(float(t["um"][0]), 9.6)); H += np.bincount(np.rint(f[~nd.binary_dilation(v == 0, iterations=4)]).astype(int), minlength=256)
+    for d in D: t = boxes.head(d); v = np.fromfile(d + "/ct.u8", np.uint8).reshape([int(x) for x in t["n"]]); f = nd.gaussian_filter(v.astype(np.float32), 1.5 * 9.6 / max(float(t["um"][0]), 9.6)); H += np.bincount(np.rint(f[~nd.binary_dilation(v == 0, iterations=4)]).astype(int), minlength=256)
     return levels(H)
 def inside(real, made, at, cubes, every):   # greys in parts of papyrus - air, air and papyrus as the scan's real boxes have them. under_10 .. over_38: deviation of what varies at that size, um; dark: share under half way to air; whole: share of ALL cubes with .999 and more papyrus
     from multiprocessing import Pool
@@ -169,6 +170,7 @@ def main():
     a = sys.argv[1:]
     if not a or a[0] not in ("deal", "pair", "halves", "scanners", "score", "rolls", "worst", "inside", "depth", "seam"): sys.exit(__doc__)
     K = int(arg(a, "--folds", 4)); out = left_out(); real = [d for d in arg(a, "--real", [], True) if os.path.basename(d.rstrip("/")) not in out]; made = arg(a, "--made", [], True); f = fold_of(K)
+    for d in real: boxes.lines(d.rstrip("/"))   # each is asked about, however old the list
     if a[0] == "deal":
         L = [(0, f(scroll(scan(d))), scan(d), d) for d in real] + [(1, f(scroll(scan(d))), scan(d), d) for d in made]; R = {}
         if "--both" in a:   # only scrolls that both kinds show: one that only the real side has would give the kinds away
@@ -183,7 +185,7 @@ def main():
         for k in range(K): T = [s for s in S if f(s) == k]; p = r.permutation(len(T)); kind.update({T[i]: int(j % 2) for j, i in enumerate(p)})   # evenly in every fold
         write(a[1], [(kind[scroll(scan(d))], f(scroll(scan(d))), scan(d), d) for d in real])
     elif a[0] == "scanners":
-        um = {d: next(l.split()[1] for l in open(d + "/box.txt") if l.startswith("um ")) for d in real}; write(a[1], [(int(um[d] == "9.3620"), f(scroll(scan(d))), scan(d), d) for d in real if um[d] in ("9.3620", "8.6400")])
+        um = {d: next(l.split()[1] for l in boxes.lines(d) if l.startswith("um ")) for d in real}; write(a[1], [(int(um[d] == "9.3620"), f(scroll(scan(d))), scan(d), d) for d in real if um[d] in ("9.3620", "8.6400")])
     elif a[0] == "pair": sh = [float(x) for x in arg(a, "--share", "0,1.01").split(",")]; print("%.3f against %.3f: %+.3f +- %.3f" % pair(a[1].rstrip("/"), a[2].rstrip("/"), sh, by_scroll=arg(a, "--by", "scan") == "scroll"))
     elif a[0] == "worst": worst(a[1].rstrip("/"), a[2], arg(a, "--by", [], True), int(arg(a, "--n", 20)), [float(x) for x in arg(a, "--at", ".1,1.01").split(",")])
     elif a[0] == "inside": inside(real, made, [float(x) for x in arg(a, "--at", ".95,1.01").split(",")], int(arg(a, "--cubes", 24)), "--all" in a)
@@ -195,4 +197,4 @@ def main():
     else:
         share = arg(a, "--share"); share = share and [float(x) for x in share.split(",")]; print(f"{'run':34s} unseen            by fold                     seen")
         for d in [x for x in a[1:] if not x.startswith("--") and os.path.isdir(x)]: m, e, v, q = score(d, int(arg(a, "--boot", 1000)), "unseen", share); print(f"{os.path.basename(d.rstrip('/')):34s} {m:.3f} +- {e:.3f}   {' '.join('%.3f' % x for x in v):28s} {score(d, 2, 'seen', share)[0]:.3f}{'   rolls ' + ' '.join(f'{k} {x:.3f}' for k, x in q.items()) if q else ''}", flush=True)
-if __name__ == "__main__": main()
+if __name__ == "__main__": os.environ.setdefault("REAL_FOR", "paint"); main()   # real boxes are asked about for the painter and its critic (boxes.py)

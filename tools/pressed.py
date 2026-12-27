@@ -3,6 +3,7 @@ pressed.py real OUT.tsv [--n 48] [--seed 1] [--pics DIR] [--scans STYLE ..]     
 pressed.py made OUT.tsv BOX ..                                                  the same of drawn boxes; out/boxes lays them round points of the sheet, so they stand beside the columns box_
 pressed.py say OUT.tsv ..                                                       the table: scroll by scroll, then all. over_90: the share of places with more than 90 % papyrus, a place anywhere inside the scroll. box_90: the same in boxes laid round points of the sheet, as out/boxes lays ours: the figure to hold ours against
 The part of a prize scroll that is reserved is never read, at no level: its lower two thirds stand for it."""
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import boxes
 import os, sys, numpy as np
 from scipy import ndimage as nd
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import critic as C
@@ -56,7 +57,7 @@ def real1(q):
             os.makedirs(pics, exist_ok=True); Image.fromarray(W).save(f"{pics}/{r['style']}.jpg", quality=85); k = len(O) // 2; Image.fromarray(np.concatenate([A[k], O[k] * np.uint8(200)], 1)).save(f"{pics}/{r['style']}-outline.jpg", quality=85)
         return r["style"], L, f"{len(V)} cubes, outline {O.sum() * (um * f / 1e3) ** 3 / 1e3:.0f} cm3 below z {top * 2 ** up}, air {air} papyrus {pap}"
     except SystemExit as e: return r["style"], None, str(e)
-def made1(d): t = {l.split()[0]: l.split()[1:] for l in open(d + "/box.txt") if l.strip()}; n = [int(v) for v in t["n"]]; um = float(t["um"][0]); v = np.fromfile(d + "/ct.u8", np.uint8).reshape(n); return hist(v, um), v, um
+def made1(d): t = boxes.head(d); n = [int(v) for v in t["n"]]; um = float(t["um"][0]); v = np.fromfile(d + "/ct.u8", np.uint8).reshape(n); return hist(v, um), v, um
 def made(q): (s, D) = q; B = [made1(d) for d in D]; air, pap = C.levels(sum(h for h, _, _ in B)); return [line(os.path.basename(d.rstrip("/")), 0, shares(v, air, pap, um), rough(v, air, pap, um)) for d, (_, v, um) in zip(D, B)]
 def say(ps):
     for p in ps:

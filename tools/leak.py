@@ -4,11 +4,12 @@ A patch is an eighth of a turn's papyrus in one box (flakes left out). Its figur
   deep: from papyrus cells whose neighbours are papyrus too, so that air beside a loosely wound turn does not count
   less shape: figures and turn both less what a line through the patch's shape gives (spacing, share touching, crushed, parted, papyrus round it at two sizes, `see`, tilt of the sheet, how it bends): what is left is grey that no shape explains
 Chance: the turns shifted round within every box (box) or scroll (whole), 200 times. A LEAK, exit 1: r over both the 99 % of chance and .3 (r2 .09), on deep cells less shape. Outer turns are flatter, looser and less crushed by nature: a little is no mistake of the renderer's."""
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import boxes
 import sys
 from concurrent.futures import ProcessPoolExecutor
 import numpy as np, scipy.ndimage as nd
 def patches(d):
-    t = {l.split()[0]: l.split()[1:] for l in open(d + "/box.txt") if l.strip()}; n = [int(v) for v in t["n"]]; h = tuple(v // 2 for v in n)
+    t = boxes.head(d); n = [int(v) for v in t["n"]]; h = tuple(v // 2 for v in n)
     rd = lambda k, ty: np.fromfile(f"{d}/{k}", ty).reshape(h); u = np.fromfile(d + "/ct.u8", "u1").reshape(n).astype("f4"); T, w, m = rd("T.f32", "f4"), rd("w.f32", "f4"), rd("m.u8", "u1")
     c = lambda x: x.reshape(h[0], 2, h[1], 2, h[2], 2).mean((1, 3, 5)); s = [u] + [nd.gaussian_filter(u, v) for v in (.8, 2., 4.)]; g, g2 = c(u), c(u * u); B = [c((a - b) ** 2) for a, b in zip(s, s[1:])]; out = []
     ph, see, nn = rd("ph.f32", "f4"), rd("see.u8", "u1").astype("f4"), np.fromfile(d + "/n.i8", "i1").reshape(*h, 3).astype("f4") / 127; gr = np.sqrt(sum(np.nan_to_num(np.minimum(abs(np.gradient(ph, axis=i)), .5)) ** 2 for i in range(3)))

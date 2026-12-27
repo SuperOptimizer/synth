@@ -1,5 +1,6 @@
 """inner.py BOX..  at 2.4 um: how dark the line is inside a sheet and between two, told apart by the fibres: outwards a sheet has its layer round the scroll first (recto, inside), then the one along it. So round -> along is inside a sheet, along -> round between two
 Outwards: from the scan's middle (box.txt `real`, sizes in data/real.tsv), 0,0 for drawn boxes; checked on loose sheets"""
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import boxes
 import sys,os,json,numpy as np
 from multiprocessing import Pool
 sys.path.insert(0,"tools"); import measure as M
@@ -9,7 +10,7 @@ for l in open("data/real.tsv",encoding="utf-8"):
     p=l.rstrip("\n").split("\t")
     if len(p)>5 and p[2].isdigit(): SZ[p[0]+"/"+p[1]]=(int(p[3]),int(p[4]))
 def one(d):
-    U,um=M.boxof(d); v=np.array(U).astype(np.float32); t={l.split()[0]:l.split()[1:] for l in open(d+"/box.txt") if l.strip()}; org=np.array([float(x) for x in t["org"]])*1000/um
+    U,um=M.boxof(d); v=np.array(U).astype(np.float32); t=boxes.head(d); org=np.array([float(x) for x in t["org"]])*1000/um
     s=nd.gaussian_filter(v,4/um); T=M.otsu(np.bincount(s[v>0].ravel()[::7].astype(np.uint8),minlength=256)); pap=np.median(s[s>=T][::11]); far=nd.minimum_filter((s<T)&(v>0),7); air=np.median(s[far][::7]) if far.sum()>5000 else np.percentile(s[v>0][::7],1); g=(s-air)/(pap-air)
     cen=np.array([0,0]) if "real" not in t else np.array(SZ[t["real"][0]])/2.; F=M.Dirs(v,2.); g2=M.down(v,3); D=M.Dirs(g2,2.); rng=np.random.default_rng(3); lim=int(330/um)+2; Q=np.argwhere((s>=T)[lim:-lim:3,lim:-lim:3,lim:-lim:3])*3+lim
     if len(Q)<3000: return d,None

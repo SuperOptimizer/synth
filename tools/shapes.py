@@ -5,6 +5,7 @@ shapes.py boxes OUT.tsv --real DIR .. --made DIR .. [--per 40] [--mm .43] [--at 
 shapes.py weigh OUT.tsv [OUT2.tsv ..] [--at .95,1.01]                   each measure alone: how well it tells ours from real (AUC, error with scans drawn anew), which way, and how closely the critic's answer follows it; then all together, scrolls kept apart
 shapes.py why OUT.tsv PLACES.tsv [PLACESOUT.tsv]        PLACES: from critic.py worst: for each place the measures that stand farthest from what is ordinary for the other kind. PLACESOUT: measured with --places
 The first thirteen are read from the picture reduced as the painter's R does it (s 1.5, k 3) and cut at half way: papyrus or air. on_, skew, beat: from the reduced picture less its wide blur; pic_: from the picture itself, for places without air; spread, low, high, fine: its greys, on the box's own scale from air to papyrus; one_way .. fib_4: what is seen from the flat side."""
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import boxes
 import os, sys, time
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1"); os.environ.setdefault("OMP_NUM_THREADS", "1")   # one process a box
 import numpy as np
@@ -50,7 +51,7 @@ def weave(F, T2, c, h, um, g, nm, G2):   # the picture in the sheets' plane. T2:
     return O
 def half(a): a = a[:a.shape[0] // 2 * 2, :a.shape[1] // 2 * 2, :a.shape[2] // 2 * 2]; a = a[::2] + a[1::2]; a = a[:, ::2] + a[:, 1::2]; return (a[:, :, ::2] + a[:, :, 1::2]) / 8
 def box(q):
-    d, per, mm, seed = q; t = {l.split()[0]: l.split()[1:] for l in open(d["box"] + "/box.txt") if l.strip()}; n0 = np.array([int(v) for v in t["n"]]); um = float(t["um"][0]); h = int(round(mm * 500 / um)); g = np.random.default_rng(seed); O = []; np.seterr(all="ignore")
+    d, per, mm, seed = q; t = boxes.head(d["box"]); n0 = np.array([int(v) for v in t["n"]]); um = float(t["um"][0]); h = int(round(mm * 500 / um)); g = np.random.default_rng(seed); O = []; np.seterr(all="ignore")
     P = np.argwhere(np.isfinite(d["m"])); c0 = np.rint((d["first"] + d["step"] * P) / um).astype(int); ok = ((c0 >= h) & (c0 + h < n0)).all(1) if len(P) else []; P, c0 = P[ok], c0[ok]
     if not len(P): return O
     side = np.minimum(n0, max(240, int(4.2 * h)) if per else int(3.6 * h)); V0 = np.memmap(d["box"] + "/ct.u8", np.uint8, "r", shape=tuple(n0)); todo = [None] if per else range(len(P))
@@ -110,7 +111,7 @@ def why(p, places, own=None):
 def plain(q):   # one scan's boxes of one kind as C.maps gives them, without answers: levels as critic.c finds them, the share of papyrus in a cube of mm at every 8th voxel
     (_, kind), D, mm, lev = q; V, H, R = [], np.zeros(256), {}
     for d in D:
-        t = {l.split()[0]: l.split()[1:] for l in open(d + "/box.txt") if l.strip()}; n = [int(v) for v in t["n"]]; um = float(t["um"][0]); v = np.array(np.memmap(d + "/ct.u8", np.uint8, "r", shape=tuple(n))); m = [k // 4 for k in n]
+        t = boxes.head(d); n = [int(v) for v in t["n"]]; um = float(t["um"][0]); v = np.array(np.memmap(d + "/ct.u8", np.uint8, "r", shape=tuple(n))); m = [k // 4 for k in n]
         z = v[:m[0] * 4, :m[1] * 4, :m[2] * 4].reshape(m[0], 4, m[1], 4, m[2], 4).max((1, 3, 5)) == 0; z = nd.binary_dilation(z, np.ones((3, 3, 3))).repeat(4, 0).repeat(4, 1).repeat(4, 2); z = np.pad(z, [(0, a - b) for a, b in zip(n, z.shape)], mode="edge")
         f = nd.gaussian_filter(v.astype(np.float32), 1.5 * 9.6 / um); H += np.bincount(np.rint(f[~z]).astype(int), minlength=256); V.append((d, f, z, um))
     air, pap = lev or C.levels(H)
@@ -132,7 +133,7 @@ def main():
         if "--places" in a: [at.setdefault(l.split("\t")[2], []).append([int(x) for x in l.split("\t")[3:6]]) for l in open(C.arg(a, "--places")).read().splitlines()[1:]]
         J = [(dict(d, name=k), 0 if at else per, mm, i) for i, (k, d) in enumerate(sorted(D.items())) if k not in out and (not at or k in at)]
         for d, *_ in J if at else []:
-            keep = np.zeros(d["m"].shape, bool); um = float(next(l for l in open(d["box"] + "/box.txt") if l.startswith("um ")).split()[1])
+            keep = np.zeros(d["m"].shape, bool); um = float(next(l for l in boxes.lines(d["box"]) if l.startswith("um ")).split()[1])
             for c in at[d["name"]]: keep[tuple(int(round((x * um - d["first"]) / d["step"])) for x in c)] = True
             d["m"] = np.where(keep, d["m"], np.nan)
         for d, *_ in [] if at else J: d["m"] = np.where((d["s"] >= lo) & (d["s"] < hi), d["m"], np.nan)

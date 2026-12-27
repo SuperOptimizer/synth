@@ -1,6 +1,7 @@
 """weave.py --real DIR.. --made DIR.. [--at .95]      do fibres show in the plane of the sheet? How alike the picture stays some way on, in every direction in that plane, in solid places of real boxes and of ours, by the picture alone
 A walk of 48 um a step stays in its layer; 0 degrees: along the scroll's axis, 90: round it. The picture less its wide blur (38 um), all places of a box with that share of papyrus within .43 mm taken together, middle over the boxes.
 Straight fibres show as an even fall at 0 and 90 with little left between them; blotches fall alike in every direction. Boxes of about 9.6 um; boxes with the holder in them are left out (data/critic-leave.txt)."""
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import boxes
 import os, sys
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 import numpy as np
@@ -9,7 +10,7 @@ from scipy import ndimage as nd
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import critic as C, shapes as S
 TH = np.arange(-75, 91, 15); K = 10
 def box(q):
-    d, lev, at = q; t = {l.split()[0]: l.split()[1:] for l in open(d + "/box.txt") if l.strip()}; n = np.array([int(x) for x in t["n"]]); um = float(t["um"][0]); v = np.array(np.memmap(d + "/ct.u8", "u1", "r", shape=tuple(n))); a_, p_ = lev; g = np.random.default_rng(1)
+    d, lev, at = q; t = boxes.head(d); n = np.array([int(x) for x in t["n"]]); um = float(t["um"][0]); v = np.array(np.memmap(d + "/ct.u8", "u1", "r", shape=tuple(n))); a_, p_ = lev; g = np.random.default_rng(1)
     R = S.reduced(v, a_, p_, um) > .5; h = int(round(215 / um)); share = nd.uniform_filter(R.astype(np.float32), 2 * h + 1); W = nd.gaussian_filter((v.astype(np.float32) - a_) / (p_ - a_), .4 * 9.6 / um); g1 = [nd.sobel(W, a) for a in range(3)]
     T = np.stack([nd.gaussian_filter(S.half(g1[a] * g1[b]), 3 * 9.6 / um) for a, b in ((0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2))]); T = T[:, ::2, ::2, ::2]; N2 = np.array(T.shape[1:]); E3 = np.linalg.eigh(np.stack([T[[0, 3, 4]], T[[3, 1, 5]], T[[4, 5, 2]]]).transpose(2, 3, 4, 0, 1))[1][..., 2]; F = W - nd.gaussian_filter(W, 4 * 9.6 / um)
     def U(X): J = np.clip(np.rint(X).astype(int) // 4, 0, N2 - 1).T; return E3[J[0], J[1], J[2]]
@@ -28,7 +29,7 @@ def main():
         B = {}; [B.setdefault(C.scan(d), []).append(d) for d in C.arg(a, k, [], True) if os.path.basename(d.rstrip("/")) not in out]
         for s, D in B.items():
             H = np.zeros(256)
-            for d in D: v = np.fromfile(d + "/ct.u8", "u1"); t = {l.split()[0]: l.split()[1:] for l in open(d + "/box.txt") if l.strip()}; v = v.reshape([int(x) for x in t["n"]]); f = nd.gaussian_filter(v.astype(np.float32), 1.5 * 9.6 / float(t["um"][0])); H += np.bincount(np.rint(f[v > 0]).astype(int), minlength=256)
+            for d in D: v = np.fromfile(d + "/ct.u8", "u1"); t = boxes.head(d); v = v.reshape([int(x) for x in t["n"]]); f = nd.gaussian_filter(v.astype(np.float32), 1.5 * 9.6 / float(t["um"][0])); H += np.bincount(np.rint(f[v > 0]).astype(int), minlength=256)
             J += [(d, C.levels(H), at) for d in D]; W += [y] * len(D)
     with Pool(int(C.arg(a, "--procs", 6))) as p: R = p.map(box, J, 1)
     for y, k in enumerate(("real", "ours")):

@@ -5,6 +5,7 @@ A place is solid where papyrus (over half way between air's grey and papyrus's, 
  on .15 .. 1.15           the profile, 230 um to either side, less its mean over 290 um and blurred by 14 um, against the one that far along the sheet, mm, both ways: the best correlation over small shifts, 0: as another place of the box, 1: the same
  broad .15 ..             the same of what is left after a blur of 28 um
 NAMEs of real scans: one a scan; ours: one a roll. NP: processes"""
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import boxes
 import os, sys, zlib, numpy as np
 from scipy import ndimage as nd
 from multiprocessing import Pool
@@ -12,7 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import critic as
 FAR, PLACES, KINDS = (.15, .3, .6, 1.15), 160, ("full", "near")
 HEAD = ["b30", "b60", "b120"] + [f"on{s}" for s in FAR] + [f"broad{s}" for s in FAR]
 def one(a):
-    nm, d = a; np.seterr(all="ignore"); t = {l.split()[0]: l.split()[1:] for l in open(d + "/box.txt") if l.strip()}; n = tuple(int(x) for x in t["n"]); um = float(t["um"][0]); v = np.fromfile(d + "/ct.u8", "u1").reshape(n); bad = nd.binary_dilation(v == 0, iterations=2) if (v == 0).mean() > 1e-4 else v == 0
+    nm, d = a; np.seterr(all="ignore"); t = boxes.head(d); n = tuple(int(x) for x in t["n"]); um = float(t["um"][0]); v = np.fromfile(d + "/ct.u8", "u1").reshape(n); bad = nd.binary_dilation(v == 0, iterations=2) if (v == 0).mean() > 1e-4 else v == 0
     v = v.astype("f4"); f = nd.gaussian_filter(v, 14.4 / um); air, pap = C.levels(np.bincount(np.rint(f[~bad]).astype(int), minlength=256)); share = nd.uniform_filter((f > (air + pap) / 2).astype("f4"), int(430 / um) | 1); v = (v - air) / (pap - air); g = np.gradient(nd.gaussian_filter(v, 14.4 / um)); L = {(i, j): nd.gaussian_filter(nd.uniform_filter(g[i] * g[j], 2)[::2, ::2, ::2], 38 / um) for i in range(3) for j in range(i, 3)}; del g, f
     S = np.array(n); rng = np.random.default_rng([1, zlib.crc32(os.path.basename(d).encode())]); H = 300 / um; T = np.arange(-int(H), int(H) + 1.); r = np.array([-2, -1, 0, 1, 2.]) * 56 / um; W = np.exp(-.5 * (r * um / 56) ** 2); W = W[:, None] * W; W /= W.sum(); most = 9
     def nrm(p):

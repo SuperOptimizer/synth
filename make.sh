@@ -39,7 +39,7 @@ sound B
 pick() { awk -v s="$SEED" -v k="$1" '{ l[NR] = $0 } END { x = (s * 7919 + k * 104729 + 12345) % 233280; for (i = 0; i < 5; i++) x = (x * 9301 + 49297) % 233280; print l[1 + int(x / 233280 * NR)] }'; }
 for um in $UMS; do
   d=$O/simple-$um; mkdir -p "$d"; fine=$(awk -v u="$um" 'BEGIN { print u < 3.5 }')
-  case $STYLE in none) y= ;; "") y=$(awk -v f="$fine" '$1 == "um" && ($2 < 3.5) == f && FILENAME !~ /PHerc(0139|1667|0009B|0814|0841)_/ { print FILENAME }' styles/*.txt | pick 1) ;; *) y=$STYLE ;; esac
+  case $STYLE in none) y= ;; "") y=$(awk -v f="$fine" 'FILENAME ~ /real.tsv$/ { if ($0 !~ /^#/) { split($0, w, "\t"); if (w[6] ~ /ladder|out|sealed|judge/) bar[w[1]] = 1 }; next } $1 == "um" && ($2 < 3.5) == f { s = FILENAME; sub(/.*\//, "", s); sub(/_.*/, "", s); if (!(s in bar)) print FILENAME }' data/real.tsv styles/*.txt | pick 1) ;; *) y=$STYLE ;; esac
   if [ ! -e "$d/done" ]; then
     out/boxes "$O/B.scr" "$d" --n "$BOXES" --um "$um" --side "$SIDE" --seed "$SEED" > "$d/list.txt"; : > "$d/todo.txt"
     while read -r p r; do [ -e "$p/box.txt" ] || echo "$p $r" >> "$d/todo.txt"; done < "$d/list.txt"

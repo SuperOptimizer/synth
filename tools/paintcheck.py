@@ -15,12 +15,13 @@ check, in the simple render's own frame. Relative grey: 0 air, 1 papyrus, each p
           (with labels: dips .3 to .75 of the way from a sheet's middle to the next one's; nearer ones are splits inside a sheet, which may close)
   gained  papyrus where the simple render has a gap, or a gap inside a sheet, in pieces as large as a sheet is thick in every direction: none
 """
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import boxes
 import sys, os, numpy as np
 from scipy import ndimage as nd
 
 def box(d):
     b = {}
-    for l in open(d + "/box.txt"):
+    for l in boxes.lines(d):
         k, _, v = l.strip().partition(" ")
         if k in ("n", "org"): b[k] = np.array([float(x) for x in v.split()])
         elif k: b[k] = v

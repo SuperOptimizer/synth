@@ -5,6 +5,7 @@ packs.py made OUT.tsv NAME=BOX ..  [--procs 4]                                  
 packs.py say OUT.tsv ..                                                             the table; --each: every scan
 The sheets' direction is read as sections.py does, averaged over .3 mm, at every .15 mm inside the scroll. A pack: joined ground whose direction stays within 15 degrees to either side of one angle; the largest is taken first, then the largest of what is left, down to 1 mm2. An even roll gives packs too, six angles round it: what tells is their size and how they meet.
 packs: a cm2; big: mean area, each place counted (mm2); three: the three largest, share of the section; small: ground in no pack of 1 mm2 (crumbled, or turning all the time); jump: degrees between the directions .5 mm to either side of a border between two packs, middle; sharp: borders with over 40, share; crease: mm of sharp borders a cm2; still: ground whose direction turns by less than 10 degrees within .8 mm, share"""
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import boxes
 import os, sys, numpy as np
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 from scipy import ndimage as nd
@@ -68,7 +69,7 @@ def real1(q):
 def made1(q):
     name, d = q.split("=", 1)
     if d.endswith(".npy"): o = np.load(d); return name, layers(o, 38.4, name), str(o.shape)
-    t = {l.split()[0]: l.split()[1:] for l in open(d + "/box.txt") if l.strip()}; n = [int(v) for v in t["n"]]; um = float(t["um"][0]); v = np.memmap(d + "/ct.u8", "u1", "r", shape=tuple(n)); h = 2 if um < 30 else 1
+    t = boxes.head(d); n = [int(v) for v in t["n"]]; um = float(t["um"][0]); v = np.memmap(d + "/ct.u8", "u1", "r", shape=tuple(n)); h = 2 if um < 30 else 1
     o = np.stack([v[z:z + h, :n[1] // h * h, :n[2] // h * h].reshape(h, n[1] // h, h, n[2] // h, h).mean((0, 2, 4)) for z in (n[0] // 4 // 2 * 2, n[0] * 3 // 4 // 2 * 2)]).round().astype("u1"); return name, layers(o, um * h, name), str(o.shape)
 def say(F, each):
     R = {}

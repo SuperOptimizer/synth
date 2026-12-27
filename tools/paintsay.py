@@ -9,6 +9,7 @@ For each set and net, in solid places (the fainter of the two seams over .47 of 
   moved  (sets after the first) where the net puts the same place's turn in the drawing and in this look, one start and one way round a box: share over a quarter and over half a turn: sheets the painter moved, or that the net no longer finds
 and of the picture: lead, ways on which the layers of fibres (the direction the grey changes most) lead off the sheet by over half a turn; still, solid ways that are solid in this look too.
 Errors: rolls drawn anew (the number after _s in a box's name), else boxes. No net is trained here, and no real scan is read."""
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import boxes
 import os, re, sys, numpy as np
 from multiprocessing import Pool
 from scipy.ndimage import gaussian_filter, map_coordinates
@@ -17,7 +18,7 @@ from measure import Dirs
 H, N = 96, 192; NETS = os.environ.get("NETS", "v3 blurm-1 proof-1").split(); NP = int(os.environ.get("NP", 4))
 def at(v, x, **k): return map_coordinates(v, (x.reshape(-1, 3) / 2 - .25).T, order=1, mode=k.get("mode", "nearest"), cval=np.nan).reshape(x.shape[:-1])
 def middle(v, m, w): o = [(n - w) // 2 for n in m]; return v.reshape(m)[tuple(slice(a, a + w) for a in o)]
-def size(d): return [int(x) for x in next(l for l in open(d + "/box.txt") if l.startswith("n ")).split()[1:4]]
+def size(d): return [int(x) for x in next(l for l in boxes.lines(d) if l.startswith("n ")).split()[1:4]]
 def pic(d): return middle(np.fromfile(d + "/ct.u8", "u1"), size(d), N).astype("f4")
 def tile(p): return gaussian_filter(np.fromfile(p, np.uint8)[:2 * H ** 3].view("<i2").reshape(H, H, H) / np.float32(2048), .7)
 def grad(v, q): return np.stack([(at(v, q + 2 * e, mode="constant") - at(v, q - 2 * e, mode="constant")) / 4 for e in np.eye(3)], -1)

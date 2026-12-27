@@ -8,16 +8,17 @@ say: in the 144^3 both have read, the second's sign and zero are brought onto th
 Boxes with labels (ph.f32) get a third: how often the first reading's step is wrong, and how often the second disagrees where it is wrong and where it is right: what a disagreement is worth.
 Errors: scrolls (the name up to its first _) drawn anew. Greys: a box's own `grey` line (drawn), else LEVELS, a file of STYLE AIR PAPYRUS (a style is the box's name without _rN or _sROLL_N).
 WSM v3, 27 December 2026, steps: real scans at chance places 35 +- 5, 22 +- 3, 20 +- 3 % (solid, rich, loose; 92 boxes, 30 scrolls). A drawn set ought to come out there (docs/next.md)."""
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import boxes
 import glob, os, re, sys
 import numpy as np
 S, OFF, FULL = 192, 48, .81   # FULL: papyrus lies this far from a drawing's air to its sheets' grey (src/paint.c, drawn_greys)
 def head(d):
-    T = open(d + "/box.txt").read().split("\n"); f = lambda k: next((l.split()[1:] for l in T if l.startswith(k + " ")), None); return [int(x) for x in f("n")[:3]], f("grey")
+    T = "".join(boxes.lines(d )).split("\n"); f = lambda k: next((l.split()[1:] for l in T if l.startswith(k + " ")), None); return [int(x) for x in f("n")[:3]], f("grey")
 def cut(d, f, t, n, o, m): return np.array(np.memmap(d + "/" + f, t, "r", shape=tuple(n))[tuple(slice(x, x + m) for x in o)])
 def org(n): return [(k - S - OFF) // 4 * 2 for k in n]
 def greys(d, g, L):
     nm = os.path.basename(os.path.normpath(d))
-    if re.search(r"_s\d+_\d+$", nm) and g and not os.path.exists(d + "/painted") and "\npainted " not in open(d + "/box.txt").read(): return float(g[0]), float(g[0]) + FULL * (float(g[1]) - float(g[0]))
+    if re.search(r"_s\d+_\d+$", nm) and g and not os.path.exists(d + "/painted") and "\npainted " not in "".join(boxes.lines(d )): return float(g[0]), float(g[0]) + FULL * (float(g[1]) - float(g[0]))
     return L.get(re.sub(r"_(r\d+|s\d+_\d+)$", "", nm))
 def turns(p): b = np.fromfile(p, "u1"); m = S // 2; assert b.size == 4 * m ** 3, p; return b[:2 * m ** 3].view("<i2").reshape(m, m, m) / np.float32(2048)
 def onto(x, y, k):   # y's sign, and x less y with its middle at nothing, over the places k

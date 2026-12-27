@@ -2,10 +2,11 @@
 A box is a folder with ct.u8 and box.txt (um, n). The sheets must stand roughly across y or x. A smooth surface follows the slope of the sheets and is drawn into the middle of papyrus; the box is read on surfaces beside it, and
 the two layers are the depths where streaks run most round the scroll and most along it: a picture each, PREFIX BOX-K{a,b}.npy (f32, 0 air, 1 papyrus, z along the first axis, a voxel a pixel; a: fibres round the scroll, b: along).
 Figures, a layer (its fibres' direction found by the strongest streaks): see measure()."""
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import boxes
 import json, os, sys, numpy as np
 from scipy import ndimage as nd
 def load(d):
-    t = {l.split()[0]: l.split()[1:] for l in open(d + "/box.txt") if l.strip()}; n = [int(v) for v in t["n"]]; return np.fromfile(d + "/ct.u8", "u1").reshape(n), float(t["um"][0])
+    t = boxes.head(d); n = [int(v) for v in t["n"]]; return np.fromfile(d + "/ct.u8", "u1").reshape(n), float(t["um"][0])
 def surface(u, um, seed):
     """u [z][a][b], the sheets roughly across b: a smooth surface b = h(z, a) through seed (a place along b, 0 .. 1) that follows the sheets' slope and lies in the middle of papyrus; voxels"""
     from scipy.fft import dctn, idctn

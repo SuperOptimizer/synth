@@ -7,6 +7,7 @@ score.py real FIBRES.npz Z,Y,X [NAME=]TILES..   a real box: pairs of points on o
 Exact turns: of two places D mm apart the true difference in turns is known: right when the phase's is within half a turn of it, one sign a tile (tiles) or for the box (field). Beside each net stands plain
 distance: the way along the mean of the two TRUE normals over the box's own best spacing, which knows more than any net can and only fails where the spacing changes. `kept`: the phase's own turns over the
 true ones: a flattened phase, which scores well on a fibre, does not reach 1. Errors: resampled over tiles (field: over blocks of 64 cells), for a difference to the first one paired."""
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import boxes
 import sys, os, glob, numpy as np
 A = sys.argv[1:]; H = 96
 def opt(k, d):
@@ -19,7 +20,7 @@ def tile(d, i):
     b = np.fromfile(f"{d}/t{i:07d}.bin", np.uint8); h = round((len(b) / 4) ** (1 / 3)); n = h ** 3; return b[:2 * n].view("<i2").reshape(h, h, h).astype("f4") / 2048, b[2 * n:3 * n].reshape(h, h, h)
 class Box:
     def __init__(s, d):
-        t = dict((l.split()[0], l.split()[1:]) for l in open(d + "/box.txt") if l.strip())
+        t = dict((l.split()[0], l.split()[1:]) for l in boxes.lines(d) if l.strip())
         if "scroll" not in t: sys.exit(d + ": not a synthetic box")
         s.n = tuple(int(v) for v in t["n"]); h = tuple(v // 2 for v in s.n); s.um = float(t["um"][0]); g = lambda f, ty, e=(): np.memmap(f"{d}/{f}", ty, "r", shape=h + e)
         s.ph, s.T, s.m, s.nv, s.see = g("ph.f32", "f4"), g("T.f32", "f4"), g("m.u8", "u1"), g("n.i8", "i1", (3,)), g("see.u8", "u1"); s.h = h

@@ -8,6 +8,7 @@ From random places a straight line along the phase's slope: L1 to where it has g
     neighbours   L2 / L1, 10/50/90 %            spread   L1 over the window's middle L1, 10/90 %, the middle over windows
     halves       the middle L1 in one half of a window over that in the other, larger over smaller, the largest of the three ways to halve it: the middle and the 90 % over windows
     ruler        the share of single turns, of two and of three in a row told to half a turn by distance alone: L over the window's own best rate. In a window where that is near 1 a net need not look at a single sheet"""
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import boxes
 import glob, os, sys, numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from multiprocessing import Pool
@@ -31,11 +32,11 @@ def window(ph, ok, seed):   # ph: turns on half the voxels' lattice, running on;
     best = 1 / np.median(L1); rule = [np.mean(np.abs(D[np.isfinite(D[:, k]), k] * best - k - 1) < .5) if np.isfinite(D[:, k]).sum() > 100 else np.nan for k in range(N)]
     return nb[rng.permutation(len(nb))[:1500]], np.percentile(L1, [10, 50, 90]), max(hv), rule
 def drawn(b):
-    n = np.array([int(x) for x in [l.split()[1:4] for l in open(b + "/box.txt") if l.startswith("n ")][0]]) // 2; o = (n - H) // 2; s = tuple(slice(a, a + H) for a in o); ph = np.memmap(b + "/ph.f32", "<f4", "r", shape=tuple(n))[s]; T = np.memmap(b + "/T.f32", "<f4", "r", shape=tuple(n))[s]; m = np.memmap(b + "/m.u8", "u1", "r", shape=tuple(n))[s]
+    n = np.array([int(x) for x in [l.split()[1:4] for l in boxes.lines(b) if l.startswith("n ")][0]]) // 2; o = (n - H) // 2; s = tuple(slice(a, a + H) for a in o); ph = np.memmap(b + "/ph.f32", "<f4", "r", shape=tuple(n))[s]; T = np.memmap(b + "/T.f32", "<f4", "r", shape=tuple(n))[s]; m = np.memmap(b + "/m.u8", "u1", "r", shape=tuple(n))[s]
     # T runs on but turns with the angle, by at most 1 / (2 pi r) a voxel: far less than a sheet's slope away from the core
     return window(np.array(T), (np.array(m) & 1 > 0) & np.isfinite(np.array(ph)), 1)
 def thick(b):
-    n = tuple(int(x) // 2 for x in [l.split()[1:4] for l in open(b + "/box.txt") if l.startswith("n ")][0]); m = np.fromfile(b + "/m.u8", "u1").reshape(n) & 1 > 0; g = np.sqrt((np.stack(np.gradient(np.fromfile(b + "/T.f32", "<f4").reshape(n))) ** 2).sum(0)); ok = (g > 1 / 60) & (g < .5); return 2 * m[ok].sum() / max(g[ok].sum(), 1e-9)
+    n = tuple(int(x) // 2 for x in [l.split()[1:4] for l in boxes.lines(b) if l.startswith("n ")][0]); m = np.fromfile(b + "/m.u8", "u1").reshape(n) & 1 > 0; g = np.sqrt((np.stack(np.gradient(np.fromfile(b + "/T.f32", "<f4").reshape(n))) ** 2).sum(0)); ok = (g > 1 / 60) & (g < .5); return 2 * m[ok].sum() / max(g[ok].sum(), 1e-9)
 def dumped(f):
     p = f[:-7]; t = np.fromfile(p + ".t.f32", "<f4"); h = round(len(t) ** (1 / 3)); s = (h,) * 3; t = t.reshape(s); g = lambda k, d: np.fromfile(f"{p}.{k}", d).reshape(s); pap = g("pap.u8", "u1") > 0; ph = np.where(pap | (g("w.f32", "<f4") > 0), t, np.nan); r = window(ph, pap, 1)
     if not r: return None

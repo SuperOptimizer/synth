@@ -5,6 +5,7 @@ sections.py say OUT.tsv ..                                                      
 A slab gives lines `kind key area value`. where: share of papyrus by the way from the core (0) to the outer edge (1), by mm from the edge and by mm from the core. high: which part of the section is air in gaps so high (um; the largest
 circle that fits in the gap and holds the place). along, up: starts drawn in gaps of 80 um and more, the hollow at the core left out; the way to either end along the sheet round the scroll, mm, and which part of them goes on for so many mm along the axis. place, gathered: how uneven a section is, by blocks of 1.2 mm. size, flanks, straight, bend, round, flat: how flat the section and its sheets lie (--only shape: these alone, quickly).
 The holder's foam (blocks of 1.2 mm, even or bright as in pressed.py) is left out. The core is where the sheets' normals meet. The part of a prize scroll that is reserved is never read, at no level."""
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import boxes
 import os, sys, numpy as np
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 from scipy import ndimage as nd
@@ -153,7 +154,7 @@ def real1(q):
         return r["style"], L, f"at z {did}, below {top * 2 ** up}, {v.shape}"
     except SystemExit as e: return r["style"], None, str(e)
 def made1(q):
-    s, pics, only = q; name, d = s.split("=", 1); t = {l.split()[0]: l.split()[1:] for l in open(d + "/box.txt") if l.strip()}; n = [int(v) for v in t["n"]]; um = float(t["um"][0]); v = np.memmap(d + "/ct.u8", np.uint8, "r", shape=tuple(n))
+    s, pics, only = q; name, d = s.split("=", 1); t = boxes.head(d); n = [int(v) for v in t["n"]]; um = float(t["um"][0]); v = np.memmap(d + "/ct.u8", np.uint8, "r", shape=tuple(n))
     if um > 14: return name, slab(name, v, um, pics, only), str(v.shape)
     m = [k // 2 for k in n]; o = np.zeros(m, np.uint8)
     for z in range(m[0]): o[z] = (v[2 * z:2 * z + 2, :m[1] * 2, :m[2] * 2].astype(np.uint16).sum(0).reshape(m[1], 2, m[2], 2).sum((1, 3)) + 4) >> 3

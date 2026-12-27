@@ -1,9 +1,10 @@
 """seecheck.py BOX..: does `see` say what the picture shows? At the places half way between two sheets (ph half a whole number) that lie .02 mm or less from papyrus on both sides:
 how deep the grey dips there against the sheets on its two sides, as a share of papyrus less air, by `see`. Where see is high a dip should show, where none shows see should be low."""
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import boxes
 import sys, numpy as np
 from scipy import ndimage as nd
 def box(d):
-    t = {l.split()[0]: l.split()[1:] for l in open(d + "/box.txt") if l.strip()}; n = [int(v) for v in t["n"]]; h = [v // 2 for v in n]; r = lambda k, ty, *s: np.fromfile(f"{d}/{k}", ty).reshape(*h, *s)
+    t = boxes.head(d); n = [int(v) for v in t["n"]]; h = [v // 2 for v in n]; r = lambda k, ty, *s: np.fromfile(f"{d}/{k}", ty).reshape(*h, *s)
     u = np.fromfile(d + "/ct.u8", "u1").reshape(n).astype("f4"); ph, m, see, N = r("ph.f32", "f4"), r("m.u8", "u1"), r("see.u8", "u1"), r("n.i8", "i1", 3) / 127.; um = float(t["um"][0]); a, p = (float(v) for v in t["grey"]); return u, ph, m, see, N, um, a, p
 def main():
     S, D, C = [], [], []
