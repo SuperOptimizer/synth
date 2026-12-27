@@ -79,14 +79,16 @@ The defaults are the middles of the fitted styles, none of a scroll of the ladde
 | `press_slits` | 0 | pressed sheets gape again where they touch: thin wedges with pointed, ragged ends along the seams between turns, many short ones (.05 to .2 mm) and a few long ones (.1 to .6 mm), in swarms; 4 few, 8 as real solid papyrus, 11 many. None in patches of `muddle`. Needs `askew` and `press_faint`. No label moves but the marks for holes |
 | `slit_high` | 15 | how high these slits are: 15 as most scans, 25 half as many voxels again |
 | `slit_in` | .5 | how many of the short ones lie between a sheet's two layers beside those at its seams: 0 none, 1 as many |
+| `slit_lean` | .5 | where the short slits lie: 0 at the seams between turns (and a sheet's own two layers), 1 along the layers one sees, which `askew` lifts off the sheet. The nearer to 1, the more a net takes them for the wrong seam |
+| `slit_lean_long` | 0 | the same for the few long, high ones. Over 0 the drawing gets harder than real papyrus (docs/design.md) |
 | `crossed` | 0 | how impure a sheet's two layers are: here and there, by depth and place, the lines of the other way run in a layer as well as its own, or instead of them. 0: each layer shows only its own way; 1: over many places as much of the other. In all papyrus, pressed or loose |
 | `muddle` | 0 | patches of solid ground in which no layers are to be seen, one to four tenths of a millimetre wide: no seams, no bands, their greys are lumps with no way before another. By the figure `bare` of `tools/measure.py`: .05 gives 21 % of solid ground, .15 34 %, .29 46 %, with the looks of vctomo's scans; 0 none. Needs `askew`. Labels stay the sheet's |
 | `press_bond` | 1 | the line inside a sheet, over `press_line` |
 | `press_even` | 0 | 1: at pressed places nothing in one spot says which line is inside a sheet and which lies between two: both come from the same draw, one line each, as wide and as broken, the papyrus as firm beside both. A place is then pressed or not, with an edge of some .1 mm between: half pressed, the line to the next sheet would still be the wider one |
 | `press_way` | 1 | how strong the fibres' fine lines are at pressed places: 0 leaves the ribbons and plies alone to show which way a layer runs |
 | `crooked` | 0 | cracks through a sheet: 0 straight slots, 1 they wander, lean from leaf to leaf and are bridged here and there |
-| `bend` | .15 | strength of the fine bends, 0 .. 1.2, crumbled places included. Until 26 December 2026 1 with `bend_mm` .55, a wave of .5 to .9 mm that real sheets have not; then for some hours .65, a turn every 1 to 2 mm where real ones run straight for 3 (docs/design.md) |
-| `bend_mm` | 1.4 | their size, mm; a second set is .42 times as large |
+| `bend` | .42 | strength of the fine bends, 0 .. 1.2, crumbled places included. The labels go with it. Until 26 December 2026 1 with `bend_mm` .55, too much; until 27 December .15 with 1.4, too smooth: sheets drawn so wave half as much as real ones (docs/design.md) |
+| `bend_mm` | .55 | their size, mm; a second set is .42 times as large |
 | `crumble` | .5 | how much of the scroll is crumbled and pressed together beyond telling, 0 .. 1.5 |
 
 Papyrus of the default style is about .6 dense on average, its walls and fibres 1 and more, so a sheet's own mean grey is well below `sheet`.

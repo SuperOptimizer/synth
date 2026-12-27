@@ -54,7 +54,7 @@ Two parts, both unable to make a crossing:
    A sheet's own air grows by at most .45 mm a mm along it, slots are at most some hundredths of a millimetre wide, and what is left is shifted by smooth noise given in millimetres: else leaves climb steeper than they lie apart and fold over each other. Where two sheets are closer than they are thick, and inside sharp folds, the air is less than nothing and the leaves are pressed thinner; where even that is not enough the sheet has snapped and is missing. Every point asks with five rays, both sheets must agree, and flakes look back at the sheet.
    Finer than the leaves: loose fibres bridge narrow openings and shallow pits open the faces that touch, both by one noise of some .05 mm. They only add or take papyrus inside the sheet's own air, so they cannot cross either.
    Leaves are worked out at the corners of the small triangles the renderer draws, and run straight between them; so they are surfaces, `render --leaves` writes them out, and `cross` judges them (`tests/leaves_check.py`): **no crossing at 20 places**, two in each of ten crushed scrolls, 160 voxels of 9.6 um wide.
-2. **Bends.** Space itself is put through six smooth shears, cells of 1.4 and .6 mm. Each moves points along one direction by a function whose slope along it stays under 1, so the map is one to one. Neighbours bend alike but not the same, and come nearer to each other and part. Every sample is taken back through the map first; all else is worked out in the scroll as crushed.
+2. **Bends.** Space itself is put through six smooth shears, cells of .55 and .23 mm. Each moves points along one direction by a function whose slope along it stays under 1, so the map is one to one. Neighbours bend alike but not the same, and come nearer to each other and part. Every sample is taken back through the map first; all else is worked out in the scroll as crushed.
    *Longer and weaker since 26 December 2026.* Until then the cells were .55 and .23 mm at full strength, set to bring `tools/measure.py`'s bending up to the real 2.0 per mm. That figure compares two normals .12 mm apart and so counts their noise in crumbly papyrus as bending. Followed along the sheets instead (`tools/waves.py`, ways of 1.8 mm), 91 real boxes of 31 scans bend .92 per mm in the middle, and the power of their direction (degrees squared) falls off evenly towards short waves; ours had a hump at .5 to .9 mm, whole packs of sheets swinging together:
 
    | wavelength, mm | .28 | .35 | .45 | .56 | .89 | 1.78 | bending, 1/mm | neighbours .15 mm apart bend alike |
@@ -76,6 +76,19 @@ Two parts, both unable to make a crossing:
    | `bend 0` | 2.7 | 6.0 | .14 - .15 | .07 |
 
    So the fine bends of single sheets (the table above, under 1 mm) are too weak now. They can come back when neighbours bend each their own way.
+   *Back at under half strength since 27 December 2026:* `bend .42`, `bend_mm .55`. Against the new scans, 63 to 68 boxes, the drawing was too smooth at every length, by half and more; not only the finest crinkle was missing. The same 20 places drawn with both, ways of 1.86 mm (power in degrees squared; real, `bend .15` with 1.4 mm, and this):
+
+   | wavelength, mm | .28 | .35 | .45 | .56 | .89 | 1.78 | neighbours .15 mm apart bend alike |
+   |---|---|---|---|---|---|---|---|
+   | round the scroll: real | 4.9 | 5.7 | 9.1 | 16 | 29 | 35 | .34 |
+   | `bend .15`, 1.4 mm | 3.6 | 3.0 | 4.4 | 6.7 | 12 | 13 | .46 |
+   | **`bend .42`, .55 mm** | 4.6 | 4.5 | 7.0 | 11 | 29 | 30 | **.61** |
+   | along it: real | 4.9 | 6.4 | 9.9 | 16 | 41 | 47 | .37 |
+   | `bend .15`, 1.4 mm | 4.2 | 3.3 | 5.0 | 7.4 | 16 | 23 | .43 |
+   | **`bend .42`, .55 mm** | 5.6 | 5.5 | 8.6 | 17 | 39 | 42 | **.56** |
+
+   What it costs: the way a sheet runs until it has turned by 15 degrees, middle, on whole sections: roll 214 2.23 mm for 2.30, roll 221 1.69 for 1.77 (real 3.0; a sixth of the scans below 2.2). What it does not mend: neighbours bend more alike than before, and still as one pack.
+   *Tried and left out: every sheet waves on its own.* Each sheet of the crushed roll was moved along its normal by noise of .7 to 2.2 mm, as far as the way to its neighbours allows, before drawing. In pressed ground there is no way to go. A turn's height then changes along the sheet (middle way of all ground, as a share of itself; real .092) by .067 with it for .068 without, over these bends, and .056 for .045 over the old ones, +- .006; neighbours bend alike by .56 for .61. Not worth a step of its own. For more, sheets would have to be pressed unevenly in the crush.
    **`cross` does not judge the bends**: the leaves above are those before them. That a sample falls in one leaf only rests on the map being one to one, which `tests/fray_check.cu` tests on random places (back within .0001 mm, least volume .18, never turned over). As a check on top, `render --leaves-bent` writes the corners after the bends: in three boxes of 128 voxels, 1,234 quads reach into them and none cross there. More than .6 mm outside a box some do: neighbours have not all been gathered there, and nothing is drawn.
 
 Labels: a leaf keeps T, u, v and w of its sheet, w counted through papyrus alone. T runs on without a step inside a sheet and through its own air, and in the gap goes on to the next sheet's; where a strand lies against the next sheet T has a true step. There `see` stays what the contrast is, and the mask says so: `PARTED` on papyrus is a leaf come away from its sheet, with a touch bit one that lies against the neighbour. In crumbled places, where sheets are pressed together beyond telling, `see` goes to 0.
@@ -396,6 +409,19 @@ over 4.5): how far one way stands out before the two others, 0 to 1; noise that 
 
   **Slits at the seams alone make it easier than none:** each then marks a border between two sheets. Whoever asks for more of them has to let those inside sheets grow as well.
 
+- *Where slits lie, once more (27 December 2026).* At the seams they hold the layers to their sheet; along the layers one sees (which climb through the pack by `askew`) they pull v3 off it. `slit_lean` says where the short ones lie, `slit_lean_long` the long high ones: 0 at the seams, 1 along the layers. 30 places of ten rolls, the same in every arm; the last two rows with the finer waves (`bend .42`) as well, all others without. Real: v3's own turns on solid ground of 40 boxes; wrong ways there 1.5 % where two traces confirm the turn, 6.2 % by one. All in %; "twice": steps at which two readings 48 voxels apart differ.
+
+  | short, long | layers lead off by over half a turn: solid | loose | v3 wrong: solid | loose | twice: over 95 % papyrus | 80 to 95 % | looser |
+  |---|---|---|---|---|---|---|---|
+  | real | 28 to 30 | | 1.5 to 6.2 | | 35 +- 5 | 22 +- 3 | 20 +- 3 |
+  | 0, 0 (before) | 12 +- 5 | 11 | 2 +- 2 | 5 | 13 +- 8 | 16 +- 3 | 19 +- 4 |
+  | .5, .5 | 26 +- 7 | 20 | 15 +- 6 | 10 | 48 +- 14 | 35 +- 5 | 36 +- 5 |
+  | 1, 0 | 20 +- 6 | 19 | 10 +- 3 | 8 | 25 +- 10 | 23 +- 5 | 21 +- 5 |
+  | 1, .5 | 25 +- 6 | 23 | 16 +- 4 | 13 | 33 +- 8 | 31 +- 4 | 29 +- 3 |
+  | 1, 0, waves | 27 +- 4 | 19 | 7 +- 3 | 9 | 48 +- 21 | 25 +- 4 | 24 +- 4 |
+  | .5, 0, waves | **29 +- 6** | 15 | 6 +- 3 | 6 | **27 +- 12** | **23 +- 4** | **22 +- 5** |
+
+  The rule was set before the last two were drawn: the one nearer to real in the three columns of "twice", summed in errors; within one error, the one with fewer wrong ways on solid ground. The half is 1.0 errors off, the whole 1.9, so the wrong ways decided, 5.9 against 6.9. **Kept: `slit_lean .5`, `slit_lean_long 0`: half, by the rule, not shown to be better.** Solid ground is rare in these boxes (137 of 3,300 ways), so its columns are rough. And for a small net trained on drawings only it is still easier than real papyrus: wrong on 15 % of these solid ways, on 29 % of the real ones. An earlier trial of 20 places had all slits along the layers: v3 wrong on 20 % of solid ways, too hard. The looks need no new fit for the waves and the leaning slits: over the 30 places drawn before and after, no figure of `tools/styles.py` moves by more than .3 of what it is known to (the share of thin dark slits, -.3; all others under .15).
 - *The dark tail:* what is darker than the middle of pressed ground is put 1 + `press_deep` times as far from it.
 - *Tried and dropped:* more and larger lenses (`press_holes` 5) met the same figures and looked wrong, black round pits where real ground has slits. The figures do not know shapes; **the pictures decided,** and of where in a sheet a slit lies they know nothing either: that a net had to tell.
 - *Cracks* across sheets are shut where these are pressed solid: they stood in solid ground as short black strokes, which real scans do not show.

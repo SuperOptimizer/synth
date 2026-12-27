@@ -108,9 +108,9 @@ import sys, numpy as np
 m, k = (np.fromfile(d + "/m.u8", "u1") for d in sys.argv[1:]); c, e = (np.fromfile(d + "/ct.u8", "u1").astype(int) for d in sys.argv[1:]); assert not ((m ^ k) & 126).any(), "askew changes more of m.u8 than the marks for holes"; assert abs(c - e).mean() > 3 and abs(c.mean() - e.mean()) < 3, (abs(c - e).mean(), c.mean(), e.mean()); print(f"askew: labels as without it, greys {abs(c - e).mean():.1f} apart, {e.mean() - c.mean():+.1f} in the mean: ok")
 P
 # pressed ground's own dials: written out at their defaults they change no byte; set, they darken it and move no label but the marks for holes
-{ cat "$O/ask80.txt"; printf 'press_less 0\npress_bright 1\npress_holes -1\npress_flat 1\ncrossed 0\nmuddle 0\npress_deep 0\npress_slits 0\nslit_high 15\nslit_in .5\n'; } > "$O/pg0.txt"; { cat "$O/ask80.txt"; printf 'press_less .08\npress_bright .3\npress_holes 4\npress_flat .8\npress_deep .4\npress_slits 6\n'; } > "$O/pg1.txt"; { cat "$O/ask80.txt"; echo 'crossed 1'; } > "$O/pg2.txt"; { cat "$O/ask80.txt"; echo 'muddle .6'; } > "$O/pg3.txt"; { echo '# papyrus of PHercA_1_L0, scanner of PHercB_2_L0'; cat "$O/ask80.txt"; printf 'press_slits 11\nslit_in 0\n'; } > "$O/pg4.txt"
-for k in 0 1 2 3 4; do r "$O/s.scr" "$O/pg$k" --um 9.6 --org 2.0352,.4224,1.6128 --n 16,64,64 --labels 1 --fray 1 --style "$O/pg$k.txt"; done
-for f in ct.u8 T.f32 m.u8 see.u8 n.i8 w.f32 uv.f32; do cmp "$O/as80/$f" "$O/pg0/$f"; done; for f in T.f32 ph.f32 uv.f32 w.f32 n.i8 see.u8; do cmp "$O/as80/$f" "$O/pg1/$f"; cmp "$O/as80/$f" "$O/pg2/$f"; done
+{ cat "$O/ask80.txt"; printf 'press_less 0\npress_bright 1\npress_holes -1\npress_flat 1\ncrossed 0\nmuddle 0\npress_deep 0\npress_slits 0\nslit_high 15\nslit_in .5\n'; } > "$O/pg0.txt"; { cat "$O/ask80.txt"; printf 'press_less .08\npress_bright .3\npress_holes 4\npress_flat .8\npress_deep .4\npress_slits 6\n'; } > "$O/pg1.txt"; { cat "$O/ask80.txt"; echo 'crossed 1'; } > "$O/pg2.txt"; { cat "$O/ask80.txt"; echo 'muddle .6'; } > "$O/pg3.txt"; { echo '# papyrus of PHercA_1_L0, scanner of PHercB_2_L0'; cat "$O/ask80.txt"; printf 'press_slits 11\nslit_in 0\nslit_lean 0\nslit_lean_long 0\n'; } > "$O/pg4.txt"; sed 's/^\(slit_lean[_long]*\) 0/\1 1/' "$O/pg4.txt" > "$O/pg5.txt"
+for k in 0 1 2 3 4 5; do r "$O/s.scr" "$O/pg$k" --um 9.6 --org 2.0352,.4224,1.6128 --n 16,64,64 --labels 1 --fray 1 --style "$O/pg$k.txt"; done
+for f in ct.u8 T.f32 m.u8 see.u8 n.i8 w.f32 uv.f32; do cmp "$O/as80/$f" "$O/pg0/$f"; done; for f in T.f32 ph.f32 uv.f32 w.f32 n.i8 see.u8; do for k in 1 2 4 5; do cmp "$O/as80/$f" "$O/pg$k/$f"; done; done
 "$PY" - "$O/as80" "$O/pg1" "$O/pg2" <<'P'
 import sys, numpy as np
 (m, k, l), (c, e, x) = ([np.fromfile(d + f, "u1").astype(int) for d in sys.argv[1:]] for f in ("/m.u8", "/ct.u8")); assert not ((m ^ k | m ^ l) & 126).any(), "more of m.u8 than the marks for holes"
@@ -123,9 +123,10 @@ c, e = (np.fromfile(d + "/ct.u8", "u1").reshape(16, 64, 64).astype("f4") for d i
 def way(v): g = np.gradient(G(v, 1.)); J = np.stack([G(a * b, 3.)[4:-4, 8:-8, 8:-8] for a in g for b in g], -1).reshape(-1, 3, 3); w = np.linalg.eigvalsh(J); return float(np.median((w[:, 2] - w[:, 1]) / np.maximum(w[:, 2], 1e-6)))
 a, b = way(c), way(e); assert b < a - .05 and abs(c.mean() - e.mean()) < 6, (a, b, c.mean(), e.mean()); print(f"muddle: the turn as without it, one way stands out by {b:.2f}, was {a:.2f}: ok")
 P
-"$PY" - "$O/as80" "$O/pg4" <<'P'
+"$PY" - "$O/as80" "$O/pg4" "$O/pg5" <<'P'
 import sys, numpy as np
-c, e = (np.fromfile(d + "/ct.u8", "u1").reshape(16, 64, 64).astype("f4") for d in sys.argv[1:]); w = np.fromfile(sys.argv[1] + "/w.f32", "<f4"); k = round((16 * 64 * 64 / w.size) ** (1 / 3)); w = abs(w.reshape(16 // k, 64 // k, 64 // k)); d = (c - e).reshape(16 // k, k, 64 // k, k, 64 // k, k).mean((1, 3, 5)); f = np.isfinite(w); s = f & (d > 20); a, b = (w[s] > .3).mean(), (w[f] > .3).mean()
+c, e, g = (np.fromfile(d + "/ct.u8", "u1").reshape(16, 64, 64).astype("f4") for d in sys.argv[1:]); w = np.fromfile(sys.argv[1] + "/w.f32", "<f4"); k = round((16 * 64 * 64 / w.size) ** (1 / 3)); w = abs(w.reshape(16 // k, 64 // k, 64 // k)); f = np.isfinite(w); dark = lambda e: f & ((c - e).reshape(16 // k, k, 64 // k, k, 64 // k, k).mean((1, 3, 5)) > 20); s, l = dark(e), dark(g); a, b, h = (w[s] > .3).mean(), (w[f] > .3).mean(), (w[l] > .3).mean()
+assert l.sum() > 40 and h < a - .1, (l.sum(), h, a); print(f"slits along the layers one sees: {l.mean():.1%} of the room, {h:.0%} of it in a sheet's outer two fifths: ok")
 assert s.sum() > 40 and a > b + .2, (s.sum(), a, b); assert "looks PHercA PHercB" in open(sys.argv[2] + "/box.txt").read() and "looks" not in open(sys.argv[1] + "/box.txt").read(); print(f"slits: {s.mean():.1%} of the room, {a:.0%} of it in a sheet's outer two fifths (evenly spread {b:.0%}): ok")
 P
 # tools/spread.py: wider only where the sheets are close, no crossings, a box goes with its papyrus; tools/presslist.py: the same draw twice
