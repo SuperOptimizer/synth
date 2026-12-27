@@ -7,6 +7,9 @@ PY=${PY:-python3} O=${O:-out/tm} bad=0
 mkdir -p "$O"
 t() { echo "$1"; shift; "$@" || { echo "FAILED: $*"; bad=1; }; }
 t "measure.py on boxes made by formula" "$PY" tests/measure_check.py "$O"
+t "solid ground without layers" "$PY" -W ignore -c '
+import sys, numpy as np; sys.path.insert(0, "tools"); import measure as M; from scipy.ndimage import gaussian_filter as G
+x = np.random.default_rng(0).standard_normal((160,) * 3).astype("f4"); n, l = G(x, 1.), G(x, (1.5, 14, 14)); n, l = 110 + 8 * n / n.std(), 110 + 8 * l / l.std(); q = [M.bare(v.astype("f4"), 45., 115.)["bare"] for v in (n, l, np.where(np.arange(160) < 80, n, l))]; print("  bare places: noise %.0f %%, layers %.0f, half and half %.0f" % tuple(q)); assert q[0] > 85 and q[1] < 2 and 30 < q[2] < 60'
 t "the ladder's score" "$PY" tools/ladder.py test
 t "packs of sheets, two at a known angle" "$PY" -W ignore -c '
 import sys, numpy as np; sys.path.insert(0, "tools"); import packs as K

@@ -151,6 +151,16 @@ def inside(v, um, least=.95, most=24):
     for i in rng.permutation(len(P))[:most]:
         q = g[tuple(slice(x, x + 2 * h + 1) for x in P[i])]; k = [q] + [G(q, x / um) for x in (9.6, 19.2, 38.4)]; o.append([100 * (k[1] < .5).mean(), 100 * (k[1] > 1.5).mean(), np.percentile(k[1], 1), *[(k[a] - k[a + 1]).std() for a in range(3)], k[3].std()])
     return dict(zip(("in_dark", "in_light", "in_1", "u1", "u2", "u3", "u4"), map(float, np.mean(o, 0)))) if len(o) > 3 else {}
+def bare(v, air, pap, least=500):
+    """bare: % of solid ground (papyrus for some .15 mm all round) that shows hardly any layers: the two largest values of the structure tensor (slopes at 3 voxels, over 4.5) lie closer than .3 of the largest. No direction at all: 93 %.
+    bare_far: how alike this layeredness is .29 mm on, 0 .. 1"""
+    G, k = nd.gaussian_filter, (slice(6, -6, 3),) * 3; so = G(np.clip((G(v, 1.) - air) / (pap - air) * 2.4 - .5, 0, 1), 8.)[::2, ::2, ::2][k] > .95
+    if so.sum() < least: return {}
+    g = [G(v, 3., order=[int(i == j) for i in range(3)])[::2, ::2, ::2] for j in range(3)]; T = np.empty(so.shape + (3, 3), np.float32)
+    for i in range(3):
+        for j in range(i, 3): T[..., i, j] = T[..., j, i] = G(g[i] * g[j], 4.5)[k]
+    e = np.linalg.eigvalsh(T); c = (e[..., 2] - e[..., 1]) / np.maximum(e[..., 2], 1e-9); m = c[so].mean(); q = [((c.take(range(c.shape[i] - 5), i) - m) * (c.take(range(5, c.shape[i]), i) - m))[so.take(range(c.shape[i] - 5), i) & so.take(range(5, c.shape[i]), i)] for i in range(3)]; q = np.concatenate(q)
+    return {"bare": 100 * float((c[so] < .3).mean()), "bare_far": float(q.mean() / c[so].var()) if len(q) > least else NAN}
 def measure(d, side=384, n=20000, look=False):
     U, um = boxof(d); s = [slice((a - min(a, side)) // 2, (a - min(a, side)) // 2 + min(a, side)) for a in U.shape]; u = np.array(U[tuple(s)]); rng = np.random.default_rng(1); R = {"um": um}
     v = u.astype(np.float32); ins = u > 0; h = np.bincount(u[ins], minlength=256).astype(float); T = otsu(h); pap = nd.gaussian_filter(v, .7) >= T; far = nd.maximum_filter(pap, 7) == 0
@@ -163,7 +173,7 @@ def measure(d, side=384, n=20000, look=False):
             if f[z:z + 64].all(): w = v[z:z + 64, y:y + 16, x:x + 16]; m = [w[i::2].mean(0) for i in (0, 1)]; w8 = [w[i * 8:i * 8 + 8].mean(0) for i in range(8)]; w8 = [k - k.mean() for k in w8]; c.append(np.mean([(w8[i] * w8[j]).mean() for i in range(8) for j in range(i + 2, 8)])); z += 64
             else: z += 16
     R["n_col"] = float(np.sign(np.mean(c)) * abs(np.mean(c)) ** .5) if len(c) >= 4 else NAN   # (what far slices of a column share)
-    R |= dict(zip(("p_sd", "p1", "p2", "p3", "p4"), bands(v, windows(pap, 16, .9), 16, rng))) | grain(v, um) | inside(v, um)
+    R |= dict(zip(("p_sd", "p1", "p2", "p3", "p4"), bands(v, windows(pap, 16, .9), 16, rng))) | grain(v, um) | inside(v, um) | bare(v, air, P)
     e = v[nd.minimum_filter(pap, 3)][::13]; R |= dict(zip(("in_10", "in_90"), pct(e, [10, 90])))
     # shape, at about 9.6 um
     k = max(1, round(9.6 / um)); g = v if k == 1 else down(v, k); gu = um * k; gi = ins if k == 1 else down(ins, k) > .99; D = Dirs(g); lim = 14 if min(g.shape) < 200 else 26; pg = (g >= T) & gi; Q = np.argwhere(pg[(slice(lim, -lim),) * 3]) + lim; R["void"] = 1 - float(pg.sum() / max(gi.sum(), 1))
@@ -207,10 +217,10 @@ def measure(d, side=384, n=20000, look=False):
             for o in O[two]: o = nd.gaussian_filter1d(o, 1) * np.sign(o[:3].mean()); j = np.argmax(o < 0); at.append(np.interp(0, [-o[j - 1], -o[j]], [fr[j - 1], fr[j]]) if j else fr[0])
             R["seam"] = middle(np.minimum(at, 1 - np.array(at))) if len(at) else NAN; R["n_two"] = int(two.sum())
     return R
-KEYS = "air pap in_10 in_90 cut bright drift n_air a1 a2 a3 a4 n_col p_sd p1 p2 p3 p4 g_deep g1_10 g1_50 g1_90 g2_10 g2_50 g2_90 g3_10 g3_50 g3_90 g4_10 g4_50 g4_90 gb_10 gb_90 in_dark in_light in_1 u1 u2 u3 u4 tx_t tx_n e_wide e_dip e_over s_n s_10 s_50 s_90 s_mid s_two t_two s_one seam t_10 t_50 t_90 l_round l_along p_10 p_50 p_90 run_50 run_90 air_50 air_90 void fused seamless touch_len lean_10 lean_50 lean_90 bz_50 bz_90 bs_50 bs_90 crink coh pt_split_s pt_join_s pt_end_s pt_thin_s pt_len_s pt_w_s pt_w90_s pt_split_z pt_join_z pt_end_z pt_thin_z pt_len_z pt_w_z pt_w90_z".split()
+KEYS = "air pap in_10 in_90 cut bright drift n_air a1 a2 a3 a4 n_col p_sd p1 p2 p3 p4 g_deep g1_10 g1_50 g1_90 g2_10 g2_50 g2_90 g3_10 g3_50 g3_90 g4_10 g4_50 g4_90 gb_10 gb_90 in_dark in_light in_1 u1 u2 u3 u4 bare bare_far tx_t tx_n e_wide e_dip e_over s_n s_10 s_50 s_90 s_mid s_two t_two s_one seam t_10 t_50 t_90 l_round l_along p_10 p_50 p_90 run_50 run_90 air_50 air_90 void fused seamless touch_len lean_10 lean_50 lean_90 bz_50 bz_90 bs_50 bs_90 crink coh pt_split_s pt_join_s pt_end_s pt_thin_s pt_len_s pt_w_s pt_w90_s pt_split_z pt_join_z pt_end_z pt_thin_z pt_len_z pt_w_z pt_w90_z".split()
 def show(R):
     nm = list(R); w = max(map(len, nm)) + 1
-    for g in ("um air pap in_10 in_90 cut bright drift n_air a1 a2 a3 a4 n_col p_sd p1 p2 p3 p4 tx_t tx_n e_wide e_dip e_over", "g_deep g1_10 g1_50 g1_90 g2_10 g2_50 g2_90 g3_10 g3_50 g3_90 g4_10 g4_50 g4_90 gb_10 gb_90 in_dark in_light in_1 u1 u2 u3 u4", "s_n s_10 s_50 s_90 s_mid s_two t_two s_one seam t_10 t_50 t_90 l_round l_along p_10 p_50 p_90 run_50 run_90 air_50 air_90 void fused seamless touch_len", "lean_10 lean_50 lean_90 bz_50 bz_90 bs_50 bs_90 crink coh", "pt_split_s pt_join_s pt_end_s pt_thin_s pt_len_s pt_w_s pt_w90_s pt_split_z pt_join_z pt_end_z pt_thin_z pt_len_z pt_w_z pt_w90_z"):
+    for g in ("um air pap in_10 in_90 cut bright drift n_air a1 a2 a3 a4 n_col p_sd p1 p2 p3 p4 tx_t tx_n e_wide e_dip e_over", "g_deep g1_10 g1_50 g1_90 g2_10 g2_50 g2_90 g3_10 g3_50 g3_90 g4_10 g4_50 g4_90 gb_10 gb_90 in_dark in_light in_1 u1 u2 u3 u4 bare bare_far", "s_n s_10 s_50 s_90 s_mid s_two t_two s_one seam t_10 t_50 t_90 l_round l_along p_10 p_50 p_90 run_50 run_90 air_50 air_90 void fused seamless touch_len", "lean_10 lean_50 lean_90 bz_50 bz_90 bs_50 bs_90 crink coh", "pt_split_s pt_join_s pt_end_s pt_thin_s pt_len_s pt_w_s pt_w90_s pt_split_z pt_join_z pt_end_z pt_thin_z pt_len_z pt_w_z pt_w90_z"):
         print(" " * w + "".join(f"{k:>10s}" for k in g.split())); [print(f"{n:{w}s}" + "".join(f"{R[n].get(k, NAN):10.3g}" for k in g.split())) for n in nm]
 def main():
     A = sys.argv[1:]; op = lambda k, d: A.pop(A.index(k) + 1) if k in A else d; js, side, n = op("--json", None), int(op("--side", 384)), int(op("--n", 20000)); cmp_ = "--compare" in A; look = "--look" in A; A = [a for a in A if not a.startswith("--")]
