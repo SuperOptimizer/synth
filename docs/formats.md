@@ -1,6 +1,6 @@
 # Number formats
 
-What may be stored or multiplied in fewer bits, for the winding net at 2.4 um (`bignet --cell 4`), the cube net and the painter. Everything here is off until it has passed the rule below. Passed: bf16 maps in `bignet`. Failed: fp8 in the cube net's training. Not tried: fp8 in the painter's.
+What may be stored or multiplied in fewer bits, for the winding net at 2.4 um (`bignet --cell 4`), the cube net and the painter. Everything here is off until it has passed the rule below. Passed: bf16 maps in `bignet`. Failed: fp8 in the cube net's training. Being tried: bf16 maps there (the last rule below). Not tried: fp8 in the painter's.
 
 nwc multiplies in bf16 by default and keeps the maps between layers, the weights and Adam's averages in f32 (*as it is*). What can be asked for on top:
 
@@ -79,3 +79,20 @@ The gradient line failed in both fp8 arms, after which no pass was possible, so 
 - **What is given up:** .148 s a step instead of .238 on the RTX 5060 Ti, 38 % less.
 
 The painter was not run in fp8: the three-seed test was called off as not worth its hours. It trains as it is.
+
+## The rule for bf16 maps in the cube net, written on 27 December 2026, 06:21 UTC, before any run by it
+
+**What is tried:** `NWC_STORE_BF16=5` (every map of 5 MB and more is kept in bf16) against *as it is*. The products are in bf16 in both.
+
+**Known beforehand:** a step of .093 s instead of .111 on an RTX 4070 Ti Super and about a tenth less on an RTX 5080 Laptop, 2.7 GB of maps instead of 4.6. Three seeds of 400 steps on other boxes ended at a loss of 1.401, 1.311 and 1.218, against 1.421, 1.359 and 1.244 as it is. That is what made it worth a test; it counts for nothing below.
+
+**Runs:** as for fp8 above: `--side 192 --batch 2 --w 32 --bridge 1 --eps 1e-15 --lr 4e-4`, 5,000 steps, seeds 1, 2, 3, the same windows and first weights for a seed, 64 boxes at 9.6 um of rolls 201 to 208 to train on, the 16 of rolls 209 and 210 to score on. The rolls and boxes are made again from their seeds, with today's programs, so they are not that test's bytes; both arms read the same ones. On an RTX 3090.
+
+**It passes if lines 1 to 4 of the rule for fp8 hold for it**, unchanged:
+
+1. **Loss**, the whole and the phase loss: mean of the last 1,000 steps, the mean of the three differences not over the standard deviation of the three values of *as it is*.
+2. **Gradients** from the weights of *as it is*, seed 1, at steps 2,500 and 5,000, on 8 windows, against f32 with nothing rounded: cosine at least .99 on each; the error of the mean gradient at most 10 % of its length or 1.5 times that of *as it is*; tensors with a cosine under .9 hold at most 1 % of the squared length.
+3. **Scores** by `cube check` on 64 windows: next sheets wrong and turns kept, mean over the seeds, worse by no more than the deviation between the seeds of *as it is*.
+4. **Nothing dies**, read off what `cube train` prints at its saves (`dead`, the share of a level's weights with a gradient under 1e-7; the rule above says 1e-8, which this program does not print): at steps 4,500 and 5,000, mean of the seeds, no level over 5 % that is under 1 % *as it is* in every seed; no loss that is not a number.
+
+The clause for noisy runs as above: two seeds more, once. If it passes, `cube train` does it by default. The painter and the critic stay as they are.
