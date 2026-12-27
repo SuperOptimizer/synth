@@ -6,7 +6,7 @@
 #   paint1   set B painted by the tuned net         judge1  fresh critics on it, and the difference to judge0: W/judge1/score.txt
 #   drawn    fresh critics on set B as it is drawn (against the same real boxes, so partly the reconstruction is judged where the look is an old scan's)
 # Wants: NET; A, B: folders of tools/judgeset.sh; REAL: the painter's boxes, ranks 1 to 9; JREAL: ranks 10 to 12, which nothing trains on; MCCDIR, NWC (built), NWC_MCC, NWC_CACHE, PY.
-# Settings: S K N (R in use: 6 3 .015; S 0: no R), STEPS0 (8, the painter's as it is), WALK (4, the tuned one's), TUNE (2500 steps), TEACH (3000), PUSH (.5), BATCH (4), PATCH (96), THREADS (16), PAINT (further words for paint, both nets), TUNEX (for tune); STEPS and MORE as for judge.sh
+# Settings: S K N (R in use: 6 3 .015; S 0: no R), STEPS0 (8, the painter's as it is), WALK (4, the tuned one's), TUNE (2500 steps), TEACH (3000), PUSH (.5), BATCH (4), PATCH (96), THREADS (16), PAINT (further words for paint, both nets), TUNEX (for tune); STEPS and MORE as for judge.sh. The first mention of a word counts, so these go before the script's own
 set -e
 [ $# -ge 1 ] || { sed -n '2,10p' "$0"; exit 2; }
 W=$1; shift; h=$(cd "$(dirname "$0")/.." && pwd); : "${NET:?}" "${A:?}" "${B:?}" "${REAL:?}" "${JREAL:?}" "${PY:=python3}" "${S:=6}" "${K:=3}" "${N:=.015}" "${WALK:=4}" "${THREADS:=16}"; export PY THREADS
@@ -36,7 +36,7 @@ paint() {   # SET OUT NET STEPS
   mkdir -p "$2"; jobs "$1" "$2" > "$2.jobs"; n=$(wc -l < "$2.jobs"); while read -r a b c; do [ -e "$b/box.txt" ] || echo "$a $b $c"; done < "$2.jobs" > "$2.todo"
   if [ -s "$2.todo" ]; then
     # shellcheck disable=SC2086
-    "$h/out/paint$x" many "$2.todo" --net "$3" --steps "$4" --rs "$S" --rk "$K" --rn "$N" --whole 1 --labels 0 --threads "$THREADS" ${PAINT:-} > "$2.log" 2>&1 || { tail -5 "$2.log"; exit 1; }
+    "$h/out/paint$x" many "$2.todo" ${PAINT:-} --net "$3" --steps "$4" --rs "$S" --rk "$K" --rn "$N" --whole 1 --labels 0 --threads "$THREADS" > "$2.log" 2>&1 || { tail -5 "$2.log"; exit 1; }
   fi; say "$2: $n boxes; $(tail -2 "$2.log" | head -1)"
 }
 for s; do say "$s"; case $s in
@@ -46,12 +46,13 @@ for s; do say "$s"; case $s in
   teacher) paint "$A" "$W/A0" "$NET" "$WALK"; mkdir -p "$W/teacher"
     { ls -d "$REAL"/*_r[1-4] | awk '{ n = $0; sub(/.*\//, "", n); sub(/_r[0-9]+$/, "", n); print "0\t0\t" n "\t" $0 }'; ls -d "$W/A0"/*_s*_* | awk '{ n = $0; sub(/.*\//, "", n); sub(/_s[0-9]+_[0-9]+$/, "", n); print "1\t0\t" n "\t" $0 }'; } > "$W/teacher/all"
     cut -f3 "$W/teacher/all" | sort | uniq -c > /dev/null; awk -F'\t' 'NR == FNR { if ($1 == 1) m[$3]; else r[$3]; next } ($3 in m) && ($3 in r)' "$W/teacher/all" "$W/teacher/all" > "$W/teacher/list"   # looks that both sides have
-    [ -e "$W/teacher/critic.net" ] || "$h/out/critic$x" train "$W/teacher/list" --out "$W/teacher" --fold 9 --levels 3 --steps "${TEACH:-3000}" --threads "$THREADS" ${MORE:-} > "$W/teacher/log" 2>&1 || { tail -5 "$W/teacher/log"; exit 1; }
+    # shellcheck disable=SC2086
+    [ -e "$W/teacher/critic.net" ] || "$h/out/critic$x" train "$W/teacher/list" ${MORE:-} --out "$W/teacher" --fold 9 --levels 3 --steps "${TEACH:-3000}" --threads "$THREADS" > "$W/teacher/log" 2>&1 || { tail -5 "$W/teacher/log"; exit 1; }
     say "$(tail -1 "$W/teacher/log")";;
   tune) jobs "$A" x | awk '{ print $1, $3 }' > "$W/drawnA"
     # shellcheck disable=SC2086
-    "$h/out/paint$x" tune --net "$NET" --critic "$W/teacher/critic.net" --drawn "$W/drawnA" --list "$h/data/painter.tsv" --data "$REAL" --out "$W/tune" --rs "$S" --rk "$K" --rn "$N" --walk "$WALK" --batch "${BATCH:-4}" --patch "${PATCH:-96}" \
-      --steps "${TUNE:-2500}" --alone 100 --push "${PUSH:-.5}" --save 500 --threads "$THREADS" ${TUNEX:-} > "$W/tune.log" 2>&1 || { tail -5 "$W/tune.log"; exit 1; }
+    "$h/out/paint$x" tune ${TUNEX:-} --net "$NET" --critic "$W/teacher/critic.net" --drawn "$W/drawnA" --list "$h/data/painter.tsv" --data "$REAL" --out "$W/tune" --rs "$S" --rk "$K" --rn "$N" --walk "$WALK" --batch "${BATCH:-4}" --patch "${PATCH:-96}" \
+      --steps "${TUNE:-2500}" --alone 100 --push "${PUSH:-.5}" --save 500 --threads "$THREADS" > "$W/tune.log" 2>&1 || { tail -5 "$W/tune.log"; exit 1; }
     say "step critic auc pull lock1 lock2 lock3 anchor weight grad ms waited"; tail -4 "$W/tune.log" | tee -a "$W/log";;
   paint1) paint "$B" "$W/B1" "$W/tune/painter.net" "$WALK";;
   judge1) sh "$h/tools/judge.sh" "$W/judge1" "$JREAL" "$W/B1" "$W/judge0";;

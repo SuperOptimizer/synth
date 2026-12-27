@@ -10,7 +10,7 @@ c=$h/out/critic; [ -e "$c" ] || c=$h/out/critic.exe; [ -e "$c" ] || (cd "$h" && 
 mkdir -p "$o"; [ -e "$o/list" ] || $C deal "$o/list" --real "$r"/*_r[0-9]* --made "$m"/*_s[0-9]*_[0-9]*
 for k in 0 1 2 3; do
   [ -e "$o/$k/done" ] && continue
-  mkdir -p "$o/$k"; "$c" train "$o/list" --out "$o/$k" --fold $k --levels 3 --steps "${STEPS:-3000}" --greys "$h/data/levels-old.tsv" --threads "${THREADS:-8}" ${MORE:-} > "$o/log$k" 2>&1 || { tail -5 "$o/log$k"; exit 1; }
+  mkdir -p "$o/$k"; "$c" train "$o/list" ${MORE:-} --out "$o/$k" --fold $k --levels 3 --steps "${STEPS:-3000}" --greys "$h/data/levels-old.tsv" --threads "${THREADS:-8}" > "$o/log$k" 2>&1 || { tail -5 "$o/log$k"; exit 1; }
   : > "$o/$k/done"
 done
 {

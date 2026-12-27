@@ -439,6 +439,8 @@ So at s 3 lock 1 alone holds every sheet, and hardly lets one shift. At s 6 a sh
 
 **Data.** *To tune:* 136 drawn boxes of 192^3 in 34 looks (rolls 201, 204, 207, 210, 213, 214, 217 to 221, 223 to 225) and, for the first painter, three real boxes of each old scan. *To judge:* 68 other drawn boxes of 320^3 (rolls 202, 205, 206, 208, 209, 211, 212, 215) and other real boxes: r4 to r6 of the old scans for the first painter; for the second, ranks 10 to 12 of `data/painter.tsv`, which nothing trains on.
 
+*Lone zeros.* The new reconstructions are cut off at the scale's end: up to .4 % of their voxels are 0, singly, in dark air. Counted as masked ground they left no place for the critic in any new box; the dry run found it (the critic's loss was exactly 0). Masked is now only what lies in blocks of 4^3 that are 0 throughout, and the blocks beside them, as critic.c has it; `tune` stops if the critic has nothing to compare for 200 steps.
+
 **What counts.** Three kinds of the judging boxes: as drawn, painted by the painter before tuning, painted by the tuned one, at the same R and from the same noise. For each, critics trained afresh in four parts, tested on scrolls and rolls they never saw; solid places first, then all.
 
 1. *Kept if* the score of the tuned painter's boxes lies more than two errors of the difference below the untuned painter's (scans and rolls drawn together for both).

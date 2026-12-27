@@ -220,6 +220,20 @@ static void dug(const float *ap, const float *ad, const uint8_t *bad, double o[6
     for (int j = 0; j < n; j++) if (ok[j] > 0) { o[0] += v[j], o[1] += d[j], o[4]++; if (d[j] >= .95f) o[2] += v[j], o[3] += d[j], o[5]++; }
     free(v);
 }
+/* bad: where a real patch is 0. Masked ground is what lies in blocks of 4^3 that are 0 throughout, and in the blocks about them, as in critic.c; a lone 0 is dark air, cut off at the scale's end: the new reconstructions have
+   one in every few hundred voxels, and counted as masked they would leave no place at all. On return bad: masked; a lone 0 gets its grey */
+static void masked(uint8_t *bad, float *x, const vol *v)
+{
+    const int P = TR.P, K = P / 4;
+    uint8_t *k = calloc((size_t)K * (size_t)K * (size_t)K, 2), *m = k + (size_t)K * (size_t)K * (size_t)K;
+    if (!k) die("no memory", nullptr);
+    for (int z = 0, i = 0; z < P; z++) for (int y = 0; y < P; y++) for (int q = 0; q < P; q++, i++) k[((z >> 2) * K + (y >> 2)) * K + (q >> 2)] += bad[i];   /* 64: all of it */
+    for (int z = 0, i = 0; z < K; z++) for (int y = 0; y < K; y++) for (int q = 0; q < K; q++, i++) if (k[i] == 64)
+        for (int a = z ? z - 1 : 0; a <= z + 1 && a < K; a++) for (int b = y ? y - 1 : 0; b <= y + 1 && b < K; b++) for (int c = q ? q - 1 : 0; c <= q + 1 && c < K; c++) m[(a * K + b) * K + c] = 1;
+    const float dark = x_of((float)(-v->air / (v->pap - v->air)));
+    for (int z = 0, i = 0; z < P; z++) for (int y = 0; y < P; y++) for (int q = 0; q < P; q++, i++) { const uint8_t in = m[((z >> 2) * K + (y >> 2)) * K + (q >> 2)]; if (bad[i] && !in) x[i] = dark; bad[i] = in; }
+    free(k);
+}
 static void tsample(void *cx, int64_t i)   /* sample i: a real patch, and ours in its look */
 {
     tbatch *b = cx;
@@ -227,6 +241,7 @@ static void tsample(void *cx, int64_t i)   /* sample i: a real patch, and ours i
     const int64_t PP = (int64_t)P * P * P, QQ = (int64_t)Q * Q * Q, C3 = (int64_t)C * C * C, B = TR.B, nq[3] = {Q, Q, Q};
     sample(&(bjob){&b->r}, i);
     const vol *rv = &DV.v[b->r.vol[i]];
+    masked(b->r.bad + i * PP, b->r.x + i * PP, rv);
     rng r = {mix(TR.seed * 31 + 17 ^ mix((uint64_t)b->step * 1000003u + (uint64_t)i + 1))};
     const dvol *v = &TD.v[same_style(rv->s, rv->c, &r)];
     int64_t o[3];
@@ -358,7 +373,7 @@ static int cmd_tune(void)
     const typeof(ST) keep = ST;   /* the net's own styles and their greys: the boxes at hand may be fewer */
     if (noR && !NP.T) die("this painter knows no turn: it needs R", nullptr);
     list_load(list, opt("--data", "."));
-    if (ST.ns != keep.ns || ST.nc != keep.nc) die("a real box of a scroll or scanner that the painter does not know", nullptr);
+    for (int i = 0; i < DV.n; i++) if (DV.v[i].s >= keep.ns || DV.v[i].c >= keep.nc) die("a real box of a scroll or scanner that the painter does not know", ST.s[DV.v[i].s].nm);   /* (new names come after the net's) */
     for (int i = 0; i < DV.n; i++) for (int k = 0; k < keep.nk; k++) if (keep.k[k].s == DV.v[i].s && keep.k[k].c == DV.v[i].c) DV.v[i].air = keep.k[k].air, DV.v[i].pap = keep.k[k].pap;
     ST = keep;
     drawn_list(dl);
@@ -396,6 +411,7 @@ static int cmd_tune(void)
     size_t nsw = 0;
     double h[2][TBIN] = {0}, sum[8] = {0}, tl = now(), wait = 0, ang[17];
     int cnt = 0;
+    int64_t none = 0;   /* steps in which the critic had nothing to compare */
     sched(K, ang);
     b[at & 1].step = b[at & 1].r.step = at, tfill(&b[at & 1]);
     for (; at < steps; at++) {
@@ -466,10 +482,10 @@ static int cmd_tune(void)
         }
         if (measure) {
             double u[6] = {0};
-            uint8_t *none = calloc((size_t)PP, 1);
-            if (!none) die("no memory", nullptr);
-            for (int64_t i = 0; i < B; i++) dug(pics + i * PP, q->ad + i * PP, none, u);
-            free(none);
+            uint8_t *zero = calloc((size_t)PP, 1);
+            if (!zero) die("no memory", nullptr);
+            for (int64_t i = 0; i < B; i++) dug(pics + i * PP, q->ad + i * PP, zero, u);
+            free(zero);
             for (int k = 0; k < 6; k++) share[k] += u[k];
         }
         free(g1);
@@ -477,6 +493,10 @@ static int cmd_tune(void)
         pthread_join(th, nullptr), wait += now() - tw;
         if (!(lc < 1e6f) || !(la < 1e6f) || !(gn < 1e30f)) die("the loss blew up", nullptr);
         for (int64_t j = 0; j < 2 * B * C3; j++) if (w[j] > 0) sw[nsw++] = (tsw){ans[j], w[j], j < B * C3};
+        double both[2] = {0};
+        for (int64_t j = 0; j < 2 * B * C3; j++) both[j / (B * C3)] += w[j];
+        none = both[0] > 0 && both[1] > 0 ? 0 : none + 1;
+        if (none == 200) die("for 200 steps the critic had no places of both kinds to compare: masked ground, or shares of papyrus that never meet", nullptr);
         const float v1[8] = {lc, lg1, k1, k2, k3, la, gn, 0};
         for (int k = 0; k < 7; k++) sum[k] += v1[k];
         cnt++;
