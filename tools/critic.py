@@ -4,7 +4,7 @@ critic.py deal OUT.list --real DIR.. [--made DIR..] [--folds 4] [--both 1: only 
 critic.py halves OUT.list --real DIR.. --seed N                      real against real: the scrolls dealt into two kinds by chance
 critic.py scanners OUT.list --real DIR..                             real against real: 9.362 um, 113 keV against 8.640 um, 116 keV
 critic.py score RUN.. [--boot 1000] [--share 0,.95]                    RUN: a folder with a run a fold (RUN/0, RUN/1 ..), each with unseen.f32 and seen.f32: AUC, and its error with scans and rolls drawn anew
-critic.py pair RUN RUN2 [--share .95,1.01]                            how far RUN lies below RUN2, both on boxes of the same names: the error of the difference, with scans and rolls drawn alike for both
+critic.py pair RUN RUN2 [--share .95,1.01] [--by scroll]                        how far RUN lies below RUN2, both on boxes of the same names: the error of the difference, with scans and rolls drawn alike for both
 critic.py worst RUN OUT [--by RUN2 ..] [--n 20] [--at .1,1.01]                     from RUN/maps (critic maps): the places it is surest are ours, each beside an ordinary real place of the same scan with as much papyrus: OUT-ours1.jpg, -ours2.jpg; the real places least
                                                                      like ours: OUT-real.jpg; OUT.tsv: where they are. --at: only places with that share of papyrus. --by: runs of other views with maps: how far up each place stands among real ones there, %
 critic.py inside [--real DIR..] [--made DIR..] [--at .95,1.01] [--cubes 24] [--all 1]   no net: how uneven the grey is inside places with that share of papyrus (cubes of .43 mm), real beside ours, scan by scan
@@ -30,11 +30,12 @@ def write(p, L): open(p, "w", newline="\n").write("".join("\t".join(map(str, l))
 def auc(s, y, w):
     o = np.argsort(s, kind="stable"); s, y, w = s[o], y[o], w[o]; a, b = np.where(y, 0, w), np.where(y, w, 0); e = np.r_[np.flatnonzero(np.diff(s)), len(s) - 1]; A, B = np.cumsum(a)[e], np.cumsum(b)[e]; A0, B0 = np.r_[0, A[:-1]], np.r_[0, B[:-1]]
     return float(((B - B0) * (A0 + A) / 2).sum() / max(A[-1] * B[-1], 1e-12)) if A[-1] > 0 and B[-1] > 0 else np.nan
+BY_SCROLL = False   # draw whole scrolls anew, not scans: for two runs whose boxes have the looks of different scans of the same scrolls
 class Fold:   # places in 2000 steps of logit, by scan and, of ours, by roll: drawing scans and rolls anew is then adding rows
     def __init__(s, d, name="unseen", share=None):
         L = [l.rstrip("\n").split("\t") for l in open(os.path.join(d, "..", "list"))]; r = np.fromfile(f"{d}/{name}.f32", np.float32).reshape(-1, 8); out = left_out(); r = r[~np.array([os.path.basename(l[3]) in out for l in L])[r[:, 0].astype(int)]]; r = r if share is None else r[(r[:, 5] >= share[0]) & (r[:, 5] < share[1])]; b = r[:, 0].astype(int); y = r[:, 7] > 0; q = np.quantile(r[:, 4] if len(r) else [0.], np.linspace(0, 1, 2001)[1:-1]); k = np.searchsorted(q, r[:, 4]); u = np.unique(b)
         roll = lambda l: (re.search(r"_s(\d+)_\d+$", l[3]) or [0, ""])[1] if l[0] == "1" else ""
-        s.names = sorted({L[i][2] for i in u}); s.rolls = sorted({roll(L[i]) for i in u if L[i][0] == "1"}); at = lambda v, x: v.index(x) if x in v else -1; num = np.array([at(s.names, l[2]) for l in L]); rol = np.array([at(s.rolls, roll(l)) for l in L])
+        of = scroll if BY_SCROLL else str; s.names = sorted({of(L[i][2]) for i in u}); s.rolls = sorted({roll(L[i]) for i in u if L[i][0] == "1"}); at = lambda v, x: v.index(x) if x in v else -1; num = np.array([at(s.names, of(l[2])) for l in L]); rol = np.array([at(s.rolls, roll(l)) for l in L])
         s.H = np.zeros((len(s.names), 2000)); np.add.at(s.H, (num[b[~y]], k[~y]), r[~y, 6]); s.G = np.zeros((len(s.rolls), len(s.names), 2000)); np.add.at(s.G, (rol[b[y]], num[b[y]], k[y]), r[y, 6]); s.r, s.L = r, L
     def auc(s, w=None, roll=None):   # w: how often each scan was drawn; roll: ours of one roll only
         w = np.ones(len(s.names)) if w is None else w; a, b = w @ s.H, w @ (s.G.sum(0) if roll is None else s.G[roll])
@@ -48,7 +49,8 @@ def score(d, boot=1000, name="unseen", share=None, draws=False):   # the mean ov
         B.append(np.nanmean([F[i].auc(W[i], k) for i, k in (R[e] for e in g.integers(0, len(R), len(R)))] if R else [f.auc(w) for f, w in zip(F, W)]))
     if draws: return float(np.nanmean(v)), np.array(B), [(f.names, f.rolls) for f in F]
     return float(np.nanmean(v)), float(np.nanstd(B)), v, {F[i].rolls[k]: F[i].auc(None, k) for i, k in R}
-def pair(a, b, share=None, boot=1000):   # the same draws: the generator starts alike, and the lists must hold the same scans and rolls
+def pair(a, b, share=None, boot=1000, by_scroll=False):   # the same draws: the generator starts alike, and the lists must hold the same scans (or scrolls) and rolls
+    global BY_SCROLL; BY_SCROLL = by_scroll
     (m, A, n), (q, B, o) = (score(d, boot, share=share, draws=True) for d in (a, b))
     if n != o: sys.exit("pair: the two runs do not hold the same scans and rolls in the same folds")
     return m, q, m - q, float(np.nanstd(A - B))
@@ -180,7 +182,7 @@ def main():
         write(a[1], [(kind[scroll(scan(d))], f(scroll(scan(d))), scan(d), d) for d in real])
     elif a[0] == "scanners":
         um = {d: next(l.split()[1] for l in open(d + "/box.txt") if l.startswith("um ")) for d in real}; write(a[1], [(int(um[d] == "9.3620"), f(scroll(scan(d))), scan(d), d) for d in real if um[d] in ("9.3620", "8.6400")])
-    elif a[0] == "pair": sh = [float(x) for x in arg(a, "--share", "0,1.01").split(",")]; print("%.3f against %.3f: %+.3f +- %.3f" % pair(a[1].rstrip("/"), a[2].rstrip("/"), sh))
+    elif a[0] == "pair": sh = [float(x) for x in arg(a, "--share", "0,1.01").split(",")]; print("%.3f against %.3f: %+.3f +- %.3f" % pair(a[1].rstrip("/"), a[2].rstrip("/"), sh, by_scroll=arg(a, "--by", "scan") == "scroll"))
     elif a[0] == "worst": worst(a[1].rstrip("/"), a[2], arg(a, "--by", [], True), int(arg(a, "--n", 20)), [float(x) for x in arg(a, "--at", ".1,1.01").split(",")])
     elif a[0] == "inside": inside(real, made, [float(x) for x in arg(a, "--at", ".95,1.01").split(",")], int(arg(a, "--cubes", 24)), "--all" in a)
     elif a[0] == "depth": depth(a[1:])
