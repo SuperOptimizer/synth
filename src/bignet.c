@@ -13,6 +13,7 @@
         [--way 0] .5: it learns the way the layer's fibres run as well (f f', on papyrus), by a head that only training uses: in pressed papyrus, where the lines between sheets are gone, the layers' changing direction is what is left to count by
         [--near 0] a share of the windows whose scan is seen, and learnt from, only within a random distance, [--nearr 250,0] um (0: up to half the window), of a random place; beyond it another box or nothing: against a net that lays one rate of turns down everywhere
         To grow a net: copy its last.nwc into a new OUT and train on with a larger --side and --steps
+        [--from NET --start S]: begins with NET's weights alone, a new optimiser, its steps counted from S (past what is only for a net from nothing); a wider net: tools/widen.py
         [--fall S,F]: the rate falls from --lr at step S to F of it at --steps, half a cosine (0,.02): for a stage that goes on from an older net
      bignet check CKPT LIST [--side 512] [--val-n 4]        the figures of a net
      bignet mean OUT NET NET ..       the mean of several saves' weights (OUT's folder needs its net.txt)
@@ -21,6 +22,7 @@
         compare nets trained at several, each run at its own (--sides), all with one --outer: the places, the marks and the greys' standard are then the same.
         --empty 1: the net always sees the outer window, emptied outside the middle side^3. --split A,B: rows more for the pairs where the true way from turn to turn is under A um (pressed), between, and over B (loose). --from K: windows K to n - 1 alone
         --uneven F: the same against the window's own mean way: narrower than 1 - F of it, even, wider than 1 + F. --mid N: score the middle N cells a side only. --rad 0: no unreadable places. --turns 1: rows more, "net, even": its answer in each window multiplied to as many turns as there are. (A net that counts sheets keeps its middle when --empty 1 takes the rest away)
+     [--out 1]: the net is told the way outwards, from a line `axis Y0 X0 Y1 X1` in box.txt (src/grid24.h), and its turns must rise that way; --outsign 0: told, but it may count either way; --outj UM: how far the axis is moved at random (1500). A net from nothing does not learn while a way is asked of it: first without, then --from. tiles: --axis Y0,X0,Y1,X1
      bignet far CKPT LIST OUT.tsv [--side 512] [--n 8] [--rad 48]     the same middle when all beyond R is another box's, a smoothed copy, or nothing: how much its answer changes, and how right it stays
      bignet hard LIST [--side 224]     where plain distance fails in each box, by the truth alone: the middle 96^3, of all in the window, in which it gets the most next sheets wrong, a line each: share wrong, pairs, crushed share, the middle in mm (Z,Y,X), the box
         (render boxes round the worst of them to test nets on)
@@ -69,6 +71,8 @@ static fold folded(const uint8_t *u, const float *ms, int64_t B, int64_t W)
     nt m = nt_reshape(nt_input(NT_F32, 2, (int64_t[]){B, 2}, ms), 5, (int64_t[]){B, 2, 1, 1, 1}), v = nt_cast(nt_pixel_unshuffle(nt_input_ref(NT_U8, 5, (int64_t[]){B, 1, W, W, W}, u), (int[]){2, 2, 2}), NT_F32), fg = nt_cast(nt_gt(v, nt_const(0)), NT_F32);
     return (fold){nt_mul(nt_mul(nt_sub(v, cut(m, 1, 0, 1)), cut(m, 1, 1, 2)), fg), fg};
 }
+static int OUTIN;   /* --out 1 */
+static const float *OUTAT;   /* the windows' ways outwards at hand; null: not told */
 static int LOOK;   /* the wide look: so many voxels a side; 0: none (src/grid24.h) */
 static double WUM = 19.2, GUM = 9.6;   /* its voxel; the voxel the net takes everything for (a box may be drawn a little finer or coarser: its sheets are then so much thicker or thinner) */
 /* the wide look's own way down to cells of 16 voxels: tokens beside the window's in the attention, at their true places */
@@ -83,9 +87,20 @@ static nt wide(fold w, int64_t B, int64_t D, float *pos)
     for (int64_t z = 0, i = 0; z < W; z++) for (int64_t y = 0; y < W; y++) for (int64_t q = 0; q < W; q++, i++) { const int64_t p[3] = {z, y, q}; for (int a = 0; a < 3; a++) pos[3 * i + a] = (float)((double)(D - 1) / 2 + ((double)p[a] - (double)(W - 1) / 2) * c); }
     return nt_transpose(nt_reshape(conv(x, "wtin", ATW, 1, 1, 1, .7), 3, (int64_t[]){B, ATW, W * W * W}), 1, 2);
 }
+static nt outin(nt x, nt ov, int l)   /* the way outwards (src/grid24.h) beside the maps of level l; its weights begin at 0 */
+{
+    const int64_t c = nt_dim(x, 1), h = nt_dim(x, 2);
+    char s[16];
+    if (!OUTIN) return x;
+    snprintf(s, sizeof s, "wo%d", l);
+    return nt_add(x, conv(h == 8 ? ov : nt_upsample_linear(ov, (int64_t[]){h, h, h}, 0), s, c, 1, 1, 0, 0));
+}
 static outs bnetf(fold in, fold look, int64_t B)
 {
     char s[32];
+    static float *none;
+    if (OUTIN && !none) none = calloc(64 * 4 * 512, 4);
+    const nt ov = OUTIN ? nt_input(NT_F32, 5, (int64_t[]){B, 4, 8, 8, 8}, OUTAT ? OUTAT : none) : (nt){0};
     nt sk[8], ph = {0}, x = conv(nt_concat(2, (nt[]){in.x, in.fg}, 1), "in", EW[0], 3, 1, 1, 1);
     if (NORMS & 2) x = nt_silu(cellnorm(x, "in.n"));
     look_(x, "in", -1);
@@ -93,6 +108,7 @@ static outs bnetf(fold in, fold look, int64_t B)
         if (l) snprintf(s, sizeof s, "down%d", l), x = cellnorm(look_(conv(x, s, EW[l], 2, 2, 0, 1), "down", l), J(s, "n"));
         sk[l] = x = look_(blocks(x, "e", l, EN[l]), "e", l);
     }
+    x = outin(x, ov, LV - 1);
     if (ATT) {
         static float *pos[1537];
         const int64_t D = S >> LV, n = D * D * D, W = LOOK / 16;
@@ -115,6 +131,7 @@ static outs bnetf(fold in, fold look, int64_t B)
         ph = l == LV - 2 ? p : nt_add(nt_upsample_linear(ph, (int64_t[]){h, h, h}, 0), p);
         snprintf(s, sizeof s, "up%d", l);
         x = look_(nt_add(gone(sk[l], "skip", l), up2(gone(look_(conv(x, s, EW[l], 1, 1, 0, .7), "up", l), "up", l))), "sum", l);
+        x = outin(x, ov, l);
         x = look_(isoff("d", l) ? x : blocks(x, "d", l, DE[l]), "d", l);
     }
     nt hx = nt_silu(cellnorm(x, "hn")), o = conv(hx, "out", 10, 3, 1, 1, .3);
@@ -643,7 +660,7 @@ static int WATCH, FLATN = 500;
 static double INB;   /* --inb V: the size (rms) of a new net's biases in its first layer; 0: none, but .1 with --near */
 static double FLAT;   /* --flat F, 0: never: a run whose turns' loss over FLATN steps is still over F of a constant answer's, 3 FLATN steps after it began, stops with exit 4 */
 static int64_t UNTIL;   /* a run stops after so many steps, its learning rate still that of --steps: for growing in stages */
-static struct { const char *vl; int64_t warm, save, ve, side; int nw, infer; double lr, mins, wd, ema, eps; } O = {nullptr, 200, 500, 1000, 512, 6, 0, 4e-4, 0, .01, .999, 1e-15};   /* eps: Adam's; at the usual 1e-8 the trial's nets at 512^3 had up to half of a layer's gradients under it: those weights stood still */
+static struct { const char *vl, *from; int64_t start, warm, save, ve, side; int nw, infer; double lr, mins, wd, ema, eps; } O = {nullptr, nullptr, 0, 200, 500, 1000, 512, 6, 0, 4e-4, 0, .01, .999, 1e-15};   /* eps: Adam's; at the usual 1e-8 the trial's nets at 512^3 had up to half of a layer's gradients under it: those weights stood still */
 static void cells(void)
 {
     if (CE != 2 && CE != 4 && CE != 8) die("--cell: 2, 4 or 8", nullptr);
@@ -665,10 +682,10 @@ static void bopts(int argc, char **argv, int i0)
         const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : nullptr;
         if (!v) die("no value for", a);
         const struct { const char *n; double *d; int64_t *l; int *i; } Q[] = {{"--steps", .l = &STEPS}, {"--until", .l = &UNTIL}, {"--lr", .d = &O.lr}, {"--batch", .l = &BATCH}, {"--side", .l = &O.side}, {"--att", .i = &ATT}, {"--attw", .i = &ATW}, {"--rb", .i = &RB}, {"--norms", .i = &NORMS},
-            {"--minutes", .d = &O.mins}, {"--warmup", .l = &O.warm}, {"--hard", .d = &HARD}, {"--touch", .d = &TOUCH}, {"--gap", .d = &GAP}, {"--circ", .d = &CIRC}, {"--perm", .i = &PERM}, {"--grey", .i = &GREY}, {"--each", .i = &EACH}, {"--scanner", .d = &SCANNER}, {"--val-n", .i = &VN},
+            {"--minutes", .d = &O.mins}, {"--warmup", .l = &O.warm}, {"--start", .l = &O.start}, {"--hard", .d = &HARD}, {"--touch", .d = &TOUCH}, {"--gap", .d = &GAP}, {"--circ", .d = &CIRC}, {"--perm", .i = &PERM}, {"--grey", .i = &GREY}, {"--each", .i = &EACH}, {"--scanner", .d = &SCANNER}, {"--val-n", .i = &VN},
             {"--val-every", .l = &O.ve}, {"--save", .l = &O.save}, {"--workers", .i = &O.nw}, {"--fixed", .i = &FIXED}, {"--serve", .i = &SERVE}, {"--pool", .i = &NPOOL}, {"--fresh", .i = &FRESH}, {"--round", .i = &ROUND}, {"--wd", .d = &O.wd}, {"--eps", .d = &O.eps}, {"--ema", .d = &O.ema},
             {"--keep", .i = &KEEP}, {"--watch", .i = &WATCH}, {"--flat", .d = &FLAT}, {"--flat-steps", .i = &FLATN}, {"--hot", .d = &HOT}, {"--hotw", .d = &HOTW}, {"--cut", .d = &CUT}, {"--far", .d = &FAR}, {"--infer", .i = &O.infer},
-            {"--um", .d = &GUM}, {"--look", .i = &LOOK}, {"--lookum", .d = &WUM}, {"--card", .i = &CARD}, {"--slots", .i = &NSLOT}, {"--near", .d = &GNEAR}, {"--inb", .d = &INB}, {"--way", .d = &WAY},
+            {"--um", .d = &GUM}, {"--out", .i = &OUTIN}, {"--outsign", .i = &OUTS}, {"--outj", .d = &OUTJ}, {"--look", .i = &LOOK}, {"--lookum", .d = &WUM}, {"--card", .i = &CARD}, {"--slots", .i = &NSLOT}, {"--near", .d = &GNEAR}, {"--inb", .d = &INB}, {"--way", .d = &WAY},
             {"--real", .i = &REAL}, {"--uses", .i = &USES}, {"--least", .i = &LEAST}};
         size_t k = 0;
         for (; k < sizeof Q / sizeof *Q && strcmp(a, Q[k].n); k++) ;
@@ -681,6 +698,7 @@ static void bopts(int argc, char **argv, int i0)
         else if (!strcmp(a, "--enc")) memset(EN, 0, sizeof EN), ints(v, EN, 8);
         else if (!strcmp(a, "--dec")) memset(DE, 0, sizeof DE), ints(v, DE, 8);
         else if (!strcmp(a, "--val")) O.vl = v;
+        else if (!strcmp(a, "--from")) O.from = v;
         else if (!strcmp(a, "--mix")) MIX = v;
         else if (!strcmp(a, "--forbidden")) FORBID = v;
         else if (!strcmp(a, "--mixs")) { if (sscanf(v, "%lf,%lf,%lf", MIXS, MIXS + 1, MIXS + 2) < 1) die("option", a); }
@@ -704,6 +722,7 @@ static void bconf(const char *ckpt, int write)
         fprintf(f, "dec "); for (int i = 0; i < LV; i++) fprintf(f, "%d%c", DE[i], i + 1 < LV ? ',' : '\n');
         fprintf(f, "cell %d\num %g\nlook %d\nlookum %g\n", CE, GUM, LOOK, WUM);
         fprintf(f, "norms %d\nway %g\n", NORMS, WAY);
+        if (OUTIN) fprintf(f, "out 1\n");
         fprintf(f, "att %d\nattw %d\nrb %d\nside %lld\nbatch %lld\nsteps %lld\ntrained on %d synthetic boxes or scrolls\n", ATT, ATW, RB, (long long)S, (long long)BATCH, (long long)STEPS, NB[0]);
     } else {
         int big = 0;
@@ -713,7 +732,7 @@ static void bconf(const char *ckpt, int write)
             if (!strncmp(l, "w ", 2)) LV = ints(l + 2, EW, 8);
             if (!strncmp(l, "enc ", 4)) memset(EN, 0, sizeof EN), ints(l + 4, EN, LV);
             if (!strncmp(l, "dec ", 4)) memset(DE, 0, sizeof DE), ints(l + 4, DE, LV);
-            sscanf(l, "bignet %d", &big), sscanf(l, "att %d", &ATT), sscanf(l, "attw %d", &ATW), sscanf(l, "rb %d", &RB), sscanf(l, "norms %d", &NORMS), sscanf(l, "way %lf", &WAY), sscanf(l, "cell %d", &CE), sscanf(l, "um %lf", &GUM), sscanf(l, "look %d", &LOOK), sscanf(l, "lookum %lf", &WUM);
+            sscanf(l, "bignet %d", &big), sscanf(l, "att %d", &ATT), sscanf(l, "attw %d", &ATW), sscanf(l, "rb %d", &RB), sscanf(l, "norms %d", &NORMS), sscanf(l, "way %lf", &WAY), sscanf(l, "out %d", &OUTIN), sscanf(l, "cell %d", &CE), sscanf(l, "um %lf", &GUM), sscanf(l, "look %d", &LOOK), sscanf(l, "lookum %lf", &WUM);
             if (sscanf(l, "side %lld", &sd) == 1) O.side = sd;
         }
         KNOWN = 1;
@@ -737,6 +756,8 @@ static void bready(const char *ckpt)
     }
 }
 
+static int st(const char *p) { const size_t n = strlen(p); return n > 12 && !strcmp(p + n - 12, ".safetensors"); }
+static int nload(const char *p) { return st(p) ? nt_load_safetensors(p) : nt_load(p); }
 /* ---- training ---- */
 enum { BQ = 3 };
 static struct { bwin w; _Atomic int left, full; } Q[BQ];
@@ -888,6 +909,7 @@ static int cmd_btrain(int argc, char **argv, int plan)
         nt_step_begin(), nt_out(LOOK ? bnetf(folded(GS[0].w.ct, use.pen, BATCH, S), folded(GS[0].w.wd, use.pen, BATCH, LOOK), BATCH).ph : bnet(CARD ? GS[0].w.ct : Q[0].w.u, use.pen, BATCH, &fg).ph, sink), nt_step_end(), memline(now() - t0);
         return 0;
     }
+    if ((OUTW = OUTIN)) { if (!CARD || KEEP > 1) die("--out: with --cell 4, without --keep", nullptr); OUTV = calloc((size_t)(BATCH * 4 * OG * OG * OG), 4); }
     bready("-");
     const int n = NR;
     int64_t np = 0;
@@ -904,7 +926,10 @@ static int cmd_btrain(int argc, char **argv, int plan)
     struct stat sb;
     int64_t s0 = 0;
     if (!plan && !stat(p, &sb)) { if (nt_load_opt(p, &opt)) die("cannot load", p); s0 = opt.t, opt.eps = O.eps; }
-    else for (int i = 0; i < n; i++) nt_param_get(P[i], hv[i]), nt_param_set(A[i], hv[i]);
+    else {
+        if (O.from && !plan) { if (nload(O.from)) die("cannot load", O.from); opt.t = s0 = O.start; }
+        for (int i = 0; i < n; i++) nt_param_get(P[i], hv[i]), nt_param_set(A[i], hv[i]);
+    }
     printf("bignet: %d boxes or scrolls (%d to check on), net of %.2f M parameters, side %lld, batch %lld; from step %lld of %lld\n", NB[0], NB[1], (double)np / 1e6, (long long)S, (long long)BATCH, (long long)s0, (long long)STEPS);
     if (FALL0 > 0) printf("bignet: the rate falls from %g at step %.0f to %g at %lld\n", O.lr, FALL0 + (double)O.warm, O.lr * FALLR, (long long)STEPS);
     fflush(stdout);
@@ -955,7 +980,9 @@ static int cmd_btrain(int argc, char **argv, int plan)
         const int watch = WATCH > 0 && ((s + 1) % WATCH == 0 || s == s0);
         NWM = watch ? 0 : -1;
         const gkeep K = CARD ? gkept(BATCH) : (gkeep){0};
+        OUTAT = OUTV;
         const outs o = CARD ? bnetf(gfold(K.x, K.ms, BATCH), LOOK ? gfold(K.xw, K.mw, BATCH) : (fold){0}, BATCH) : bnet(w->u, w->ms, BATCH, &fg);
+        OUTAT = nullptr;
         const blab Y = CARD ? glab(BATCH) : (blab){0};
         const blosses L = CARD ? blossl(&o, &Y, use.pen, BATCH, &cw) : bloss(&o, w, BATCH, &cw);
         nt_grad(L.all, n, P, g);
@@ -1028,15 +1055,15 @@ static int cmd_btrain(int argc, char **argv, int plan)
     if (wf) fclose(wf);
     return fclose(lf) != 0 ? 1 : flat ? 4 : 0;
 }
-/* the mean of nets of one shape: saves from the end of a run, as each is read (net.nwc is itself a mean over about 1 / (1 - --ema) steps) */
+/* the mean of nets of one shape (names in .safetensors are read and written as such: of one net, its weights for another program): saves from the end of a run, as each is read (net.nwc is itself a mean over about 1 / (1 - --ema) steps) */
 static int cmd_bmean(int argc, char **argv)
 {
-    if (argc < 5) return fprintf(stderr, "usage: bignet mean OUT.nwc NET.nwc NET.nwc ..\n"), 2;
+    if (argc < 4) return fprintf(stderr, "usage: bignet mean OUT.nwc NET.nwc NET.nwc ..\n"), 2;
     bconf(argv[3], 0), O.side = (int64_t)2 << LV, bopts(argc, argv, argc);   /* (its weights know no window: the smallest will do) */
     double **m = nullptr;
     for (int k = 3; k < argc; k++) {
-        if (k == 3) bready(argv[k]), m = xm(sizeof *m * (size_t)NR);
-        else if (nt_load(argv[k])) die("cannot load", argv[k]);
+        if (k == 3) bready(st(argv[k]) ? "-" : argv[k]), m = xm(sizeof *m * (size_t)NR);
+        if ((k > 3 || st(argv[k])) && nload(argv[k])) die("cannot load", argv[k]);
         for (int i = 0; i < NR; i++) {
             const int64_t n = nt_numel(REG[i].p);
             float *v = xm(4 * (size_t)n);
@@ -1053,7 +1080,7 @@ static int cmd_bmean(int argc, char **argv)
         nt_param_set(REG[i].p, v), free(v), free(m[i]);
     }
     free(m);
-    if (nt_save(argv[2])) die("cannot write", argv[2]);
+    if (st(argv[2]) ? nt_save_safetensors(argv[2]) : nt_save(argv[2])) die("cannot write", argv[2]);
     return printf("%s: the mean of %d nets, %d tensors\n", argv[2], argc - 3, NR), 0;
 }
 static int cmd_bcheck(int argc, char **argv)
@@ -1504,6 +1531,8 @@ static int cmd_btiles(int argc, char **argv)
     int64_t C = 0, ov = 38, sh[3] = {0}, za = 0, zb = 1 << 30, mg = 64;
     int ks[48] = {0}, nk = 1;
     const char *only = nullptr, *places = nullptr;
+    double ax[4] = {NAN, NAN, NAN, NAN};
+    float ov_[4 * OG * OG * OG];
     for (int j = 0; j < 3; j++) r.n[j] = atoll(argv[4 + j]);
     for (int i = 8; i < argc; i += 2) {
         const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : nullptr;
@@ -1515,6 +1544,7 @@ static int cmd_btiles(int argc, char **argv)
         else if (!strcmp(a, "--only")) only = v;
         else if (!strcmp(a, "--at")) places = v;
         else if (!strcmp(a, "--um")) um = atof(v);
+        else if (!strcmp(a, "--axis")) { if (sscanf(v, "%lf,%lf,%lf,%lf", ax, ax + 1, ax + 2, ax + 3) != 4) die("option", a); for (int j = 0; j < 2; j++) ax[2 + j] = (ax[2 + j] - ax[j]) / (double)r.n[0]; }
         else if (!strcmp(a, "--cells")) C = atoll(v);
         else if (!strcmp(a, "--overlap")) ov = atoll(v);
         else if (!strcmp(a, "--sure")) r.sure = atoi(v);
@@ -1620,8 +1650,16 @@ static int cmd_btiles(int argc, char **argv)
                 if ((double)fgn <= r.minfg * (double)(P * P * P)) { r.nskip++; continue; }
                 if (!done) {
                     done = 1, runs++;
-                    orient_u8(raw, u, R, t.k, 0), answer(u, ms, R, C, um, r.sure, ph, bd, fg_);
-                    orient_f(ph, p1, NC, t.k, 1), orient_u8(bd, b1, NC, t.k, 1), orient_u8(fg_, f1, NC, t.k, 1);
+                    int kk = t.k;
+                    if (OUTIN && !isnan(ax[0])) {
+                        const double o[3] = {(double)c[0]->o, (double)c[1]->o, (double)c[2]->o};
+                        const double a4[4] = {ax[0] + ax[2] * o[0] - o[1], ax[1] + ax[3] * o[0] - o[2], ax[2], ax[3]};
+                        double p0[3], d[3];
+                        for (int a = 0; a < 3; a++) { const int f = kk >> PERM6[kk / 8][a] & 1; p0[a] = f ? (double)(R - 1) : 0, d[a] = f ? -1 : 1; }
+                        outcells(a4, PERM6[kk / 8], p0, d, (double)R, ov_), OUTAT = ov_;
+                    }
+                    orient_u8(raw, u, R, kk, 0), answer(u, ms, R, C, um, r.sure, ph, bd, fg_);
+                    orient_f(ph, p1, NC, kk, 1), orient_u8(bd, b1, NC, kk, 1), orient_u8(fg_, f1, NC, kk, 1);
                     if (runs == 1) t1 = now();
                 }
                 double mc = 0, mx = 0, mm = 0, mw = 0;

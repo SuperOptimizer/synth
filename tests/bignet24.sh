@@ -31,6 +31,7 @@ out/bignet dump $T/l $T/ek 1 $W --side 96 --keep 5 --near 1 --nearr 200,0 > /dev
 for b in a b; do out/boxpack $T/$b $T/$b.syn --q 0 > /dev/null; out/boxpack test $T/$b $T/$b.syn > /dev/null || fail "packing $b"; done; printf '%s\n' $T/a.syn $T/b.syn > $T/lp
 out/bignet dump $T/lp $T/d3 3 $W $X > /dev/null; "$P" tests/big24.py same $T/d1 $T/d3
 out/boxpack $T/a $T/a2.syn --q 2 | tail -1
+out/boxpack open $T/a.syn $T/op > /dev/null && cmp $T/a/ct.u8 $T/op/ct.u8 && out/boxpack test $T/op $T/a.syn > /dev/null || fail "boxpack open"   # and out again
 # 4. from random weights, windows on the card, one program for all steps; then the same net grown to a larger window
 N="--lr 2e-3 --warmup 20 --workers 2 --serve 6 --slots 4 --hotr 60,200 --scale .95,1.1"
 out/bignet train $T/lp $T/n $W $N --side 96 --steps 400 --val $T/vl --val-n 2 --val-every 400 > $T/n.log 2>&1 || { tail -5 $T/n.log; fail train; }
@@ -114,4 +115,16 @@ echo "31 68 68" > $T/pl; out/bignet tiles $T/n/net.nwc $T/v/ct.u8 136 136 136 $T
 # 7. a box of ours as a coarser scanner sees it: the way `tiles --um` brings a scan to the net's voxel, at the right place
 out/bignet enlarge --check || fail "enlarge: not the net's own way"
 "$P" tests/big24.py coarse $T/en; out/bignet enlarge $T/en/coarse $T/en/fine > /dev/null || fail enlarge; "$P" tests/big24.py enlarged $T/en
+# 8. told the way outwards (--out 1, `axis` in box.txt), the direction free: it learns as before and the tiles take --axis; with the direction held it begins from a trained net and runs (whether it learns to count outwards takes thousands of steps: not asked here)
+for b in a b; do cp -r $T/$b $T/o$b; done; echo "axis -100 60 -100 60" >> $T/oa/box.txt; echo "axis 60 -70 60 -70" >> $T/ob/box.txt; printf '%s\n' $T/oa $T/ob > $T/ol2
+out/bignet train $T/ol2 $T/ou $W $N --side 96 --steps 400 --out 1 --outsign 0 --outj 50 > $T/ou.log 2>&1 || { tail -5 $T/ou.log; fail "train --out"; }; grep -q "^out 1" $T/ou/net.txt || fail "--out: not in net.txt"
+out/bignet tiles $T/ou/net.nwc $T/v/ct.u8 136 136 136 $T/vx --tile 64 --overlap 16 --margin 8 --axis 70,220,70,220 > $T/ot.log 2>&1 || { tail -3 $T/ot.log; fail "tiles --axis"; }; "$P" tests/bigtiles.py $T/v $T/vx .95
+out/bignet train $T/ol2 $T/oh $W $N --side 96 --steps 440 --out 1 --from $T/n/last.nwc --start 400 > $T/oh.log 2>&1 && grep -q "^step 440 " $T/oh.log || { tail -5 $T/oh.log; fail "train --from"; }
+# 9. a wider net gives the same answers
+out/bignet mean $T/wn.safetensors $T/n/net.nwc > /dev/null; cp $T/n/net.txt $T/net.txt; mkdir $T/wd; "$P" tools/widen.py $T/wn.safetensors $T/wd/w.safetensors --levels 0,1,2,3,4 > /dev/null || fail widen; out/bignet mean $T/wd/net.nwc $T/wd/w.safetensors > /dev/null
+for k in n wd; do out/bignet tiles $T/$k/net.nwc $T/v/ct.u8 136 136 136 $T/q$k --tile 64 --overlap 16 --margin 8 > /dev/null; done
+"$P" -c "
+import numpy as np, glob
+r = lambda f: (lambda b: np.frombuffer(b[:len(b) // 2], '<i2') / 2048.)(open(f, 'rb').read()); F = glob.glob('$T/qn/*.bin'); d = max(abs(r(f) - r(f.replace('qn', 'qwd'))).max() for f in F)
+print('a net twice as wide:', len(F), 'tiles, at most', round(float(d), 4), 'of a turn apart'); assert F and d < .02" || fail "the wider net answers otherwise"
 echo "tests/bignet24.sh: ok"

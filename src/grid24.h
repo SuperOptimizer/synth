@@ -3,7 +3,7 @@
 /* Windows made on the card (bignet --cell 4, for a CT at 2.4 um with labels in cells of 9.6 um; any even cell will do). The loader only reads: a crop of a box goes up as it lies on the disk, and one gather whose indices are
    computed there turns, mirrors, stretches and shifts it, straight into the net's folded input [B][8][S / 2]^3. A voxel between two of the scan's takes one of them at random, by nearness: the mean is the linear
    interpolation's, the scan's noise keeps its strength. Greys, noise, what cannot be read and all labels are made there too. What differs between windows is data: one program serves every turn. */
-typedef struct { uint8_t *ct, *mk, *see, *nv, *wd; float *ph; double *dir, *lo; } crop_;   /* [B] crops of GE^3 voxels and GC^3 cells (n + 128; ph without NaN: NOPH), the wide look's GW^3; dir: the normals' mean, lo: the crop's middle from the box's, wide voxels */
+typedef struct { uint8_t *ct, *mk, *see, *nv, *wd; float *ph; double *dir, *lo, *ax; } crop_;   /* ax [B][4]: the scroll's axis, its place across the crop's second and third axis at its first plane, and how far it moves a plane; no number: not known. [B] crops of GE^3 voxels and GC^3 cells (n + 128; ph without NaN: NOPH), the wide look's GW^3; dir: the normals' mean, lo: the crop's middle from the box's, wide voxels */
 typedef struct { nt t, ww, wb, wq, ts, tb, q, wf, f; } blab;   /* wf, f: only with --way: which way the layer's fibres run, as f f', and what a cell counts */
 typedef struct { nt x, fg, r, u, xw, fw, rw, ms, mw, pap, hot, crk, nn; blab l; } gwin;   /* x, fg, xw, fw folded, x standardised by ms = (mean, 1 / deviation) */
 enum { KB = 12, G_P = 0, G_D = 3, G_PW = 6, G_DW = 9, G_CP = 12, G_CD = 15, G_LO = 18, G_HI = 21, G_NS = 24, G_GM, G_BL, G_NC = G_BL + 10 * KB, G_NR = G_NC + 3, G_NO, NG };   /* G_NC, G_NR, G_NO: --near: a ball's middle and radius, voxels; 1: another box's scan lies beyond it, 0: nothing */
@@ -13,7 +13,7 @@ static double HLO = 154, HHI = 768;   /* half axes of the unreadable places, um 
 static double GNEAR, NLO = 250, NHI;   /* --near P: so many of the windows show their scan only within a random distance of a random place, --nearr um (NHI 0: up to half the window); beyond lies nothing or another box, and nothing there is learnt.
    Against a net that takes one rate of turns from the whole window and lays it down everywhere. 0: off, and every draw as it was */
 /* the boxes: cube.c's rules for what is ours, labels in cells of CE voxels; wide.u8: the wide look, a cube of wn voxels about the box's middle */
-typedef struct { boxf b; int64_t wn; char look[32]; pk_box *pk; int uses, gone; } gbox;   /* pk: the box is one packed file (src/boxpack.h); uses, gone: of a stream's */
+typedef struct { boxf b; double ax[4]; int64_t wn; char look[32]; pk_box *pk; int uses, gone; } gbox;   /* pk: the box is one packed file (src/boxpack.h); uses, gone: of a stream's */
 static int REAL;   /* --real 1: boxes of real scans are let in, whose turns come from surfaces that somebody has laid (src/meshbox.c). Without it every box with a line `real` is refused, so that no net that is to learn from our scrolls alone takes one by mistake */
 static int ASKS;   /* the file of forbidden places is loaded, and every box is asked about */
 enum { MIXN = 3 };   /* lists beside a stream */
@@ -35,17 +35,19 @@ static const char *gboxtxt(gbox *g)
         rewind(f);
     } else if (!(f = fopen(p, "r"))) return "has no box.txt";
     long long n[3] = {0}, s = -1, wn = 0, cell = 2;
+    double e4[4] = {NAN, NAN, NAN, NAN};
     int real = 0, painted = 0, passed = 0;
     char all[8192] = "";
     size_t na = 0;
     while (fgets(l, sizeof l, f)) {
         sscanf(l, "um %lf", &b->um), sscanf(l, "n %lld %lld %lld", n, n + 1, n + 2), sscanf(l, "scroll %299s", name), sscanf(l, "seed %lld", &s), sscanf(l, "cell %lld", &cell), sscanf(l, "wide %lld", &wn), sscanf(l, "look %31s", g->look), sscanf(l, "real %299[^\n]", rn_);
+        sscanf(l, "axis %lf %lf %lf %lf", e4, e4 + 1, e4 + 2, e4 + 3);   /* its place (y x) at the box's first plane and at the one past its last, voxels of the box; turns rise away from it */
         real |= !strncmp(l, "real", 4), painted |= !strncmp(l, "painted", 7), passed |= !strncmp(l, "checked ok", 10);
         const size_t e = strlen(l);
         if (na + e < sizeof all) memcpy(all + na, l, e + 1);
         na += e;
     }
-    fclose(f), g->wn = wn;
+    fclose(f), g->wn = wn, g->ax[0] = e4[0], g->ax[1] = e4[1], g->ax[2] = (e4[2] - e4[0]) / (double)(n[0] > 0 ? n[0] : 1), g->ax[3] = (e4[3] - e4[1]) / (double)(n[0] > 0 ? n[0] : 1);
     if (real && !REAL) return "is of a real scan (--real 1 lets it in)";
     if (ASKS) {   /* labels by WSM v3 (`place v3 ..`) are kept out of more scrolls than others */
         static _Thread_local char say[200];
@@ -170,15 +172,15 @@ static crop_ cropalloc(int64_t B)
 {
     const size_t e = (size_t)(B * GE * GE * GE), c = (size_t)(B * GC * GC * GC);
     pthread_mutex_lock(&HMU);
-    const crop_ r = {nt_host_alloc(e), nt_host_alloc(c), nt_host_alloc(c), nt_host_alloc(3 * c), LOOK ? nt_host_alloc((size_t)(B * GW * GW * GW)) : nullptr, nt_host_alloc(4 * c), calloc((size_t)(3 * B), 8), calloc((size_t)(3 * B), 8)};
+    const crop_ r = {nt_host_alloc(e), nt_host_alloc(c), nt_host_alloc(c), nt_host_alloc(3 * c), LOOK ? nt_host_alloc((size_t)(B * GW * GW * GW)) : nullptr, nt_host_alloc(4 * c), calloc((size_t)(3 * B), 8), calloc((size_t)(3 * B), 8), calloc((size_t)(4 * B), 8)};
     pthread_mutex_unlock(&HMU);
     return r;
 }
-static void cfree(crop_ *r) { pthread_mutex_lock(&HMU), nt_host_free(r->ct), nt_host_free(r->mk), nt_host_free(r->see), nt_host_free(r->nv), nt_host_free(r->wd), nt_host_free(r->ph), pthread_mutex_unlock(&HMU), free(r->dir), free(r->lo); }
+static void cfree(crop_ *r) { pthread_mutex_lock(&HMU), nt_host_free(r->ct), nt_host_free(r->mk), nt_host_free(r->see), nt_host_free(r->nv), nt_host_free(r->wd), nt_host_free(r->ph), pthread_mutex_unlock(&HMU), free(r->dir), free(r->lo), free(r->ax); }
 static void cropcopy(crop_ *o, int64_t b, const crop_ *c)   /* the one crop of c to place b of o */
 {
     const size_t e = (size_t)(GE * GE * GE), n = (size_t)(GC * GC * GC), w = (size_t)(GW * GW * GW), i = (size_t)b;
-    memcpy(o->ct + i * e, c->ct, e), memcpy(o->mk + i * n, c->mk, n), memcpy(o->see + i * n, c->see, n), memcpy(o->nv + 3 * i * n, c->nv, 3 * n), memcpy(o->ph + i * n, c->ph, 4 * n), memcpy(o->dir + 3 * i, c->dir, 24), memcpy(o->lo + 3 * i, c->lo, 24);
+    memcpy(o->ct + i * e, c->ct, e), memcpy(o->mk + i * n, c->mk, n), memcpy(o->see + i * n, c->see, n), memcpy(o->nv + 3 * i * n, c->nv, 3 * n), memcpy(o->ph + i * n, c->ph, 4 * n), memcpy(o->dir + 3 * i, c->dir, 24), memcpy(o->lo + 3 * i, c->lo, 24), memcpy(o->ax + 4 * i, c->ax, 32);
     if (LOOK) memcpy(o->wd + i * w, c->wd, w);
 }
 static int64_t least(int q) { int64_t m = 1 << 30; for (int i = 0; i < GN[q]; i++) if (!GL[q][i].gone) for (int a = 0; a < 3; a++) if (GL[q][i].b.n[a] < m) m = GL[q][i].b.n[a]; return m; }
@@ -299,6 +301,7 @@ static int gread(crop_ *w, int64_t b, int q, int64_t line, uint64_t seed)
     const float mean = (float)rint(m / (double)np);
     for (int64_t i = 0; i < C3; i++) if (ph[i] > NOPH / 2) ph[i] -= mean;
     for (int64_t i = 0; i < 3 * C3; i++) nv[i] ^= 128;
+    for (int a = 0; a < 2; a++) w->ax[4 * b + a] = G->ax[a] + G->ax[2 + a] * (double)lo[0] - (double)lo[1 + a], w->ax[4 * b + 2 + a] = G->ax[2 + a];
     for (int a = 0; a < 3; a++) w->dir[3 * b + a] = d[a] / (double)np, w->lo[3 * b + a] = ((double)lo[a] + (double)(GE - 1) / 2 - (double)(x->n[a] - 1) / 2) * GUM / WUM;
     if (G->pk) {
         if (pk_read(G->pk, "ct", lo, e, w->ct + b * GE * GE * GE) || (LOOK && pk_read(G->pk, "wide", (int64_t[]){0, 0, 0}, (int64_t[]){GW, GW, GW}, w->wd + b * GW * GW * GW))) die("cannot read", x->path);
@@ -312,11 +315,40 @@ static int gread(crop_ *w, int64_t b, int q, int64_t line, uint64_t seed)
 }
 static double GDIR[3 * 64];   /* the normals' mean of the windows on the card, for pen */
 /* a use of crop b: its turn, stretch, place, greys and unreadable places, all in numbers. p [NG], str [6]: strides of the crop's and the wide look's axes, gain [125], pen [2] */
+/* --out 1: the net is told the way outwards. A window's coarse cells [OG]^3 each get the unit vector away from the scroll's axis, in the window's own axes, and a 1; without an axis, nothing. The turns are then asked to rise outwards, where they
+   else count in either direction */
+enum { OG = 8 };
+static int OUTW, OUTS = 1;   /* OUTS 0: told, but the turns may still count in either direction */
+static double OUTJ = 1500, OUTN = .1;   /* the axis is moved by so many um (a deviation, along y and x): it is known by hand or by a fit; and so many windows are not told */
+static float *OUTV;   /* [B][4][OG]^3 */
+static double outside(const double ax[4], const double q[3], double v[3])   /* away from the axis at a place, not yet of length 1 -> its length */
+{
+    v[0] = 0, v[1] = q[1] - ax[0] - ax[2] * q[0], v[2] = q[2] - ax[1] - ax[3] * q[0];
+    return sqrt(v[1] * v[1] + v[2] * v[2]) + 1e-9;
+}
+static void outcells(const double ax[4], const int *pm, const double p0[3], const double d[3], double side, float *o)   /* window voxel i lies at p0 + d i along the picture's axis pm */
+{
+    for (int64_t i = 0; i < OG * OG * OG; i++) {
+        const double c[3] = {(double)(i / (OG * OG)), (double)(i / OG % OG), (double)(i % OG)};
+        double q[3], v[3];
+        for (int a = 0; a < 3; a++) q[pm[a]] = p0[a] + d[a] * ((c[a] + .5) * side / OG - .5);
+        const double l = outside(ax, q, v);
+        for (int a = 0; a < 3; a++) o[a * OG * OG * OG + i] = (float)((d[a] < 0 ? -v[pm[a]] : v[pm[a]]) / l);
+        o[3 * OG * OG * OG + i] = 1;
+    }
+}
 static void gdraw(const crop_ *w, int64_t b, uint64_t seed, int aug, double conv_, float *p, int32_t *str, float *gain, float *pen)
 {
     uint64_t r = seed;
     memset(p, 0, 4 * NG);
-    const int fl = aug ? (int)(rn(&r) & 7) : 0, *pm = PM[aug && PERM ? rn(&r) % 6 : 0], g = aug && GREY;
+    int fl = aug ? (int)(rn(&r) & 7) : 0;
+    const int *pm = PM[aug && PERM ? rn(&r) % 6 : 0], g = aug && GREY;
+    double ax[4], p3[3], d3[3];
+    int told = OUTW && OUTV && aug && !isnan(w->ax[4 * b]) && ru(&r) >= OUTN;
+    if (OUTW && OUTV && aug) memset(OUTV + 4 * b * OG * OG * OG, 0, 16 * OG * OG * OG);
+    if (told) {
+        for (int a = 0; a < 2; a++) ax[a] = w->ax[4 * b + a] + OUTJ / GUM * sqrt(-2 * log(1 - ru(&r))) * cos(2 * M_PI * ru(&r)), ax[2 + a] = w->ax[4 * b + 2 + a];
+    }
     double s = aug ? SLO * pow(SHI / SLO, ru(&r)) : 1;
     if ((double)(S - 1) / s > (double)(GE - 2)) s = GE < S + 2 ? 1 : (double)(S - 1) / (double)(GE - 2);
     const double st = 1 / s, ext = (double)(S - 1) * st, dW = (double)(GW - 1) / 2;
@@ -327,6 +359,7 @@ static void gdraw(const crop_ *w, int64_t b, uint64_t seed, int aug, double conv
     for (int a = 0; a < 3; a++) {
         const int f = fl >> a & 1;
         const double room = (double)(GE - 1) - ext, at = aug ? ru(&r) * room * .999 : floor(room / 2), o = st == 1 ? floor(at) : at, p0 = f ? o + ext : o, d = f ? -st : st;
+        p3[a] = p0, d3[a] = d;
         p[G_P + a] = (float)p0, p[G_D + a] = (float)d, str[a] = (int32_t)es[pm[a]], str[3 + a] = (int32_t)ws[pm[a]];
         p[G_CP + a] = (float)((p0 + d * (CE - 1) / 2 + .5) / CE - .5), p[G_CD + a] = (float)d;   /* a cell's middle, in the crop's cells */
         const double mid = (o + ext / 2 - (double)(GE - 1) / 2) * GUM / WUM + w->lo[3 * b + pm[a]] + dW;   /* the wide look about the window's middle */
@@ -334,7 +367,9 @@ static void gdraw(const crop_ *w, int64_t b, uint64_t seed, int aug, double conv
         p[G_LO + a] = (float)(cx == a && !ce ? cn : -1e6), p[G_HI + a] = (float)(cx == a && ce ? (double)S - cn : 1e6);
         pw.dir[a] = f ? -w->dir[3 * b + pm[a]] : w->dir[3 * b + pm[a]];
     }
+    if (told) outcells(ax, pm, p3, d3, (double)S, OUTV + 4 * b * OG * OG * OG);
     signpen(&pw, conv_), memcpy(GDIR + 3 * b, pw.dir, sizeof pw.dir);
+    if (told && OUTS) pen[0] = 0, pen[1] = 1e3f;
     p[G_GM] = (float)(g ? exp((ru(&r) - .5) * .6) : 1), p[G_NS] = (float)(g && ru(&r) < .6 ? ru(&r) * 7 : 0);
     const double sl = g && ru(&r) < .4 ? ru(&r) * .25 : 0;
     for (int i = 0; i < 125; i++) gain[i] = (float)(1 + sl * 2 * (ru(&r) - .5));

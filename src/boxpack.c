@@ -1,7 +1,8 @@
 /* boxpack: boxes to compressed files and what they lose. src/boxpack.h
 
      boxpack BOX OUT.syn [--q 2] [--threads 8]     q: volcomp's step for the picture, 1 to 255; 0: all exact (else the normals at 1). Prints each array's size
-     boxpack test BOX FILE.syn                     reads it back whole and in crops against the box: exact, but for the picture's and the normals' error */
+     boxpack test BOX FILE.syn                     reads it back whole and in crops against the box: exact, but for the picture's and the normals' error
+     boxpack open FILE.syn BOX                     the box as a folder again (its turns less a whole number, as they are packed; T.f32 is ph.f32) */
 #include <math.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -69,9 +70,43 @@ static int16_t *phase(const char *dir, const head *h)   /* null: the winding's a
     for (int64_t i = 0; i < n; i++) o[i] = isn(ph[i]) ? PK_NONE : (int16_t)lrint(fmin(fmax((ph[i] - m) * PK_ONE, -32767), 32767));
     return free(ph), free(T), o;
 }
+static void put_(const char *dir, const char *nm, const void *v, size_t n)
+{
+    char p[1200];
+    snprintf(p, sizeof p, "%s/%s", dir, nm);
+    FILE *f = fopen(p, "wb");
+    if (!f || fwrite(v, 1, n, f) != n || fclose(f)) die("cannot write", p);
+}
+static int unpack(const char *file, const char *dir)
+{
+    pk_box b;
+    if (pk_open(&b, file)) die("not a packed box:", file);
+    mkdir(dir, 0755), put_(dir, "box.txt", b.txt, strlen(b.txt));
+    const int64_t o[3] = {0};
+    uint8_t *n3 = nullptr;
+    for (int k = 0; k < b.na; k++) {
+        const pk_arr *a = &b.a[k];
+        const size_t c = (size_t)(a->n[0] * a->n[1] * a->n[2]);
+        uint8_t *v = xm(c * (size_t)a->bytes);
+        char nm[16];
+        if (pk_read(&b, a->nm, o, a->n, v)) die("cannot read", a->nm);
+        if (!strcmp(a->nm, "ph")) {
+            float *f = xm(4 * c);
+            for (size_t i = 0; i < c; i++) f[i] = ((int16_t *)v)[i] == PK_NONE ? NAN : (float)((int16_t *)v)[i] / (float)PK_ONE;
+            put_(dir, "ph.f32", f, 4 * c), put_(dir, "T.f32", f, 4 * c), free(f);
+        } else if (a->nm[0] == 'n') {
+            if (!n3) n3 = xm(3 * c);
+            for (size_t i = 0; i < c; i++) n3[3 * i + (size_t)(a->nm[1] - '0')] = v[i] ^ 128;
+            if (a->nm[1] == '2') put_(dir, "n.i8", n3, 3 * c);
+        } else snprintf(nm, sizeof nm, "%s.u8", a->nm), put_(dir, nm, v, c);
+        free(v);
+    }
+    return free(n3), 0;
+}
 int main(int argc, char **argv)
 {
-    if (argc < 3 || (!strcmp(argv[1], "test") && argc < 4)) return fprintf(stderr, "usage: boxpack BOX OUT.syn [--q 2] [--threads 8] | test BOX FILE.syn\n"), 2;
+    if (argc == 4 && !strcmp(argv[1], "open")) return unpack(argv[2], argv[3]);
+    if (argc < 3 || (!strcmp(argv[1], "test") && argc < 4)) return fprintf(stderr, "usage: boxpack BOX OUT.syn [--q 2] [--threads 8] | test BOX FILE.syn | open FILE.syn BOX\n"), 2;
     const int test = !strcmp(argv[1], "test");
     const char *dir = argv[1 + test], *out = argv[2 + test];
     double q = 2;
