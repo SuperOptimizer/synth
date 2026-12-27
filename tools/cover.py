@@ -8,6 +8,7 @@ Covered in both kinds alike, so that neither has it any more:
   specks  all that is brighter than 98 of 100 voxels of the look's real papyrus: cut off there
   pores   dark places inside sheets, under half way to papyrus and narrower than about 5 voxels: raised to .8
   grain   everything finer than 4 voxels inside sheets, more than 2 voxels under their faces
+  bandA-B of that detail only what lies between a blur of A and one of B voxels (widths at half height; band0-1.5, band1.5-3, ..)
   rims    the faces of the sheets, 2 voxels to either side: smoothed by 1.5 voxels
   all     all of these
 Evened out, ours alone brought to what the real boxes of the same look have:
@@ -47,6 +48,8 @@ def cover(a, what, st):
     if what in ("grain", "all"): s = np.clip(deep - 2, 0, 1); b = b + s * (g(b, 4 / 2.355) - b)
     if what in ("rims", "all"): e = m ^ nd.binary_erosion(m); s = np.clip(3 - nd.distance_transform_edt(~e), 0, 1); b = b + s * (g(b, 1.5) - b)
     if what in ("air", "all"): b = np.where(far, 0, b)
+    if what.startswith("band"):
+        lo, hi = (float(v) / 2.355 for v in what[4:].split("-")); s = np.clip(nd.distance_transform_edt(m) - 2, 0, 1); b = b - s * ((g(b, lo) if lo else b) - g(b, hi))
     if what in ("power", "even") and st["gain"] is not None:
         c = np.r_[1 / 32, np.sqrt(EDGE[:-1] * EDGE[1:]), .5]; k = rad(a.shape); q = np.interp(k, c, st["gain"]); f = np.fft.irfftn(np.fft.rfftn(b) * q, a.shape).astype(np.float32); s = np.clip(g(m.astype(np.float32), 1) * 2 - 1, 0, 1); b = b + s * (f - b)
     if what in ("greys", "even"):
@@ -57,7 +60,7 @@ def one(job):
     kind, d, lv, st, whats, out, side = job; u, t, n, o = load(d, side); a = rel(u, lv); um = [float(l[1]) for l in t if l[0] == "um"][0]
     for w in whats:
         e = f"{out}/{w}/{kind}/{os.path.basename(d)}"; os.makedirs(e, exist_ok=True); b = u
-        if w in BOTH + ("all",) or (w in OURS and kind == 1): b = np.clip(np.rint(cover(a, w, st) * (lv[1] - lv[0]) + lv[0]), 0, 255).astype(np.uint8); b[u == 0] = 0
+        if w in BOTH + ("all",) or w.startswith("band") or (w in OURS and kind == 1): b = np.clip(np.rint(cover(a, w, st) * (lv[1] - lv[0]) + lv[0]), 0, 255).astype(np.uint8); b[u == 0] = 0
         b.tofile(e + "/ct.u8")
         with open(e + "/box.txt", "w", newline="\n") as f:
             for l in t:
