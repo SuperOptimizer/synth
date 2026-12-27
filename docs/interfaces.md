@@ -20,6 +20,7 @@ One file type for scrolls, `NAME.scr` (`include/scroll.h`), and one for boxes. C
     python tools/faint.py real='REAL/*_r?' ours='OURS/*'                     how faint the seams between sheets are over 1.15 mm, real beside ours, without a label or a net
     python tools/pressgate.py NAME=FILE.tsv,.. [--choose]                    do nets hold pressed boxes of unseen rolls as well as plain distance: gate P of docs/bignet.md, from `bignet window --turns 1`
     python tools/places.py OUT.tsv [--ranks 7,12] [--scans STYLE ..]          new places by chance for data/painter.tsv, only below the reserved thirds
+    python tools/drawnplaces.py ROLL.scr [--n 9] [--side 256] [--clear LIST]   places for boxes in a drawn roll by the same rule, no card needed
     sh tools/judgeset.sh A|A2|B|T|U|H OUTDIR [ROLL ..]                            the drawn boxes the painter is tuned and judged on, from the seeds (data/judgeset.tsv)
     python tools/leadoff.py NAME=GLOB ..                                    how far a sheet's layers lead off it, by one rule in real boxes (turn.i8) and drawn ones (ph.f32)
     python tools/turnjoin.py BOX ..                                         v3's turns of a real box as one field, BOX/turn.i8: cos, sin and how sure, i8 [3][n/2], counted as ph.f32 is
