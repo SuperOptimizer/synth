@@ -108,6 +108,34 @@ Only the first set gains, by two errors, and it is the one that failed `paintche
 
 **The painter keeps the shapes it is given, so it cannot mend them.** R carries what is wider than a voxel or two through unchanged, and that is what gives our boxes away: lines that run four times too far, too few holes, piles too parallel. After painting all of it stands as before. That is R's purpose, since the labels must stay true. So the painter's turn comes when the critic can no longer tell the drawings from real boxes by their shape (`shapes.py`, and `critic.py` on the reduced picture), not before.
 
+## The second painter (marks written 27 December 2026, 02:35 UTC, before a step of it)
+
+**Why.** Our nets hold a sheet on our own drawing and lose it on the real picture of the same sheets (4.6 against 26.0 % wrong, docs/next.md, "shape or look?"). The first painter hands everything wider than a voxel or two through unchanged,
+so it could mend none of that. The user's decision: more weight on painting; the sheets may shift a little; it should fool the critic.
+
+**What is new**
+
+- *R much coarser:* s is drawn evenly in its logarithm from 1.2 to 10 voxels (.09 mm), one net for the whole range. One patch in eight gets no R at all.
+- *The turn of the sheets as a second input:* cos and sin of 2 pi ph, and where they are known. For real boxes from WSM v3's reading, where its overlapping cubes agree; for ours from the labels. Left out for a quarter of the patches; which way it counts is drawn by chance.
+  v3 only says where sheets lie in the painter's pictures; no unrolling net learns from it.
+- *The noisy end counts more.* With even angles all that is wide is settled in the first of 8 steps, before the net has seen anything of it, and comes out as a mean. Every other patch now has 8 times the noise, and in use the noise falls by the same factor each step.
+- *Patches of 128^3, eight a step.* The net is the same (26.9 M).
+- *Data:* `data/painter.tsv` with 12 boxes a scan, the newest reconstruction where there is one, no copy coded coarser than q 2. Boxes 1 to 9 of a scan train, 10 to 12 only judge.
+
+**How it is judged,** on rolls and boxes no painter was trained or tuned on; s = 3, 6, 10 and no R at all. Which s, how many steps and how firmly the turn is followed is chosen on tuning rolls, once, before the judging rolls are painted.
+
+| | now | aim |
+|---|---|---|
+| a critic trained afresh on real and painted boxes, by the agent that owns it, all places | .895 unpainted | **.70 or lower** |
+| `blurm-1` and `proof-1` on painted solid places, wrong %, equal turns, judged by the labels | 4 to 8 on drawings, 25 on real | near the real figure: over 15 |
+| WSM v3 on the painted box against our labels, one sheet at 120 voxels, solid places | 2 to 3 % wrong | **at most 10 points more than on the drawing**, by its error |
+| planted faults: a sheet too many, a sheet missing, over a patch of 1.2 mm | | v3's reading must show each at the place |
+| layers that lead off the sheet by over half a turn in 1.15 mm, random places, `fibreway.py`'s rule | real 43 %, drawing 8 % | towards the real figure, with the labels where v3 has the sheets |
+
+- *What counts as a wrong sheet:* the seams and the turn field, never the layers inside a sheet: those are meant to lead off. A shift of under half a sheet's spacing is allowed.
+- *Not harder by damage:* where `blurm-1` fails more, v3 must not. A box on which both fail alike is spoilt, not realistic.
+- **What decides in the end:** a net trained on painted boxes against the same net, steps and seed trained on drawn ones, on the real boxes outside the ladder (solid places, two traces) and on the ladder. Better by over two paired errors.
+
 ## Not known yet
 
 - Whether what the net draws inside sheets (fibres, layers) is right where the simple render is plain: R of a plain sheet is plainer than R of any real one. More noise in R is the dial for it.

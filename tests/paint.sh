@@ -33,13 +33,22 @@ import sys, numpy as np
 t = sys.argv[1]; c = np.fromfile(t + "/c.f32", np.float32); np.clip(np.rint(85 + 40 * c), 1, 255).astype(np.uint8).tofile(t + "/ar/ct.u8")
 X
 $C check "$T/a" "$T/ar"; ok "R leaves sheets where they are"
+$P turn "$T/a" "$T/t.f32"
+$PY - "$T" <<'X'
+import sys, numpy as np
+t = sys.argv[1]; n = (128, 160, 160); h = tuple(k // 2 for k in n); q = np.fromfile(t + "/t.f32", "<f4").reshape(3, *n); p = np.fromfile(t + "/a/ph.f32", "<f4").reshape(h); ok = np.isfinite(p); z = np.where(ok, np.exp(2j * np.pi * np.nan_to_num(p)), 0)
+np.stack([np.rint(z.real * 127), np.rint(z.imag * 127), 127 * ok]).astype("i1").tofile(t + "/a/turn.i8")   # the training box gets it as a real box would
+w = (q[0] + 1j * q[1])[:, :, :].reshape(h[0], 2, h[1], 2, h[2], 2).mean((1, 3, 5)); k = q[2].reshape(h[0], 2, h[1], 2, h[2], 2).min((1, 3, 5)) > 0; k[[0, -1]] = k[:, [0, -1]] = k[:, :, [0, -1]] = False
+e = abs(np.angle(w[k] / z[k])) / 2 / np.pi; print("turn: known", k.mean().round(3), "of the cells, off by", e.mean().round(4), "worst", e.max().round(3)); sys.exit(not (k.mean() > .3 and e.mean() < .01 and np.percentile(e, 99) < .05))
+X
+ok "the net is told the turn where the labels have it"
 
 # 3. training: runs, learns, goes on where it stopped
 printf 'rank\tscroll\tvolume\tlevel\tum\tstyle\n1\tA\t1-9.362um-1.2m-113keV-masked.zarr\t0\t9.362\tone\n1\tB\t2-8.640um-1.2m-116keV-masked.zarr\t0\t8.64\ttwo\n2\tB\t2-8.640um-1.2m-116keV-masked.zarr\t0\t8.64\ttwo\n1\tB\t3-2.4um-masked.zarr\t0\t2.4\tfine\n' > "$T/list.tsv"
-for s in one two; do mkdir -p "$T/d/${s}_r1"; done; cp "$T/a/ct.u8" "$T/a/box.txt" "$T/d/one_r1/"; cp "$T/b/ct.u8" "$T/b/box.txt" "$T/d/two_r1/"
-tr="$P train --list $T/list.tsv --data $T/d --out $T/net --batch 2 --patch 32 --width 8 --lr 3e-3 --warm 5 --say 10"
-$tr --steps 40 | tee "$T/tr.log"; $tr --steps 60 | tee -a "$T/tr.log"
-grep -q 'going on from step 40' "$T/tr.log"; grep -q '2 boxes (1 more' "$T/tr.log"
+for s in one two; do mkdir -p "$T/d/${s}_r1"; done; cp "$T/a/ct.u8" "$T/a/box.txt" "$T/a/turn.i8" "$T/d/one_r1/"; rm "$T/a/turn.i8"; cp "$T/b/ct.u8" "$T/b/box.txt" "$T/d/two_r1/"
+tr="$P train --list $T/list.tsv --data $T/d --out $T/net --batch 2 --patch 32 --width 8 --lr 3e-3 --warm 5 --say 20 --smax 3 --noR .1"
+$tr --steps 60 | tee "$T/tr.log"; $tr --steps 160 | tee -a "$T/tr.log"
+grep -q 'going on from step 60' "$T/tr.log"; grep -q '2 boxes (1 more in the list are not there), 1 with turns' "$T/tr.log"
 awk -F'\t' 'NR == 1 { a = $2 } { b = $2 } END { print "loss", a, "->", b; exit !(b < .9 * a) }' "$T/net/loss.tsv"
 $P styles "$T/net/painter.net" | grep -q '^two.*B:8.640um-1.2m-116keV-L0'; ok "the net trains, learns and goes on where it stopped"
 sed 's/\tA\t/\tPHerc0332\t/' "$T/list.tsv" > "$T/bad.tsv"
@@ -62,4 +71,5 @@ cmp "$T/p1/ct.u8" "$T/p2/ct.u8"; no cmp "$T/p1/ct.u8" "$T/p4/ct.u8"; no cmp "$T/
 for f in ph.f32 n.i8 w.f32 m.u8; do cmp "$T/e/$f" "$T/p1/$f"; done
 grep -q '^painted one 7' "$T/p1/box.txt"; $C seam "$T/p1" "$T/p3" 38; ok "same seed, same bytes; labels untouched; neighbours agree"
 no $P "$T/a" "$T/p6" --net "$T/net/painter.net" --style nobody; ok "an unknown style is refused"
+$P "$T/e" "$T/p7" $use --style one --seed 7 --rs 0 --order 2 --gt 1.5; $P "$T/e" "$T/p8" $use --style one --seed 7 --rs 0 --turn 0; no cmp "$T/p7/ct.u8" "$T/p8/ct.u8"; no $P "$T/ar" "$T/p9" --net "$T/net/none.net"; ok "painted from the turn alone, and it is heard"
 echo "paint: all $n passed"
