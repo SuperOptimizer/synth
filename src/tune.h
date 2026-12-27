@@ -1,6 +1,6 @@
 /* tune.h: the critic as the painter's teacher (docs/critic.md, part B). Part of paint.c.
 
-     paint tune --net PAINTER.net --drawn LIST --list data/painter.tsv --data DIR --out DIR [--steps 6000 --batch 2 --patch 96 --lr 2e-5 --clr 5e-4 --rs 3 --rk 3 --rn .05 --walk 4 --push .5 --critic CRITIC.net --alone 200 --leave FILE --save 500 --stop MIN]
+     paint tune --net PAINTER.net --drawn LIST --list data/painter.tsv --data DIR --out DIR [--steps 6000 --batch 2 --patch 96 --lr 2e-5 --clr 5e-4 --rs 3, 0: no R --rk 3 --rn .05 --walk 4 --push .5 --critic CRITIC.net --alone 200 --leave FILE --save 500 --stop MIN]
      paint locks BOXDIR OTHER [--rs S --rk K --patch 64]     what the three locks say of OTHER/ct.u8 as a painted BOXDIR
 
    LIST: a line a drawn box with its labels (ct.u8, ph.f32, box.txt): BOXDIR, or BOXDIR STYLE; the style is else read off the name, STYLE_sROLL_N. --leave: styles that neither side ever shows, a line each: for the judge.
@@ -211,10 +211,19 @@ static void cells(const float *a, const uint8_t *bad, float *ok, float *sh)   /*
     }
     free(p), free(t), free(I);
 }
+/* the share of papyrus in the places of a painted patch against the drawn one's: o[0], o[1] all places, o[2], o[3] those solid in the drawing (over 95 %), sums; o[4], o[5] how many. Falling in solid places: gaps are dug */
+static void dug(const float *ap, const float *ad, const uint8_t *bad, double o[6])
+{
+    const int C = ccells(), n = C * C * C;
+    float *v = xm((size_t)n * 16), *ok = v + n, *d = ok + n, *k = d + n;
+    cells(ap, bad, k, v), cells(ad, bad, ok, d);
+    for (int j = 0; j < n; j++) if (ok[j] > 0) { o[0] += v[j], o[1] += d[j], o[4]++; if (d[j] >= .95f) o[2] += v[j], o[3] += d[j], o[5]++; }
+    free(v);
+}
 static void tsample(void *cx, int64_t i)   /* sample i: a real patch, and ours in its look */
 {
     tbatch *b = cx;
-    const int P = TR.P, M = reach(b->R.s), Q = P + 2 * M, C = ccells();
+    const int noR = b->R.s == SNONE, P = TR.P, M = noR ? 8 : reach(b->R.s), Q = P + 2 * M, C = ccells();
     const int64_t PP = (int64_t)P * P * P, QQ = (int64_t)Q * Q * Q, C3 = (int64_t)C * C * C, B = TR.B, nq[3] = {Q, Q, Q};
     sample(&(bjob){&b->r}, i);
     const vol *rv = &DV.v[b->r.vol[i]];
@@ -229,14 +238,14 @@ static void tsample(void *cx, int64_t i)   /* sample i: a real patch, and ours i
     if (ru(&r) < .5) for (int64_t j = 0; j < PP; j++) b->tn[(i * 3 + 1) * PP + j] *= -1;   /* which way the turn counts is chance, as in training */
     memcpy(g, a, (size_t)QQ * 4);
     for (int z = 0; z < P; z++) for (int y = 0; y < P; y++) memcpy(b->ad + i * PP + ((int64_t)z * P + y) * P, a + ((int64_t)(z + M) * Q + y + M) * Q + M, (size_t)P * 4);
-    coarse(&a, &t, nq, &b->R, 0);
+    if (!noR) coarse(&a, &t, nq, &b->R, 0);
     for (int z = 0; z < P; z++) for (int y = 0; y < P; y++) memcpy(b->c0 + i * PP + ((int64_t)z * P + y) * P, a + ((int64_t)(z + M) * Q + y + M) * Q + M, (size_t)P * 4);
     gaps(&g, &t, M, bad, b->gap + i * PP);
     uint64_t s = r.s;
     for (int64_t j = 0; j < PP; j++) {
         s += 0x9e3779b97f4a7c15u;
         const uint64_t q1 = mix(s), q2 = mix(s ^ 0x5851f42d4c957f2du);
-        b->z[i * PP + j] = qg(q1), b->c[i * PP + j] = 2 * (b->c0[i * PP + j] + (float)b->R.n * qg(q1 >> 32)) - 1, b->n[i * PP + j] = qg(q2), b->n[(i + B) * PP + j] = qg(q2 >> 32);
+        b->z[i * PP + j] = qg(q1), b->c[i * PP + j] = noR ? 0 : 2 * (b->c0[i * PP + j] + (float)b->R.n * qg(q1 >> 32)) - 1, b->n[i * PP + j] = qg(q2), b->n[(i + B) * PP + j] = qg(q2 >> 32);
     }
     r.s = s;
     rp_of(&b->R, b->rp + i * NRP);
@@ -339,12 +348,15 @@ static int cmd_tune(void)
     const int64_t steps = (int64_t)optd("--steps", 6000), every = (int64_t)optd("--save", 500), alone = (int64_t)optd("--alone", 200), B = TR.B, P = TR.P, C = ccells();
     const int K = (int)optd("--walk", 4), G = (int)optd("--through", K), say = (int)optd("--say", 50), gauge = (int)optd("--gauge", 100);
     const double lr = optd("--lr", 2e-5), clr = optd("--clr", 5e-4), push = optd("--push", .5), brake = optd("--brake", .02), stop = optd("--stop", 1e9) * 60, t0 = now();
-    const rpar R = {optd("--rs", 3), optd("--rk", 3), optd("--rn", .05)};
-    if (R.s < .5 || R.s > 10) die("--rs: .5 .. 10", nullptr);
+    rpar R = {optd("--rs", 3), optd("--rk", 3), optd("--rn", .05)};
+    const int noR = R.s <= 0;   /* --rs 0: no R, the turn alone, as in use; lock 1 has nothing to hold then */
+    if (!noR && (R.s < .5 || R.s > 10)) die("--rs: .5 .. 10, or 0", nullptr);
+    if (noR) R = (rpar){SNONE, 0, 0};
     if (K < 1 || K > 16) die("--walk: 1 .. 16", nullptr);
     qt_init(), net_load(nf);
     TR.s0 = optd("--smin", 1.2), TR.s1 = optd("--smax", NP.T ? 10 : 3), TR.noR = NP.T ? .125 : 0, TR.noT = .25;   /* the anchor: as the painter was trained */
     const typeof(ST) keep = ST;   /* the net's own styles and their greys: the boxes at hand may be fewer */
+    if (noR && !NP.T) die("this painter knows no turn: it needs R", nullptr);
     list_load(list, opt("--data", "."));
     if (ST.ns != keep.ns || ST.nc != keep.nc) die("a real box of a scroll or scanner that the painter does not know", nullptr);
     for (int i = 0; i < DV.n; i++) for (int k = 0; k < keep.nk; k++) if (keep.k[k].s == DV.v[i].s && keep.k[k].c == DV.v[i].c) DV.v[i].air = keep.k[k].air, DV.v[i].pap = keep.k[k].pap;
@@ -378,7 +390,8 @@ static int cmd_tune(void)
     printf("painter %.1f M parameters, critic %d tensors; %d real boxes, %d drawn; patches %d real and %d ours of %lld^3; R %.2f %.2f %.3f; %d steps from noise, the gradient through %d\n", (double)NP.count / 1e6, CN.n, DV.n, TD.n, TR.B, TR.B, (long long)P, R.s, R.k, R.n, K, G);
     tbatch b[2] = {tbatch_new(R), tbatch_new(R)};
     const int64_t C3 = C * C * C, PP = P * P * P, s5[5] = {B, 1, P, P, P}, s3[5] = {B, 3, P, P, P}, n5[5] = {2 * B, 1, P, P, P}, w5[5] = {2 * B, 1, C, C, C}, s1[5] = {B, 1, 1, 1, 1};
-    float *four = xm((size_t)B * FOUR * 4), *cs = xm((size_t)B * 4), *sn = xm((size_t)B * 4), *w = xm((size_t)(2 * B * C3) * 4), *ans = xm((size_t)(2 * B * C3) * 4), *peek = xm((size_t)(B * PP) * 4);
+    float *four = xm((size_t)B * FOUR * 4), *cs = xm((size_t)B * 4), *sn = xm((size_t)B * 4), *w = xm((size_t)(2 * B * C3) * 4), *ans = xm((size_t)(2 * B * C3) * 4), *peek = xm((size_t)(B * PP) * 4), *pics = xm((size_t)(B * PP) * 4);
+    double share[6] = {0};
     tsw *sw = xm((size_t)say * (size_t)(2 * B * C3) * sizeof *sw);
     size_t nsw = 0;
     double h[2][TBIN] = {0}, sum[8] = {0}, tl = now(), wait = 0, ang[17];
@@ -420,7 +433,7 @@ static int cmd_tune(void)
         nt crit = nt_muls(nt_add(nt_sum_all(nt_mul(part(W, 0, B), softplus(nt_neg(part(D1, 0, B))))), nt_sum_all(nt_mul(part(W, B, B), softplus(part(D1, B, B))))), .5);
         nt lossc = nt_add(crit, nt_muls(nt_sum_all(nt_mul(W, nt_square(nt_muls(nt_sub(D2, D1), 10)))), brake * .5));
         /* the locks */
-        nt ad = nt_input_ref(NT_F32, 5, s5, q->ad), l1 = nt_mean_all(lock_r(ap, nt_input_ref(NT_F32, 5, s5, q->c0), &R)), l2 = nt_mean_all(lock_turn(ap, ad, tn)), l3 = nt_mean_all(lock_gap(ap, nt_input_ref(NT_F32, 5, s5, q->gap)));
+        nt ad = nt_input_ref(NT_F32, 5, s5, q->ad), l1 = noR ? nt_const(0) : nt_mean_all(lock_r(ap, nt_input_ref(NT_F32, 5, s5, q->c0), &R)), l2 = nt_mean_all(lock_turn(ap, ad, tn)), l3 = nt_mean_all(lock_gap(ap, nt_input_ref(NT_F32, 5, s5, q->gap)));
         /* the anchor: the ordinary training on the real patches */
         nt e = nt_input_ref(NT_F32, 5, s5, q->r.e), a = nt_input(NT_F32, 5, s1, cs), s = nt_input(NT_F32, 5, s1, sn), rw = nt_input_ref(NT_F32, 5, s5, q->r.w);
         nt v = net(nt_add(nt_mul(a, rx), nt_mul(s, e)), nt_input_ref(NT_F32, 5, s5, q->r.c), nt_input_ref(NT_F32, 5, s3, q->r.t), nt_input(NT_F32, 2, (int64_t[]){B, FOUR}, four), nt_input(NT_F32, 2, (int64_t[]){B, NRP}, q->r.rp),
@@ -442,14 +455,22 @@ static int cmd_tune(void)
         nt lp = NP.p[NP.n - 2], m1, m2;   /* the last layer's weights */
         const int nl = (int)nt_numel(lp);
         float *g1 = xm((size_t)nl * 8), *g2 = g1 + nl;
-        if (measure) nt_grad(pull, 1, &lp, &m1), nt_grad(rest, 1, &lp, &m2), nt_out(m1, g1), nt_out(m2, g2), nt_out(ap, peek);
+        if (measure) nt_grad(pull, 1, &lp, &m1), nt_grad(rest, 1, &lp, &m2), nt_out(m1, g1), nt_out(m2, g2), nt_out(ap, pics);
         nt_out(crit, &lc), nt_out(pull, &lg1), nt_out(l1, &k1), nt_out(l2, &k2), nt_out(l3, &k3), nt_out(anc, &la), nt_out(gg, &gn), nt_out(D, ans);
         nt_step_end();
         if (measure) {
             const double want = push * norm_of(nl, g2) / (norm_of(nl, g1) + 1e-12), f = held[1] < 3 ? .7 : .3;   /* in its logarithm, slowly: one batch says little */
             held[0] = (float)exp((1 - f) * log(held[0]) + f * log(want < 1e-5 ? 1e-5 : want > 30 ? 30 : want)), held[1]++, nt_param_set(hold, held);
             FILE *f1 = fopen(pk, "wb");   /* ours, painted, real, relative grey: for the eye */
-            if (f1) { fwrite(q->ad, 4, (size_t)(B * PP), f1), fwrite(peek, 4, (size_t)(B * PP), f1); for (int64_t j = 0; j < B * PP; j++) peek[j] = a_of(q->r.x[j]); fwrite(peek, 4, (size_t)(B * PP), f1), fclose(f1); }
+            if (f1) { fwrite(q->ad, 4, (size_t)(B * PP), f1), fwrite(pics, 4, (size_t)(B * PP), f1); for (int64_t j = 0; j < B * PP; j++) peek[j] = a_of(q->r.x[j]); fwrite(peek, 4, (size_t)(B * PP), f1), fclose(f1); }
+        }
+        if (measure) {
+            double u[6] = {0};
+            uint8_t *none = calloc((size_t)PP, 1);
+            if (!none) die("no memory", nullptr);
+            for (int64_t i = 0; i < B; i++) dug(pics + i * PP, q->ad + i * PP, none, u);
+            free(none);
+            for (int k = 0; k < 6; k++) share[k] += u[k];
         }
         free(g1);
         const double tw = now();
@@ -466,6 +487,11 @@ static int cmd_tune(void)
             snprintf(m, sizeof m, "%lld\t%.4f\t%.3f\t%.4f\t%.3f\t%.4f\t%.5f\t%.4f\t%.2e\t%.2f\t%.0f\t%.0f", (long long)at + 1, sum[0], tauc(sw, nsw), sum[1], sum[2], sum[3], sum[4], sum[5], (double)(at < alone ? 0 : held[0]), sum[6], ms, wait * 1e3 / cnt);
             printf("%s\n", m), fprintf(L, "%s\n", m), fflush(L), fflush(stdout);
             memset(sum, 0, sizeof sum), nsw = 0, cnt = 0, tl = now(), wait = 0;
+        }
+        if (share[4] > 0 && ((at + 1) % (5 * gauge) == 0 || last)) {
+            char m[200];
+            snprintf(m, sizeof m, "# step %lld: papyrus in ours, painted %.3f, drawn %.3f; where the drawing is solid %.3f, %.3f", (long long)at + 1, share[0] / share[4], share[1] / share[4], share[2] / (share[5] + 1e-9), share[3] / (share[5] + 1e-9));
+            printf("%s\n", m), fprintf(L, "%s\n", m), fflush(L), fflush(stdout), memset(share, 0, sizeof share);
         }
         if ((at + 1) % every == 0 || last) { if (nt_save_opt(st, &o)) die("cannot write", st); net_save(of, ema, at + 1), tl = now(); }
         if (last) break;
@@ -488,7 +514,7 @@ static int cmd_locks(const char *dir, const char *other)
     snprintf(p, sizeof p, "%s/ct.u8", other), u.u = mapped(p, (size_t)(v.n[0] * v.n[1] * v.n[2]));
     float *a = xm((size_t)QQ * 4), *t = xm((size_t)QQ * 4), *g = xm((size_t)QQ * 4), *ad = xm((size_t)PP * 4), *ap = xm((size_t)PP * 4), *c0 = xm((size_t)PP * 4), *tn = xm((size_t)PP * 12), *gap = xm((size_t)PP * 4);
     uint8_t *bad = xm((size_t)PP);
-    double top[3] = {0}, mean[3] = {0}; int n = 0;
+    double top[3] = {0}, mean[3] = {0}, u6[6] = {0}; int n = 0;
     int64_t m[3];
     for (int d = 0; d < 3; d++) { m[d] = (v.n[d] - P) / (P / 2) + 1; if (v.n[d] < P) die("a box smaller than a patch", dir); }
     for (int64_t i = 0; i < m[0] * m[1] * m[2]; i++) {
@@ -509,8 +535,10 @@ static int cmd_locks(const char *dir, const char *other)
         nt_out(lock_r(x, nt_input(NT_F32, 5, s5, c0), &R), k), nt_out(lock_turn(x, nt_input(NT_F32, 5, s5, ad), nt_input(NT_F32, 5, s3, tn)), k + 1), nt_out(lock_gap(x, nt_input(NT_F32, 5, s5, gap)), k + 2);
         nt_step_end();
         for (int j = 0; j < 3; j++) { mean[j] += k[j]; if (k[j] > top[j]) top[j] = k[j]; }
+        dug(ap, ad, bad, u6);
         n++;
     }
+    if (u6[4] > 0) printf("papyrus in the places that count: %.3f, drawn %.3f; where the drawing is solid %.3f, %.3f\n", u6[0] / u6[4], u6[1] / u6[4], u6[2] / (u6[5] + 1e-9), u6[3] / (u6[5] + 1e-9));
     printf("%d patches; worst: lock1 %.4f lock2 %.4f lock3 %.5f; mean: lock1 %.4f lock2 %.4f lock3 %.5f\n", n, top[0], top[1], top[2], mean[0] / n, mean[1] / n, mean[2] / n);
     return 0;
 }

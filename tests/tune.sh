@@ -45,7 +45,7 @@ rm -f "$T/net/state.nwc" "$T/net/painter.net" "$T/tuned/state.nwc" "$T/tuned/pai
 "$P" train --list "$T/list.tsv" --data "$T/d" --out "$T/net" --batch 2 --patch 32 --width 8 --lr 3e-3 --warm 5 --say 20 --steps 60 | tail -2
 tu="$P tune --net $T/net/painter.net --drawn $T/drawn --list $T/list.tsv --data $T/d --batch 1 --patch 64 --alone 2 --gauge 2 --say 1 --save 100 --rs 3"
 $tu --out "$T/tuned" --steps 4 | tee "$T/tu.log"; $tu --out "$T/tuned" --steps 6 | tee -a "$T/tu.log"
-grep -q 'going on from step 4' "$T/tu.log"; awk -F'\t' 'NR > 1 { n++; if ($9 > 0) p++ } END { exit !(n == 6 && p == 4) }' "$T/tuned/loss.tsv"; no cmp "$T/net/painter.net" "$T/tuned/painter.net"
+grep -q 'going on from step 4' "$T/tu.log"; grep -q '^# step 6: papyrus in ours, painted' "$T/tuned/loss.tsv"; awk -F'\t' 'NR > 1 && !/^#/ { n++; if ($9 > 0) p++ } END { exit !(n == 6 && p == 4) }' "$T/tuned/loss.tsv"; no cmp "$T/net/painter.net" "$T/tuned/painter.net"
 "$P" "$T/w/one_s1_0" "$T/painted" --net "$T/tuned/painter.net" --style one --seed 3 --tile 32 --halo 4 --ramp 8 --steps 2 > "$T/use.log"; ok "a step runs, the critic pulls after its time alone, it goes on where it stopped, and the tuned net paints"
 echo one > "$T/leave"; $tu --out "$T/left" --steps 1 --leave "$T/leave" | grep -q '1 styles; 1 of 2 drawn'; ok "styles left to the judge are left out"
 sed 's/\tA\t/\tPHerc0841\t/' "$T/list.tsv" > "$T/bad.tsv"; no $P tune --net "$T/net/painter.net" --drawn "$T/drawn" --list "$T/bad.tsv" --data "$T/d" --out "$T/x" --patch 64; grep -q 'scroll of the ladder' "$T/no.log"

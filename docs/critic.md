@@ -394,6 +394,19 @@ New reconstructions of scans we have (vctomo) are to stand among the real patche
 - **By scroll,** mean over the six, error by drawing the scrolls anew. *Not noticed:* within .05 of .5, two errors included. *Noticed:* over two errors and .05 from it, and beyond what the codec alone does.
 - **What follows:** not noticed by the finished critics: the new boxes join the real side freely. Noticed: at most half of a scan's real patches are new ones, so that no critic can call a painted patch false for looking like the old reconstruction.
 
+**Outcome (27 December).** New as "ours", old as real; .5: no difference seen; six scrolls, by scroll:
+
+| critic | new against old | the codec alone |
+|---|---|---|
+| the finished ones, all places | **.419 ± .011** (.37 to .46) | .520 ± .012 |
+| the finished ones, solid places | .33 ± .07 | .47 ± .06 |
+| trained afresh on the question, all places | **.769 ± .014** (.72 to .83) | not run: the card was needed |
+| the same, solid places | .74 ± .09 | |
+
+- *Noticed, by the rule above.* The finished critics find the new reconstruction a little **more** real than the old, all six scrolls alike, and more so than the codec could make it (that goes the other way). A critic asked to can learn the difference on scrolls it never saw.
+- *What follows is another thing than the rule above foresaw* (half and half): the painter knows every reconstruction as a look of its own, so painted and real patches are always shown in the **same** scan's **same** reconstruction, and the difference tells the kinds apart no more. `paint tune` takes the look of ours from the real patch beside it; the judge's boxes are named and read by the look they were painted in.
+- *Drawings with looks fitted on the old scans* must not be judged against new boxes: up to .77 of the scale would be the reconstruction's.
+
 ## Part B: the critic as the painter's teacher
 
 ### As built (`paint tune`, src/tune.h), and what counts (written 27 December 2026, 02:49 UTC, before a tuned picture is scored)
@@ -420,6 +433,8 @@ The user's decision: more weight on painting; the sheets may shift a little; it 
 | a sheet more, between two | **9.6** | .004 | 0 | **1.0** |
 | a clump of .1 mm in a gap | .08 | 0 | 0 | .0026 |
 
+*Digging.* Our tuning boxes are far more solid than real ones at random places (55 % against 3 % of places over 95 % papyrus), so the cheapest way to look real would be to dig gaps. Three things stand against it: places are weighed by the share of papyrus in the **drawing** the painter was given, not in what it painted; lock 1 (a tenth of a solid box dug out in holes of some .1 mm costs 6.3 at s 3 and 1.5 at s 6, where the anchor's loss is about .2); and the share of papyrus, painted against drawn, is told every 500 steps, solid places apart (in that box .910 against .996). Lock 2 does not see it, so without any R (`--rs 0`) digging is free.
+
 So at s 3 lock 1 alone holds every sheet, and hardly lets one shift. At s 6 a shift of a fifth costs .8 of lock 1, half a spacing 1.6, a sheet gone 40: there lock 2 is needed. A clump as small as the last row's costs little: it is what crumbs look like.
 
 **Data.** *To tune:* 136 drawn boxes of 192^3 in 34 looks (rolls 201, 204, 207, 210, 213, 214, 217 to 221, 223 to 225) and, for the first painter, three real boxes of each old scan. *To judge:* 68 other drawn boxes of 320^3 (rolls 202, 205, 206, 208, 209, 211, 212, 215) and other real boxes: r4 to r6 of the old scans for the first painter; for the second, ranks 10 to 12 of `data/painter.tsv`, which nothing trains on.
@@ -432,7 +447,7 @@ So at s 3 lock 1 alone holds every sheet, and hardly lets one shift. At s 6 a sh
 
 R, push, steps are chosen on the tuning boxes; the judging boxes are painted once by the version chosen.
 
-*The first painter's tuning, a short trial of the method* (written 03:25 UTC, before a box is painted for it). That painter knows no R wider than s 3, so it cannot do what the second is for; the trial only has to show that tuning lowers a fresh critic's score at all. 2000 steps, push .5, the critic alone for the first 250. Untuned and tuned are painted at s 3, k 3, noise .05, from the same noise; the untuned one in 8 steps, as it is used, the tuned one in 4, as it was tuned. Two critics a kind, for parts 1 and 2: trained on painted boxes of set A whose looks are not of the part, against r4 to r6 of the old scans; tested on roll 205 or 206 of set B with the part's nine looks, and the real boxes of its scrolls. So neither roll nor scroll of the test was seen, but it is half a judge: two rolls, and the painter was tuned on the boxes the critics learn from (tuned and untuned alike). *It works* if the score falls by more than two errors of the difference.
+*The first painter's tuning, a short trial of the method* (written 03:15 UTC, before a box is painted for it). That painter knows no R wider than s 3, so it cannot do what the second is for; the trial only has to show that tuning lowers a fresh critic's score at all. 2000 steps, push .5, the critic alone for the first 250. Untuned and tuned are painted at s 3, k 3, noise .05, from the same noise; the untuned one in 8 steps, as it is used, the tuned one in 4, as it was tuned. Two critics a kind, for parts 1 and 2: trained on painted boxes of set A whose looks are not of the part, against r4 to r6 of the old scans; tested on roll 205 or 206 of set B with the part's nine looks, and the real boxes of its scrolls. So neither roll nor scroll of the test was seen, but it is half a judge: two rolls, and the painter was tuned on the boxes the critics learn from (tuned and untuned alike). *It works* if the score falls by more than two errors of the difference.
 
 ### The plan it came from (26 December 2026)
 
