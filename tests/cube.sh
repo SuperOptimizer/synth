@@ -139,14 +139,17 @@ v() { awk -v k="$1" '$1 == k && $3 == "net" { for (i = 1; i <= NF; i++) if ($i =
 out/cube train $T/l $T/n8 --side 64 --w 8 --att 2 --cell 8 --from $T/n/net.nwc --steps 100 --lr 1e-3 --warmup 20 --workers 2 --val $T/vl --val-n 3 --val-every 100 > $T/cell.log 2>&1 || { tail -5 $T/cell.log; fail "train --cell 8"; }
 grep "^val 100 net" $T/cell.log; awk '/^val 100 net/ { for (i = 1; i <= NF; i++) if ($i == "right") { ok = $(i + 1) > .95; exit } } END { exit !ok }' $T/cell.log || fail "--cell 8: the next sheet is not found"
 grep -q "^cell 8" $T/n8/net.txt || fail "net.txt does not say how large the cells are"; out/cube check $T/n8/net.nwc $T/vl --side 64 --val-n 3 > $T/chk8.log 2>&1 || fail "check of a --cell 8 net"
+# whole steps between neighbouring sheets: learnt from a net that counts already
+out/cube train $T/l $T/nw --side 64 --w 8 --att 2 --from $T/n/net.nwc --steps 100 --lr 5e-4 --warmup 10 --workers 2 --whole 1 --val $T/vl --val-n 3 --val-every 100 > $T/whole.log 2>&1 || { tail -5 $T/whole.log; fail "train --whole 1"; }
+grep "^whole steps" $T/whole.log | tail -1 | awk '{ print "whole steps: " $3 " (.28 when this was written; about .7 where nothing is known)"; exit !($3 > 0 && $3 < .35) }' || fail "--whole does not learn"
 [ "$(v val $T/cell.log)" = "$(v check $T/chk8.log)" ] || fail "check says $(v check $T/chk8.log) where training said $(v val $T/cell.log) (--cell 8)"
 # the loss as written down, worked out again from the net's answers: pairs in one sheet counted eight times, the normals' error by its root
-for k in "1 0" "8 1"; do set -- $k; out/cube check $T/n/net.nwc $T/vl --side 96 --val-n 2 --same $1 --qroot $2 --out $T/c$1 > $T/c$1.log 2>&1 || { tail -3 $T/c$1.log; fail "check --same $1"; }; done
+for k in "1 0" "8 1"; do set -- $k; out/cube check $T/n/net.nwc $T/vl --side 96 --val-n 2 --same $1 --qroot $2 --whole 1 --out $T/c$1 > $T/c$1.log 2>&1 || { tail -3 $T/c$1.log; fail "check --same $1"; }; done
 "$P" - $T/c1 $T/c1.log 1 0 $T/c8 $T/c8.log 8 1 << 'EOF'
 import sys, re, numpy as np
 H = 48; A = sys.argv[1:]; ch = lambda x: np.sqrt(x * x + .0025) - .05; seen = []
 for D, log, same, root in (A[:4], A[4:]):
-    same, root = float(same), int(root); T = []; Q = []
+    same, root = float(same), int(root); T = []; Q = []; Z = []
     for i in range(2):
         g = lambda k, s: np.fromfile(f"{D}/v{i:02d}.{k}", "f4").reshape(s).astype(float); h = (H,) * 3; t, w, ph, wq = (g(k, h) for k in ("t.f32", "w.f32", "ph.f32", "wq.f32")); q, qn = (g(k, (6,) + h) for k in ("q.f32", "qnet.f32")); best = []
         for sg in (1, -1):
@@ -155,8 +158,12 @@ for D, log, same, root in (A[:4], A[4:]):
                 if d >= H * 3 // 4: continue
                 for a in range(3): b = lambda x: (np.take(x, range(d, H), a), np.take(x, range(H - d), a)); (w1, w0), (r1, r0), (t1, t0) = b(w), b(r), b(t); ww = w1 * w0 * np.where((abs(t1 - t0) < .25) & (d > 6), same, 1); l += W / 3 * (ch(r1 - r0) * ww).sum() / (ww.sum() + 1)
             c, s = (((f(2 * np.pi * r)) * w).sum() / (w.sum() + 1) for f in (np.cos, np.sin)); best.append(l + .2 * (1 - np.sqrt(c * c + s * s + 1e-6)))
-        T.append(min(best)); e = ((q - qn) ** 2).sum(0); Q.append(((np.sqrt(e + .0004) - .02 if root else e) * wq).sum() / (wq.sum() + 1))
+        T.append(min(best)); r = ph - (1, -1)[int(np.argmin(best))] * t; m = g("tb.f32", h) * g("wb.f32", h); n = z = 0   # whole steps: pairs on sheets' middles, half a turn to three and a half apart by the labels
+        for d in (3, 4, 6, 8, 12, 16):
+            for a in range(3): b = lambda x: (np.take(x, range(d, H), a), np.take(x, range(H - d), a)); (m1, m0), (r1, r0), (t1, t0) = b(m), b(r), b(t); dt = abs(t1 - t0); x = abs(r1 - r0); ww = m1 * m0 * dt / d * ((dt > .5) & (dt < 3.5)); n += (ww * np.clip((.5 - x) / .15, 0, 1) * (1 - np.cos(2 * np.pi * x))).sum(); z += ww.sum()
+        Z.append(n / (z + .1)); e = ((q - qn) ** 2).sum(0); Q.append(((np.sqrt(e + .0004) - .02 if root else e) * wq).sum() / (wq.sum() + 1))
     s = open(log).read(); a, b = float(re.search(r"check 0 net .*? loss ([\d.]+)", s)[1]), float(re.search(r"loss of the normals ([\d.]+)", s)[1]); print(f"--same {same:g} --qroot {root}: turns {a:.4f}, by hand {np.mean(T):.4f}; normals {b:.4f}, by hand {np.mean(Q):.4f}"); assert abs(a - np.mean(T)) < .002 and abs(b - np.mean(Q)) < .001; seen += [a, b]
+    a = float(re.search(r"loss of whole steps ([\d.]+)", s)[1]); print(f"    whole steps {a:.4f}, by hand {np.mean(Z):.4f}"); assert a > 0 and abs(a - np.mean(Z)) < .001
 assert abs(seen[0] - seen[2]) > .002 and abs(seen[1] - seen[3]) > .01, "the options change nothing"
 EOF
 # 4. tiles as wsm tiles writes them; the net's, and the truth's through max's sync, field, sheets, join: the true turns come back

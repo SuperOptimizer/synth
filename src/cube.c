@@ -34,6 +34,7 @@
    net has over half a turn apart; and how far its errors are the grain's own ("follows the grain": 0 the sheet, 1 the grain, +- over windows), if the windows have places where the two part.
    --same K: the loss asks hardly at all whether two far places lie in one sheet (12 % of the weight at 80 voxels): this makes such pairs count K times. --qroot 1: 7 degrees off cost next to nothing as a square. --part P: that share of windows
    is the best of four places by part.u8 (`cube part` first).
+   --whole W: the step from one sheet's middle to the next, the second and the third is asked for as a whole one, whatever its width, with weight W, in full after a tenth of the steps: for a net that already counts (--from).
    Without --real the nets of this program never see a real scan while they learn: a box without a synthetic scroll's name, its seed and its exact turns is refused.
    --real 1 --forbidden FILE (docs/next.md, "the same real boxes at 9.6 um"): boxes of real scans may stand in LIST: box.txt with `real SCROLL/SCAN`, `at`, `n`, `step`, ct.u8, ph.i16 (the turn x 512 at half resolution, running on through the
    box, -32768: not known), m.u8, see.u8. Every box, drawn ones too, is asked about in the file of forbidden places (src/forbid.h) before anything is read.
@@ -973,9 +974,24 @@ static nt lhand(nt ph, nt t, nt w, nt sw, double hand, nt circ)
     nt a = nt_muls(r, 2 * M_PI), c = nt_div(sm(nt_mul(nt_cos(a), w)), sw), s = nt_div(sm(nt_mul(nt_sin(a), w)), sw);   /* cos and sin, up to the box's one constant */
     return nt_add(l, nt_mul(circ, nt_sub(nt_const(1), nt_sqrt(nt_adds(nt_add(nt_square(c), nt_square(s)), 1e-6)))));
 }
-typedef struct { nt all, turn, band, sheet, q, sure, way; } losses;
-static double CIRC = .2;
-static losses loss(const outs *o, const win *w, int64_t B, const float *circ)
+/* pairs on sheets' middles, one to three turns apart by the labels: 1 - cos of what the step lacks of the whole turns, for the steps less than half a turn off and hardly for those near that; nothing beyond, where the loss above holds alone.
+   So a net that does not know whether one sheet or two lie between has nothing from the middle of the two. A pair counts by its turns a cell: by the sheets' area then, narrow ground as much as wide */
+static nt whole(nt r, nt t, nt m)
+{
+    static const int D[6] = {3, 4, 6, 8, 12, 16};
+    nt n = nt_const(0), d = nt_const(0);
+    for (int k = 0; k < 6; k++) if (D[k] < H / 2) for (int a = 2; a < 5; a++) {
+        nt dt = nt_abs(nt_sub(cut(t, a, D[k], H), cut(t, a, 0, H - D[k]))), e = nt_sub(cut(r, a, D[k], H), cut(r, a, 0, H - D[k]));
+        nt w = nt_mul(nt_mul(cut(m, a, D[k], H), cut(m, a, 0, H - D[k])), nt_muls(dt, 1. / D[k]));
+        w = nt_mul(w, nt_cast(nt_gt(dt, nt_const(.5)), NT_F32)), w = nt_mul(w, nt_cast(nt_lt(dt, nt_const(3.5)), NT_F32));
+        nt near = nt_detach(nt_min(nt_relu(nt_muls(nt_sub(nt_const(.5), nt_abs(e)), 1 / .15)), nt_const(1)));
+        n = nt_add(n, sm(nt_mul(nt_mul(w, near), nt_sub(nt_const(1), nt_cos(nt_muls(e, 2 * M_PI)))))), d = nt_add(d, sm(w));
+    }
+    return nt_mean_all(nt_div(n, nt_adds(d, .1)));
+}
+typedef struct { nt all, turn, band, sheet, q, sure, way, whole; } losses;
+static double CIRC = .2, WHOLE;
+static losses loss(const outs *o, const win *w, int64_t B, const float *circ)   /* circ: the weights of the turns modulo one, and of whole steps */
 {
     const int64_t h[5] = {B, 1, H, H, H}, h6[5] = {B, 6, H, H, H};
 #define IN(f) nt_input_ref(NT_F32, 5, h, w->f)
@@ -1001,6 +1017,8 @@ static losses loss(const outs *o, const win *w, int64_t B, const float *circ)
     l.all = nt_add(nt_add(l.turn, nt_muls(l.band, .5)), nt_add(nt_add(nt_muls(l.sheet, .3), nt_muls(l.q, .5)), nt_muls(l.sure, .1)));
     l.way = nt_const(0);
     if (WAY > 0) { nt wf = IN(wf); l.way = nt_mean_all(nt_div(sm(nt_mul(nt_square(nt_sub(o->way, nt_input_ref(NT_F32, 5, h6, w->f))), wf)), nt_adds(sm(wf), 1))), l.all = nt_add(l.all, nt_muls(l.way, WAY)); }
+    l.whole = nt_const(0);
+    if (WHOLE > 0) l.whole = whole(nt_sub(o->ph, nt_mul(t, hand)), t, nt_mul(IN(tb), wb)), l.all = nt_add(l.all, nt_mul(l.whole, nt_input(NT_F32, 0, nullptr, circ + 1)));
     return l;
 }
 
@@ -1115,23 +1133,24 @@ static void wr(const char *dir, const char *nm, const void *p, size_t n);
 static double validate(int64_t step, FILE *f)
 {
     const int64_t h = H3;
-    float *ph = xm(4 * (size_t)h), *sh = xm(4 * (size_t)h), *q = xm(24 * (size_t)h), *wy = WAY > 0 ? xm(24 * (size_t)h) : nullptr, l = 0, lq = 0;
+    float *ph = xm(4 * (size_t)h), *sh = xm(4 * (size_t)h), *q = xm(24 * (size_t)h), *wy = WAY > 0 ? xm(24 * (size_t)h) : nullptr, l = 0, lq = 0, lw = 0, sw = 0;
     double s[NJ] = {0}, d[NJ] = {0}, sr[3] = {0}, sn[3] = {0}, sq = 0;
     float *su = xm(4 * (size_t)h);
-    const float cw = (float)CIRC;
+    const float cw[2] = {(float)CIRC, (float)WHOLE};
     for (int v = 0; v < VN; v++) {
         win *w = &VW[v];
         nt fg;
         nt_step_begin();
         const outs o = net(w->u, w->ms, 1, &fg);
-        const losses L = loss(&o, w, 1, &cw);
+        const losses L = loss(&o, w, 1, cw);
         nt_out(o.ph, ph), nt_out(o.sheet, sh), nt_out(o.q, q), nt_out(o.sure, su), nt_out(L.turn, &l), nt_out(L.q, &lq);
         if (WAY > 0) nt_out(o.way, wy);
+        if (WHOLE > 0) nt_out(L.whole, &lw);
         nt_step_end();
-        judge(ph, w, s), judge(nullptr, w, d), s[J_LOSS] += l, sq += lq;
+        judge(ph, w, s), judge(nullptr, w, d), s[J_LOSS] += l, sq += lq, sw += lw;
         if (OUTDIR) {
             char p[64];
-            const struct { const char *nm; const void *p; int64_t n; } F[] = {{"ct.u8", w->u, S3}, {"t.f32", w->t, 4 * h}, {"w.f32", w->w, 4 * h}, {"q.f32", w->q, 24 * h}, {"wq.f32", w->wq, 4 * h}, {"ph.f32", ph, 4 * h}, {"qnet.f32", q, 24 * h}};
+            const struct { const char *nm; const void *p; int64_t n; } F[] = {{"ct.u8", w->u, S3}, {"t.f32", w->t, 4 * h}, {"w.f32", w->w, 4 * h}, {"q.f32", w->q, 24 * h}, {"wq.f32", w->wq, 4 * h}, {"tb.f32", w->tb, 4 * h}, {"wb.f32", w->wb, 4 * h}, {"ph.f32", ph, 4 * h}, {"qnet.f32", q, 24 * h}};
             for (size_t i = 0; i < sizeof F / sizeof *F; i++) snprintf(p, sizeof p, "v%02d.%s", v, F[i].nm), wr(OUTDIR, p, F[i].p, (size_t)F[i].n);
         }
         for (int64_t i = 0; i < h; i++) {
@@ -1151,6 +1170,7 @@ static double validate(int64_t step, FILE *f)
     }
     row(f, step, "net", s, d), row(f, step, "distance", d, nullptr);
     printf("  sure under .5, .5 - .88, over: right %.3f %.3f %.3f of the pairs, their shares %.2f %.2f %.2f | loss of the normals %.4f\n", sr[0] / fmax(sn[0], 1), sr[1] / fmax(sn[1], 1), sr[2] / fmax(sn[2], 1), sn[0] / (sn[0] + sn[1] + sn[2] + 1), sn[1] / (sn[0] + sn[1] + sn[2] + 1), sn[2] / (sn[0] + sn[1] + sn[2] + 1), sq / VN);
+    if (WHOLE > 0) printf("  the loss of whole steps %.4f\n", (double)sw / VN);
     fflush(stdout), free(ph), free(sh), free(q), free(su), free(wy);
     return s[J_OFF + 1] / fmax(s[J_N + 1], 1);
 }
@@ -1249,7 +1269,7 @@ static int cmd_train(int argc, char **argv)
         const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : nullptr;
         if (!v) die("no value for", a);
         const struct { const char *n; double *d; int64_t *l; int *i; } O[] = {{"--steps", .l = &STEPS}, {"--lr", .d = &lr}, {"--batch", .l = &BATCH}, {"--side", .l = &sd}, {"--w", .i = &WID}, {"--att", .i = &ATT}, {"--cell", .i = &CELL}, {"--bridge", .i = &BRIDGE}, {"--eps", .d = &eps}, {"--way", .d = &WAY}, {"--near", .d = &NEAR}, {"--warp", .d = &WARP}, {"--blurred", .i = &BLUR}, {"--same", .d = &SAME}, {"--qroot", .i = &QROOT}, {"--part", .d = &PART}, {"--real", .i = &RSCAN}, {"--minutes", .d = &mins},
-            {"--warmup", .l = &warm}, {"--hard", .d = &HARD}, {"--touch", .d = &TOUCH}, {"--gap", .d = &GAP}, {"--circ", .d = &CIRC}, {"--perm", .i = &PERM}, {"--grey", .i = &GREY}, {"--val-n", .i = &VN}, {"--val-every", .l = &ve},
+            {"--warmup", .l = &warm}, {"--hard", .d = &HARD}, {"--touch", .d = &TOUCH}, {"--gap", .d = &GAP}, {"--circ", .d = &CIRC}, {"--whole", .d = &WHOLE}, {"--perm", .i = &PERM}, {"--grey", .i = &GREY}, {"--val-n", .i = &VN}, {"--val-every", .l = &ve},
             {"--save", .l = &save}, {"--workers", .i = &nw}, {"--fixed", .i = &FIXED}, {"--pool", .i = &NPOOL}, {"--fresh", .i = &FRESH}, {"--round", .i = &ROUND}, {"--wd", .d = &wd}, {"--ema", .d = &ema}};
         size_t k = 0;
         for (; k < sizeof O / sizeof *O && strcmp(a, O[k].n); k++) ;
@@ -1278,7 +1298,7 @@ static int cmd_train(int argc, char **argv)
     /* the parameters: the net built once */
     win w0 = walloc(BATCH);
     memset(w0.u, 0, (size_t)(BATCH * S3));
-    float *sink = xm(4 * (size_t)(BATCH * H3)), ls[2][8] = {{0}};   /* (the losses of a step and the one before; [7]: the gradient's norm, squared) */
+    float *sink = xm(4 * (size_t)(BATCH * H3)), ls[2][9] = {{0}};   /* (the losses of a step and the one before; [7]: the gradient's norm, squared) */
     nt fg;
     nt_step_begin(), nt_out(net(w0.u, w0.ms, BATCH, &fg).ph, sink), nt_step_end(), free(sink);
     const int n = NR;
@@ -1311,7 +1331,7 @@ static int cmd_train(int argc, char **argv)
     snprintf(tmp, sizeof tmp, "%s/val.tsv", out);
     FILE *vf = fopen(tmp, "a");
     if (!lf || !vf) die("cannot write", tmp);
-    double av[7] = {0}, tl = now(), tw = 0, te = tl;
+    double av[9] = {0}, tl = now(), tw = 0, te = tl;
     int na = 0;
     int64_t in = s0;   /* the steps whose losses are in */
     for (int64_t s = s0; s < STEPS; s++) {
@@ -1320,12 +1340,12 @@ static int cmd_train(int argc, char **argv)
         while (!atomic_load(&WQ[s % NQ].full)) usleep(200);
         tw += now() - t0;
         opt.lr = lr * (s < warm ? (double)(s + 1) / (double)warm : .02 + .98 * .5 * (1 + cos(M_PI * (double)(s - warm) / (double)(STEPS > warm ? STEPS - warm : 1))));
-        const float cw = (float)(CIRC * fmin(fmax((double)s / (double)STEPS / .15 - 1, 0), 1));   /* (the loss modulo a turn comes when the turns are roughly there) */
+        const float cw[2] = {(float)(CIRC * fmin(fmax((double)s / (double)STEPS / .15 - 1, 0), 1)), (float)(WHOLE * fmin((double)s / (double)STEPS / .1, 1))};   /* (the loss modulo a turn comes when the turns are roughly there) */
         const float ek = (float)(1 - fmin(ema, ((double)s + 1) / ((double)s + 10)));
         float *l = ls[s & 1];
         nt_step_begin();
         const outs o = net(w->u, w->ms, BATCH, &fg);
-        const losses L = loss(&o, w, BATCH, &cw);
+        const losses L = loss(&o, w, BATCH, cw);
         nt_grad(L.all, n, P, g);
         nt s2 = nt_const(0);
         for (int i = 0; i < n; i++) s2 = nt_add(s2, nt_sum_all(nt_square(g[i])));
@@ -1336,6 +1356,7 @@ static int cmd_train(int argc, char **argv)
         for (int i = 0; i < n; i++) nt_assign(A[i], nt_add(A[i], nt_mul(nt_sub(P[i], A[i]), ke)));
         nt_out(L.all, l), nt_out(L.turn, l + 1), nt_out(L.band, l + 2), nt_out(L.sheet, l + 3), nt_out(L.q, l + 4), nt_out(L.sure, l + 5), nt_out(s2, l + 7);
         if (WAY > 0) nt_out(L.way, l + 6);
+        if (WHOLE > 0) nt_out(L.whole, l + 8);
         /* the card starts on this step and the next one is built and its windows brought up meanwhile: waited for, that was .026 of .174 s on an RTX 5080 Laptop. So a step's losses are in when the next one starts, or here where they are needed */
         nt_step_end_async();
         const int end = s + 1 == STEPS || (mins > 0 && now() - t00 > 60 * mins), check = VN && ((s + 1) % ve == 0 || s + 1 == STEPS);
@@ -1345,7 +1366,7 @@ static int cmd_train(int argc, char **argv)
             const float *q = ls[in & 1];
             if (!isfinite(q[0] + q[7])) die("the loss is not a number", nullptr);
             fprintf(lf, "%lld\t%.5f\t%.5f\t%.5f\t%.5f\t%.5f\t%.5f\t%.3f\t%.3f\n", (long long)in + 1, (double)q[0], (double)q[1], (double)q[2], (double)q[3], (double)q[4], (double)q[5], sqrt((double)q[7]), now() - te), te = now();
-            for (int i = 0; i < 7; i++) av[i] += q[i];
+            for (int i = 0; i < 9; i++) av[i] += q[i];
             atomic_store(&WQ[in % NQ].full, 0), atomic_store(&WQ[in % NQ].left, (int)BATCH), atomic_fetch_add(&DONE, 1);
         }
         if (s == s0) {
@@ -1355,6 +1376,7 @@ static int cmd_train(int argc, char **argv)
         if ((s + 1) % 50 == 0 || end) {
             fflush(lf), printf("step %lld loss %.4f: turns %.4f band %.4f sheet %.4f Q %.4f sure %.4f | %.3f s a step (waits %.3f)\n", (long long)s + 1, av[0] / na, av[1] / na, av[2] / na, av[3] / na, av[4] / na, av[5] / na, (now() - tl) / na, tw / na);
             if (WAY > 0) printf("way %.4f\n", av[6] / na);
+            if (WHOLE > 0) printf("whole steps %.4f\n", av[8] / na);
             fflush(stdout);
             memset(av, 0, sizeof av), na = 0, tw = 0, tl = now();
         }
@@ -1385,7 +1407,7 @@ static void opts(int argc, char **argv, int i0, int *vn)
     int64_t sd = 192;
     for (int i = i0; i < argc; i += 2) {
         if (i + 1 >= argc) die("no value for", argv[i]);
-        if (!strcmp(argv[i], "--val-n")) *vn = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--real")) RSCAN = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--forbidden")) FORBIDDEN = argv[i + 1]; else if (!strcmp(argv[i], "--hard")) HARD = atof(argv[i + 1]); else if (!strcmp(argv[i], "--side")) sd = atoll(argv[i + 1]); else if (!strcmp(argv[i], "--w")) WID = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--att")) ATT = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--way")) WAY = atof(argv[i + 1]); else if (!strcmp(argv[i], "--blurred")) BLUR = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--near")) NEAR = atof(argv[i + 1]); else if (!strcmp(argv[i], "--warp")) WARP = atof(argv[i + 1]); else if (!strcmp(argv[i], "--same")) SAME = atof(argv[i + 1]); else if (!strcmp(argv[i], "--qroot")) QROOT = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--part")) PART = atof(argv[i + 1]); else if (!strcmp(argv[i], "--hard")) HARD = atof(argv[i + 1]); else if (!strcmp(argv[i], "--out")) OUTDIR = argv[i + 1]; else if (!strcmp(argv[i], "--grey")) GREY = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--seed")) SEED = strtoull(argv[i + 1], nullptr, 10); else die("option", argv[i]);
+        if (!strcmp(argv[i], "--val-n")) *vn = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--real")) RSCAN = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--forbidden")) FORBIDDEN = argv[i + 1]; else if (!strcmp(argv[i], "--hard")) HARD = atof(argv[i + 1]); else if (!strcmp(argv[i], "--side")) sd = atoll(argv[i + 1]); else if (!strcmp(argv[i], "--w")) WID = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--att")) ATT = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--way")) WAY = atof(argv[i + 1]); else if (!strcmp(argv[i], "--blurred")) BLUR = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--near")) NEAR = atof(argv[i + 1]); else if (!strcmp(argv[i], "--warp")) WARP = atof(argv[i + 1]); else if (!strcmp(argv[i], "--same")) SAME = atof(argv[i + 1]); else if (!strcmp(argv[i], "--whole")) WHOLE = atof(argv[i + 1]); else if (!strcmp(argv[i], "--qroot")) QROOT = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--part")) PART = atof(argv[i + 1]); else if (!strcmp(argv[i], "--hard")) HARD = atof(argv[i + 1]); else if (!strcmp(argv[i], "--out")) OUTDIR = argv[i + 1]; else if (!strcmp(argv[i], "--grey")) GREY = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--seed")) SEED = strtoull(argv[i + 1], nullptr, 10); else die("option", argv[i]);
     }
     side(sd), asks();
 }
