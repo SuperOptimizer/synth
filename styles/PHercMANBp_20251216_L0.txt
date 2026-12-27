@@ -1,3 +1,4 @@
+# leave this look out: by the figures of the third round of looks its misfit is 2.19, and two more rounds did not mend it (docs/style-measured.md)
 # fitted by tools/styles.py to 3 boxes measured at 2.40 um; misfit 0.62 (1: as near as the figures are known)
 um 2.399
 air 39.14
