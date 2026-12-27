@@ -38,7 +38,7 @@ faces do not count in the training loss, so the net does not learn to draw them.
 
 ## Use
 
-    out/paint SIMPLEDIR OUTDIR --net RUN/painter.net --style STYLE [--seed N] [--grey AIR,PAPYRUS] [--whole 1] [--steps 8]
+    out/paint SIMPLEDIR OUTDIR --net RUN/painter.net --style STYLE [--seed N] [--grey AIR,PAPYRUS] [--whole 1] [--steps 16]
     out/paint many JOBS.txt --net RUN/painter.net --whole 1      # a line a box: SIMPLEDIR OUTDIR STYLE SEED
     python tools/paintcheck.py check SIMPLEDIR OUTDIR [SIMPLEDIR OUTDIR ..]    # exit 1: throw the failing ones out
 
@@ -49,7 +49,7 @@ faces do not count in the training loss, so the net does not learn to draw them.
 **Lattice or whole.** Tiles of 128 overlap by 32, and small boxes pay for tiles that stick out: a box of 256^3 costs about 7 times its own volume. That is for painting stretches of a scroll that have to match. Boxes cut
 out for training need no neighbours: `--whole 1` paints each as one tile (2.3 GB for 192 x 256 x 256).
 
-**Cost,** at 8 steps on the shared laptop: with `--whole 1` 120 s a billion voxels in the net, 160 s in all, starting up included; on the lattice in small boxes 1050 s. At 160 s, 1000 training boxes of 256^3 (17 billion voxels)
+**Cost,** at 8 steps of first order (the default was that until 27 December 2026; now 16 of second) on the shared laptop: with `--whole 1` 120 s a billion voxels in the net, 160 s in all, starting up included; on the lattice in small boxes 1050 s. At 160 s, 1000 training boxes of 256^3 (17 billion voxels)
 take 45 minutes. A whole PHerc0332-size scroll at 9.6 um (about 130 billion voxels) would take 6 hours and is not needed for training. So no distilled net is needed for now: 16 steps cost twice as much and are still affordable.
 
 ## What was seen
@@ -132,9 +132,10 @@ so it could mend none of that. The user's decision: more weight on painting; the
 |---|---|---|---|---|
 | power at 19 to 178 um, four bands | 1 | .90 to 1.09 | .86 to .99 | .91 to 1.01 |
 | a streak's likeness with itself 8 and 16 voxels on | .22, .20 | .21, .20 | .18, .14 | .14, .11 |
-| layers over 45 degrees off the sheet | 28 % | 23 % | 8 % | 7 % |
+| layers over 45 degrees off the sheet (this one place) | 28 % | 23 % | 8 % | 7 % |
 
 - *Steps:* 16 of second order (`--order 2`). By 8, 16, 32 steps of first order detail of 19 to 90 um has .5, .7, .8 of its power; by 12 and 16 of second order .9 to 1.0.
+- *Layers over 45 degrees off the sheet, over ten solid real places, one a scroll (step 17,000):* real 14 %, painted 12 % at s 2 and 7 % at s 5; of the real places 72 % are found again at s 2, 26 % at s 5 (chance 2 and 4). At s 5 the blurred picture has only a weak hint of them, so where they lie is lost by the blur; that there are half as many is the painter's own failing. Our own drawing gives back the same shares of its own such places, 73 and 25 % (16 boxes of set B). How many the drawing has against real papyrus is not settled by these figures: here the sheet's direction comes from v3's reading on real boxes and from the labels on drawn ones, and the real places were picked for being solid.
 - *Streaks break off too soon and layers follow the sheet too well where R is coarse.* Both get better with training so far (at s 5, step 9,000: .16, .12). The error by noise level is the same on the 40 most solid boxes as on all, so no noise level is taught too little for solid ground.
 
 **How it is judged,** on rolls and boxes no painter was trained or tuned on; s = 3, 6, 10 and no R at all. Which s, how many steps and how firmly the turn is followed is chosen on tuning rolls, once, before the judging rolls are painted.
@@ -144,9 +145,11 @@ so it could mend none of that. The user's decision: more weight on painting; the
 | a critic trained afresh on real and painted boxes, by the agent that owns it, all places | .895 unpainted | **.70 or lower** |
 | `blurm-1` and `proof-1` on painted solid places, wrong %, equal turns, judged by the labels | 4 to 8 on drawings, 25 on real | near the real figure: over 15 |
 | WSM v3 on the painted box against our labels, one sheet at 120 voxels, solid places | 2 to 3 % wrong | **at most 10 points more than on the drawing**, by its error |
-| planted faults: a sheet too many, a sheet missing, over a patch of 1.2 mm | | v3's reading must show each at the place |
+| a gap filled or a sheet emptied, by `tools/paintsame.py`: the picture blurred again against the one it was painted from | | **no box over .002 mm3**; each fault planted by hand must fail |
 | layers that lead off the sheet by over half a turn in 1.15 mm, random places, `fibreway.py`'s rule | real 43 %, drawing 8 % | towards the real figure, with the labels where v3 has the sheets |
 
+- *Changed on 27 December 2026, 05:05 UTC, before a judging roll was read:* the planted faults were to show in v3's reading. They do not: a sheet added in an open gap or taken out over 1.2 mm showed at 2 of 7 places, for v3 counts on evenly past such a patch. The blurred picture shows them all: planted .004 mm3 and more, as painted .0001 and less; 66 boxes of 8 rolls painted at s 2 and 5: worst .0007.
+- *Decided the same day:* practice boxes are painted at blurs of 19 to 38 um to begin with (s 2 to 4), the tuning on its own rolls decides, none over 58 um (s 6). At s 10 v3 loses 19 points and streaks fail.
 - *What counts as a wrong sheet:* the seams and the turn field, never the layers inside a sheet: those are meant to lead off. A shift of under half a sheet's spacing is allowed.
 - *Not harder by damage:* where `blurm-1` fails more, v3 must not. A box on which both fail alike is spoilt, not realistic.
 - **What decides in the end:** a net trained on painted boxes against the same net, steps and seed trained on drawn ones, on the real boxes outside the ladder (solid places, two traces) and on the ladder. Better by over two paired errors.

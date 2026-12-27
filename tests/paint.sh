@@ -81,4 +81,5 @@ for f in ph.f32 n.i8 w.f32 m.u8; do cmp "$T/e/$f" "$T/p1/$f"; done
 grep -q '^painted one 7' "$T/p1/box.txt"; $C seam "$T/p1" "$T/p3" 38; ok "same seed, same bytes; labels untouched; neighbours agree"
 no $P "$T/a" "$T/p6" --net "$T/net/painter.net" --style nobody; ok "an unknown style is refused"
 $P "$T/e" "$T/p7" $use --style one --seed 7 --rs 0 --order 2 --gt 1.5; $P "$T/e" "$T/p8" $use --style one --seed 7 --rs 0 --turn 0; no cmp "$T/p7/ct.u8" "$T/p8/ct.u8"; no $P "$T/ar" "$T/p9" --net "$T/net/none.net"; ok "painted from the turn alone, and it is heard"
+"$PY" tools/paintsame.py selftest; ok "a gap filled and a sheet emptied are found, a box as it should be passes"
 echo "paint: all $n passed"

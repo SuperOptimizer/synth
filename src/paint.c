@@ -2,7 +2,7 @@
 
      paint train --list data/painter.tsv --data DIR --out DIR [--ranks 9 --um LO,HI --codec 16 --steps N --batch B --patch P --width W --lr X --save N --threads N --warm N --stop MIN --until STEP
                  --smin 1.2 --smax 10 --noR .125 --noT .25]
-     paint SIMPLEDIR OUTDIR --net FILE --style STYLE [--seed N: else the scroll's own] [--steps N --order 1|2 --tile P --batch B --whole 1 --grey AIR,PAP --rs S --rk K --rn N --turn 0|1 --gt G --labels 0|1]
+     paint SIMPLEDIR OUTDIR --net FILE --style STYLE [--seed N: else the scroll's own] [--steps 16 --order 2|1 --tile P --batch B --whole 1 --grey AIR,PAP --rs S --rk K --rn N --turn 0|1 --gt G --labels 0|1]
      paint many JOBS.txt --net FILE ..        a line a box: SIMPLEDIR OUTDIR STYLE SEED (one start for all of them)
      paint box ZARR OUTDIR [--um U --org Z,Y,X --n NZ,NY,NX --name NAME]   a piece of real CT as a box; it gets no `scroll` line, so that the unrolling nets' loader refuses it
      paint coarse BOXDIR OUT.f32 [--grey AIR,PAP --rs S --rk K --rn N]     R of a box, as the net gets it
@@ -796,7 +796,7 @@ static uint8_t *paint_box(const box *b, const char *style, uint64_t seed)
     const int whole = optd("--whole", 0) != 0;
     const int64_t P1 = (int64_t)optd("--tile", 128), B = whole ? 1 : (int64_t)optd("--batch", 1), H = (int64_t)optd("--halo", 8), M = (int64_t)optd("--ramp", 16), S = P1 - 2 * H - M,
         P[3] = {whole ? b->n[0] : P1, whole ? b->n[1] : P1, whole ? b->n[2] : P1}, N = b->n[0] * b->n[1] * b->n[2];
-    const int K = (int)optd("--steps", 8);
+    const int K = (int)optd("--steps", 16);
     if (P[0] % 16 || P[1] % 16 || P[2] % 16) die("a tile's sides (--whole: the box's) have to be multiples of 16", nullptr);
     if (!whole && S < 16) die("--tile: larger than 2 halo + ramp + 16", nullptr);
     /* the style */
@@ -849,7 +849,7 @@ static uint8_t *paint_box(const box *b, const char *style, uint64_t seed)
     float *x = nt_host_alloc((size_t)(B * PP) * 4), *c = nt_host_alloc((size_t)(B * PP) * 4), *y = nt_host_alloc((size_t)(B * PP) * 4), *x0 = nt_host_alloc((size_t)(B * PP) * 4), *y0 = nt_host_alloc((size_t)(B * PP) * 4), *tn = nt_host_alloc((size_t)(B * PP) * TCH * 4);
     float *rp = xm((size_t)B * NRP * 4), *fr = xm((size_t)B * FOUR * 4), *bs = xm((size_t)B * MAXSTY * 4), *bc = xm((size_t)B * MAXSTY * 4);
     for (int64_t i = 0; i < B; i++) rp_of(&R, rp + i * NRP), memcpy(bs + i * MAXSTY, ss, sizeof ss), memcpy(bc + i * MAXSTY, sc, sizeof sc);
-    const int ord = (int)optd("--order", 1);   /* 2: each step also uses how the last one's picture changed (DPM-Solver++ 2M): fewer steps for the same picture */
+    const int ord = (int)optd("--order", K < 8 ? 1 : 2);   /* 2: each step also uses how the last one's picture changed (DPM-Solver++ 2M): 16 such give detail its full strength, 32 of the first order .8 of it. A net tuned by `paint tune` learned to paint in a few steps of the first order */
     const float gt = (float)optd("--gt", 1);   /* over 1: the turn is followed more firmly than the net would by itself, at twice the time */
     double ph[K + 1];
     sched(K, ph);
