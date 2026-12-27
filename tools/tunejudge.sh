@@ -6,7 +6,7 @@
 #   paint1   set B painted by the tuned net         judge1  fresh critics on it, and the difference to judge0: W/judge1/score.txt
 #   drawn    fresh critics on set B as it is drawn (against the same real boxes, so partly the reconstruction is judged where the look is an old scan's)
 # Wants: NET; A, B: folders of tools/judgeset.sh; REAL: the painter's boxes, ranks 1 to 9; JREAL: ranks 10 to 12, which nothing trains on; MCCDIR, NWC (built), NWC_MCC, NWC_CACHE, PY.
-# Settings: S K N (R in use: 6 3 .015; S 0: no R), WALK (16) and ORDER (2): steps from noise, the same for the untuned net, in the tuning and for the tuned one; THROUGH (8: so many of them, the last, have the gradient), TUNE (2500 steps), TEACH (3000), PUSH (.5), BATCH (2), PATCH (96), THREADS (16), PAINT (further words for paint, both nets), TUNEX (for tune); STEPS and MORE as for judge.sh. The first mention of a word counts, so these go before the script's own
+# Settings: S K N (R in use: 6 3 .015; S 0: no R), WALK (16) and ORDER (2): steps from noise, the same for the untuned net, in the tuning and for the tuned one; THROUGH (8: so many of them, the last, have the gradient), TUNE (2500 steps), TEACH (7000), PUSH (.5), BATCH (2), PATCH (96), THREADS (16), PAINT (further words for paint, both nets), TUNEX (for tune); STEPS and MORE as for judge.sh. The first mention of a word counts, so these go before the script's own
 set -e
 [ $# -ge 1 ] || { sed -n '2,10p' "$0"; exit 2; }
 W=$1; shift; h=$(cd "$(dirname "$0")/.." && pwd); : "${NET:?}" "${A:?}" "${B:?}" "${REAL:?}" "${JREAL:?}" "${PY:=python3}" "${S:=6}" "${K:=3}" "${N:=.015}" "${WALK:=16}" "${ORDER:=2}" "${THREADS:=16}"; export PY THREADS
@@ -48,7 +48,7 @@ for s; do say "$s"; case $s in
     awk -F'\t' 'FILENAME == ARGV[1] { sub(/\r$/, ""); if ($0 !~ /^#/) no[$0]; next } FNR == 1 { pass++ } { b = $4; sub(/.*\//, "", b); if (b in no) next } pass == 1 { if ($1 == 1) m[$3]; else r[$3]; next } ($3 in m) && ($3 in r)' \
       "$h/data/critic-leave.txt" "$W/teacher/all" "$W/teacher/all" > "$W/teacher/list"   # looks that both sides have; no box with the holder in it
     # shellcheck disable=SC2086
-    [ -e "$W/teacher/critic.net" ] || "$h/out/critic$x" train "$W/teacher/list" ${MORE:-} --out "$W/teacher" --fold 9 --levels 3 --steps "${TEACH:-3000}" --threads "$THREADS" > "$W/teacher/log" 2>&1 || { tail -5 "$W/teacher/log"; exit 1; }
+    [ -e "$W/teacher/critic.net" ] || "$h/out/critic$x" train "$W/teacher/list" ${MORE:-} --out "$W/teacher" --fold 9 --levels 3 --steps "${TEACH:-7000}" --threads "$THREADS" > "$W/teacher/log" 2>&1 || { tail -5 "$W/teacher/log"; exit 1; }
     say "$(tail -1 "$W/teacher/log")";;
   tune) jobs "$A" x | awk '{ print $1, $3 }' > "$W/drawnA"
     # shellcheck disable=SC2086
