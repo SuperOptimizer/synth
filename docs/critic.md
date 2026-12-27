@@ -477,6 +477,28 @@ R, push, steps are chosen on the tuning boxes; the judging boxes are painted onc
 
 The tuned painter lost grain at 2.4 to 4 voxels, where it was too weak before. The excess in the finest waves I first took for what gives the boxes away; **that is not shown, and it can hardly be the main thing.** Measured on the second painter's boxes (66 grey steps from air to papyrus), waves under 1.7 voxels hold some 3 grey steps squared, and the noise that every critic is given as a guard 4 to 97. A part of that noise is smoothed, by chance, so the finest waves show in about a third of the draws and are hidden in the rest. The untuned second painter has the same excess (1.6 to 1.7 times the real power). So what the fresh critic saw is not known. And two things differ between the kinds, the tuning and the number of steps, and this trial cannot part them. By the painter's own measure (docs/painter.md) 8 steps of first order leave half the power of detail of 19 to 90 um, and four must leave less: the critic pulled at a picture that was weak to begin with. So from here on the painter is tuned along the steps it is used with, and tuned and untuned boxes are painted alike. The second part was dropped with one critic of two done (untuned: .969 on all places).
 
+### The second painter before any tuning (27 December 2026)
+
+*On the way, step 17,000 of 45,000,* 66 boxes of set B (the middle 192^3) against 91 real ones of ranks 10 to 12, unseen scans and rolls:
+
+| | critics' steps | parts | solid | layered (30 to 95 %) | all |
+|---|---|---|---|---|---|
+| blur 2 voxels | 3000 | 4 | .947 +- .023 | .966 +- .013 | .958 +- .012 |
+| blur 5 | 3000 | 4 | .697 +- .063 | .825 +- .039 | .805 +- .040 |
+| blur 5, the same critics trained on | 7000 | 2 | .957 +- .021 | .982 +- .006 | **.975 +- .009** |
+
+**A mistake of the judging script, found by its own curves (06:29 UTC).** It stopped at 3000 steps, whatever the critic was doing; at blur 5 the critics were still climbing, and .805 looked like a success that was none. A coarse R makes the boxes slower to learn, not harder to tell. Since then every table takes 7000 steps, and `judge.sh` marks a critic that rose by over .02 in the last sixth of its training (unfinished ones: .033 and .035; finished ones: .001 to .013). Scores from fewer steps, those of the drawings above among them, are what they were always said to be: the least that a critic can tell. The aim of .70 for the painted boxes was set beside such a score and is dropped. Near 1 the score hardly moves, so results are also given as a *distance*, how far the two kinds lie apart in units of their own spread (.75: .95, .90: 1.81, .975: 2.77).
+
+*Whose hand is it? What counts* (written 06:45 UTC, before a copy is painted). The real judging boxes are painted from their own R and turn by the finished net, at blurs of 2 and 4, and critics are trained afresh to tell copy from original; a place and its copy lie in the same part. 7000 steps, parts 0 and 1, all places.
+
+1. *The copies pass* if the score is .60 or less. Then what gives painted drawings away is the drawing, and there is no tuning: its locks would forbid it to mend that.
+2. *They are told apart* if it is .90 or more. Then the painter's hand shows, and it is named first.
+3. *Between:* the two distances side by side say how much is whose, and both lists are made.
+
+*What do the critics hold on to?* `tools/cover.py` covers or evens out one property at a time (air, bright specks, pores, grain inside sheets, their faces; how often each grey comes, the strength of detail by wave), and a finished critic judges again. The list is sorted by how far the distance falls. A finished critic never saw such boxes, so what comes out on top is asked again of a fresh one.
+
+*The decision over all this is not the critic's:* a winding net trained on painted against plain drawings, judged on real boxes. Boxes can fail the critic and still teach well.
+
 ### The plan it came from (26 December 2026)
 
 **When.** Once the reduced score of our drawings has come near its floor (.48) while the plain picture still lies well above its own: then what is left is texture, the painter's part. Until then the drawing itself gives ours away, and the painter's locks forbid it to mend that.

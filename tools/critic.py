@@ -30,10 +30,10 @@ def write(p, L): open(p, "w", newline="\n").write("".join("\t".join(map(str, l))
 def auc(s, y, w):
     o = np.argsort(s, kind="stable"); s, y, w = s[o], y[o], w[o]; a, b = np.where(y, 0, w), np.where(y, w, 0); e = np.r_[np.flatnonzero(np.diff(s)), len(s) - 1]; A, B = np.cumsum(a)[e], np.cumsum(b)[e]; A0, B0 = np.r_[0, A[:-1]], np.r_[0, B[:-1]]
     return float(((B - B0) * (A0 + A) / 2).sum() / max(A[-1] * B[-1], 1e-12)) if A[-1] > 0 and B[-1] > 0 else np.nan
-BY_SCROLL = False   # draw whole scrolls anew, not scans: for two runs whose boxes have the looks of different scans of the same scrolls
+PAIRED = BY_SCROLL = False   # BY_SCROLL: draw whole scrolls anew, not scans: for two runs whose boxes have the looks of different scans of the same scrolls
 class Fold:   # places in 2000 steps of logit, by scan and, of ours, by roll: drawing scans and rolls anew is then adding rows
     def __init__(s, d, name="unseen", share=None):
-        L = [l.rstrip("\n").split("\t") for l in open(os.path.join(d, "..", "list"))]; r = np.fromfile(f"{d}/{name}.f32", np.float32).reshape(-1, 8); out = left_out(); r = r[~np.array([os.path.basename(l[3]) in out for l in L])[r[:, 0].astype(int)]]; r = r if share is None else r[(r[:, 5] >= share[0]) & (r[:, 5] < share[1])]; b = r[:, 0].astype(int); y = r[:, 7] > 0; q = np.quantile(r[:, 4] if len(r) else [0.], np.linspace(0, 1, 2001)[1:-1]); k = np.searchsorted(q, r[:, 4]); u = np.unique(b)
+        L = [l.rstrip("\n").split("\t") for l in open(os.path.join(d, "..", "list"))]; r = np.fromfile(f"{d}/{name}.f32", np.float32).reshape(-1, 8); out = left_out(); r = r[~np.array([os.path.basename(l[3]) in out for l in L])[r[:, 0].astype(int)]]; u = np.unique(r[:, 0].astype(int)); r = r if share is None else r[(r[:, 5] >= share[0]) & (r[:, 5] < share[1])]; b = r[:, 0].astype(int); y = r[:, 7] > 0; q = np.quantile(r[:, 4] if len(r) else [0.], np.linspace(0, 1, 2001)[1:-1]); k = np.searchsorted(q, r[:, 4]); u = u if PAIRED else np.unique(b)   # (paired: the same scans are drawn for both runs, even where one has no such place)
         roll = lambda l: (re.search(r"_s(\d+)_\d+$", l[3]) or [0, ""])[1] if l[0] == "1" else ""
         of = scroll if BY_SCROLL else str; s.names = sorted({of(L[i][2]) for i in u}); s.rolls = sorted({roll(L[i]) for i in u if L[i][0] == "1"}); at = lambda v, x: v.index(x) if x in v else -1; num = np.array([at(s.names, of(l[2])) for l in L]); rol = np.array([at(s.rolls, roll(l)) for l in L])
         s.H = np.zeros((len(s.names), 2000)); np.add.at(s.H, (num[b[~y]], k[~y]), r[~y, 6]); s.G = np.zeros((len(s.rolls), len(s.names), 2000)); np.add.at(s.G, (rol[b[y]], num[b[y]], k[y]), r[y, 6]); s.r, s.L = r, L
@@ -50,7 +50,7 @@ def score(d, boot=1000, name="unseen", share=None, draws=False):   # the mean ov
     if draws: return float(np.nanmean(v)), np.array(B), [(f.names, f.rolls) for f in F]
     return float(np.nanmean(v)), float(np.nanstd(B)), v, {F[i].rolls[k]: F[i].auc(None, k) for i, k in R}
 def pair(a, b, share=None, boot=1000, by_scroll=False):   # the same draws: the generator starts alike, and the lists must hold the same scans (or scrolls) and rolls
-    global BY_SCROLL; BY_SCROLL = by_scroll
+    global BY_SCROLL, PAIRED; BY_SCROLL, PAIRED = by_scroll, True
     (m, A, n), (q, B, o) = (score(d, boot, share=share, draws=True) for d in (a, b))
     if n != o: sys.exit("pair: the two runs do not hold the same scans and rolls in the same folds")
     return m, q, m - q, float(np.nanstd(A - B))
