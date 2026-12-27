@@ -157,7 +157,20 @@ The 34 looks of `data/judgeset.tsv`, with voxels of 7.9 to 9.6 um: 18 scans now 
 - **Open air is a matter of places, not of the drawing.** Share of the room in openings wider than 86 um: real boxes by chance .21 (middle .15), our rolls at places by chance .23 (.16), the judging set of 26 December with places picked by hand .15 (.08). Use `tools/drawnplaces.py`.
 - **The old looks at the same places, against the new scans,** six of them: misfit 3.3 to 4.1. Papyrus 25 to 36 greys too bright, faces 1.5 to 2.4 times too wide, fine unevenness inside papyrus a third to a half of what it should be, no specks as bright as real ones, 1 to 9 % of solid ground without layers (real 24 to 27). That is what the sets drawn before today look like; some of it is the change of scans, and none of it papyrus.
 - **What is still off** in the middle of the looks: edges 8 % too narrow and the dark line before a face too deep (by .03 of the step from air to papyrus); contrast at 20 to 40 um 14 to 18 % too strong; unevenness under 10 um a tenth too weak; ground without layers 22 %, 24 to 27 wanted.
-- **Not fitted anew:** the styles for 2.2 to 2.4 um, and those of scans that are in no set.
+- **Not fitted anew:** those of scans that are in no set, and the averaged ones for 9.6 um (`_L2`).
+- **The looks at 2.4 um, fitted again (27 December 2026),** each to 4 boxes of its scan, drawn towards the middle of all where so few know little, on six places of roll 221. The misfit by the figures above, before, after two rounds with every dial free, and as landed:
+
+  | scan | before | all free | **landed** | still off |
+  |---|---|---|---|---|
+  | PHerc0343P_20260304 | 1.22 | 0.64 | **0.84** | g4_50 +1.8, bright -1.6, g3_50 +1.5, a2 +1.5 |
+  | PHerc1299_20260309 | 1.56 | 0.71 | **0.90** | g4_50 +2.9, in_10 +1.7, p2 -1.7 |
+  | PHercMANB_20260323 | 1.79 | 1.03 | **1.12** | g4_50 +3.0, bright -2.4, g4_90 +2.1, g3_50 +1.5 |
+  | PHercParis3_20260427 | 1.56 | 0.64 | **0.75** | g4_50 +1.9, p_sd +1.5 |
+  | PHercParis4_20260323 | 2.09 | 0.72 | **0.78** | ac_t16 -2.2, ac_t8 -1.7 |
+  | PHercParis4_20260411 | 1.56 | 0.71 | **0.86** | air +2.2, g4_50 +1.8, p2 -1.6, ac_t16 -1.6 |
+  | PHercMANBp_20251216 | 2.19 | 2.12 | not landed | **leave it out of a set** |
+
+  "All free" is nearer by these figures and still wrong: it had turned `fibres` down to .5 to .8, and the layers all looked alike. In real papyrus a smooth layer, its fibres seen along, lies next to a crumbly one, seen across; no figure of the fit knows that. So `fibres` is set to 1.5 (1.3 for Paris 4 of 20260411) and `mottle` to about .2, and all else fitted round them, which costs a tenth or two.
 
 ### Report card: set U against real boxes (27 December 2026)
 

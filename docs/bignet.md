@@ -257,6 +257,22 @@ What was furthest off before c1c1561 is the fibres' change, a sign of the sheets
 - Four of the six places over .7 are all four with papyrus of PHerc1451, whose style had none of the newer dials and was filled up with `fibres 1.7` and no lumps. Without them the change is .41 and 2 of 20 lie over .7; this split was made after the numbers were seen. The styles have been completed since (9455b5a), and the gate has not been asked again: not of that, nor of the straighter sheets (150f174).
 - The critic's look was not done.
 
+**Asked again on 27 December 2026: nearer, and still not passed.** The same 12 fully pressed places of rolls 201, 204, 207 and 210, now with the finer waves and the leaning slits (docs/design.md) and the looks at 2.4 um fitted again (docs/style-measured.md):
+
+| middle of 12 places (least - most) | wanted | looks as before | fitted again, `fibres` free | **fitted again, `fibres` set (landed)** |
+|---|---|---|---|---|
+| places with air under .08 | 6 of 12 | 12 | 9 | **8** |
+| the pattern goes on, 120 um | .16 +- .05 | .16 | .16 | **.12** (.10 - .24) |
+| 240 um | .03 +- .05 | .07 | .02 | **.02** |
+| the fibres' change | about .55, none over .7 | .41 | .24 | **.49** (.29 - .75), **one over .7** |
+| the grey's change | 8 +- 3 | 9.6 | 11.3 | **11.1** (7.7 - 22) |
+
+- The first column was drawn with the old waves and slits, the other two with the new.
+- The place with 22 greys has the look of MANBp, which is left out of sets; without it the grey's change is 10.6. The one over .7 (.75) has that of MANB.
+- Seven real boxes, one a scan and not picked for being solid, have a fibres' change of .30 to .93, middle .61: the mark stands.
+- **Not asked:** 16 boxes and more, the faint seams, the critic's look.
+- By eye: the layers wave and part in lenses as real ones do. But real layers can be followed through the whole picture, while ours break up into strokes of a tenth of a millimetre or three.
+
 ## The full run: plan and price (26 December 2026, written before anything of it)
 
 **Nothing of it starts before the drawing has passed the gate above,** and nothing of it is rented without a word. What it is for: a net that has seen only synthetic scrolls and follows the turns of a real one at 2.4 um in windows of 1024^3 (2.46 mm).

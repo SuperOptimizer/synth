@@ -864,7 +864,7 @@ __global__ void k_cut(lat L, int pad, int nz, int ny, int nx, lab a, lab b)   /*
     X(strip_wide, 14000, 14000) X(slit, .6, .6) X(slit_open, 30, 30) X(rough, 12, 12.8) X(uneven, .12, .12) X(grain_rate, 73, 20) X(grain_size, 14, 14) X(grain_dense, 3, 3) \
     X(blur, .88, 1.84) X(fringe, .9, .46) X(fringe_wide, 1.45, 2.25) X(noise, 1.6, 3.8) X(noise_sheet, 5.3, 11.6) X(noise_wide, 2, 2.46) X(noise_fine, 0, .75) X(noise_fine_wide, 1.3, 1.27) X(ring, .7, .7) X(drift, 3, 3) X(drift_mm, 8, 8) \
     X(air, 58, 42) X(sheet, 170, 172) X(mask_mm, 1.5, 1.5) \
-    X(fray, FRAYED, FRAYED) X(lift, 1, 1) X(bend, .15 * FRAYED, .15 * FRAYED) X(bend_mm, 1.4, 1.4) X(crumble, .5 * FRAYED, .5 * FRAYED) X(dense, .5, .5) X(press, 0, 0) X(touch, 0, 0) X(holes, 0, 0) X(fibres, 0, 0) X(plates, 0, 0) X(press_line, 12, 12) X(press_bond, 1, 1) X(litter, 0, 0) X(rolls, 0, 0) X(press_even, 0, 0) X(press_gap, 240, 240) X(press_break, 0, 0) X(press_faint, 0, 0) X(press_way, 1, 1) X(crooked, 0, 0) X(askew, 0, 0) X(askew_mm, 2.5, 2.5) X(askew_fine, 0, 0) X(askew_spread, 0, 0) X(press_less, 0, 0) X(press_deep, 0, 0) X(press_slits, 0, 0) X(slit_high, 15, 15) X(slit_in, .5, .5) X(press_bright, 1, 1) X(press_holes, -1, -1) X(press_flat, 1, 1) X(crossed, 0, 0) X(muddle, 0, 0)
+    X(fray, FRAYED, FRAYED) X(lift, 1, 1) X(bend, .42f * FRAYED, .42f * FRAYED) X(bend_mm, .55f, .55f) X(crumble, .5 * FRAYED, .5 * FRAYED) X(dense, .5, .5) X(press, 0, 0) X(touch, 0, 0) X(holes, 0, 0) X(fibres, 0, 0) X(plates, 0, 0) X(press_line, 12, 12) X(press_bond, 1, 1) X(litter, 0, 0) X(rolls, 0, 0) X(press_even, 0, 0) X(press_gap, 240, 240) X(press_break, 0, 0) X(press_faint, 0, 0) X(press_way, 1, 1) X(crooked, 0, 0) X(askew, 0, 0) X(askew_mm, 2.5, 2.5) X(askew_fine, 0, 0) X(askew_spread, 0, 0) X(press_less, 0, 0) X(press_deep, 0, 0) X(press_slits, 0, 0) X(slit_high, 15, 15) X(slit_in, .5, .5) X(slit_lean, .5, .5) X(slit_lean_long, 0, 0) X(press_bright, 1, 1) X(press_holes, -1, -1) X(press_flat, 1, 1) X(crossed, 0, 0) X(muddle, 0, 0)
 #define X(k, d, e) float k;
 typedef struct { STYLE(X) } style;
 #undef X
@@ -912,12 +912,12 @@ DEV float slits_on(f3 at, float x, int key, unsigned s, float from, float high, 
     return maxf(minf(d + .5f * fine, half) - maxf(d - .5f * fine, -half), 0) / fine;
 }
 /* sheets that are pressed shut gape again where they touch: a few long high slits and many short thin ones along each seam, and some small ones between a sheet's two layers; in swarms a millimetre wide. dm: um from the sheet's middle, half: half its thickness, T: its turn */
-DEV float slits_at(f3 at, float dm, float half, float T, unsigned s, float many, float high, float in, float fine)
+DEV float slits_at(f3 at, float d1, float t1, float d2, float t2, float half, unsigned s, float many, float high, float in, float fine)   /* d1, t1: where the long ones are read (um from a sheet's middle, turn), d2, t2: where the short ones */
 {
-    const int w = dm > 0, key = 2 * (int)floorf(T + (w ? .5f : -.5f));   /* the seam between two turns has one number from both sides */
-    const float x = w ? dm - half : dm + half, from = .80f - .025f * many - .16f * (pack3(at, 1.2f, s) - .5f);
-    float o = slits_on(at, x, key, s + 200, from, 8 * high, .45f, fine) + slits_on(at, x, key, s + 100, from - .06f, 3 * high, .16f, fine);
-    if (in > 0) o += slits_on(at, dm, 2 * (int)floorf(T) + 1, s + 100, from - .06f + .12f * (1 - in), 3 * high, .16f, fine);
+    const int w1 = d1 > 0, w2 = d2 > 0, k1 = 2 * (int)floorf(t1 + (w1 ? .5f : -.5f)), k2 = 2 * (int)floorf(t2 + (w2 ? .5f : -.5f));   /* the seam between two turns has one number from both sides */
+    const float from = .80f - .025f * many - .16f * (pack3(at, 1.2f, s) - .5f);
+    float o = slits_on(at, w1 ? d1 - half : d1 + half, k1, s + 200, from, 8 * high, .45f, fine) + slits_on(at, w2 ? d2 - half : d2 + half, k2, s + 100, from - .06f, 3 * high, .16f, fine);
+    if (in > 0) o += slits_on(at, d2, 2 * (int)floorf(t2) + 1, s + 100, from - .06f + .12f * (1 - in), 3 * high, .16f, fine);
     return minf(o, 1);
 }
 /* how far the layers are lifted off their sheets at a place, um: a wave with cells of askew_mm whose slope is `askew` um a mm (root of the mean square), a short one of .5 mm with the slope askew_fine for the wavering, and both steeper here and flatter there, by a field of 2 mm: askew_spread 1, from a third to three times */
@@ -1045,7 +1045,11 @@ DEV float material(const geo *g, const style *y, const hit *h, float fine)   /* 
                 d *= 1 - clampf((h3 - (.815f - .03f * (y->press_holes < 0 ? minf(y->holes, 3) : y->press_holes) + .02f * h->k.firm - .22f * ((askew ? pack3(h->at, 1, sp + 3) : wave2(ar, 1300, br, 700, s + 128)) - .5f))) * 25, 0, 1) * tight;   /* in swarms: solid ground is quiet over a millimetre, then has a dozen of them */
             }
         }
-        if (askew && still > 0 && y->press_slits > 0) d *= 1 - still * slits_at(h->at, dm, half, bil(q->T, h->a, h->b), sp + 21, y->press_slits * (1 - mud) - 4 * mud, y->slit_high, y->slit_in, fine);
+        if (askew && still > 0 && y->press_slits > 0) {
+            /* where a slit lies: 0 along the seams, 1 along the layers one sees, which do not keep to the sheet. Long ones: a sheet gapes; short ones: a layer comes loose */
+            const float T0 = bil(q->T, h->a, h->b), k0 = dm / (2 * half), l0 = lift / (2 * rest), a1 = k0 + y->slit_lean_long * l0, a2 = k0 + y->slit_lean * l0, n1 = floorf(a1 + .5f), n2 = floorf(a2 + .5f);
+            d *= 1 - still * slits_at(h->at, (a1 - n1) * 2 * half, T0 + n1, (a2 - n2) * 2 * half, T0 + n2, half, sp + 21, y->press_slits * (1 - mud) - 4 * mud, y->slit_high, y->slit_in, fine);
+        }
         if (y->solid > 0 && tight > 0) {   /* pressed: thin plies as dense as wood here and there, a tenth of a millimetre long or three, at any depth. Loose sheets have their bright lines from the scanner, at their edges */
             const float on = clampf(7 * (.45f * wave2(ar, 340, br, 160, s + 103) + .55f * wave2(ar, 130, br, 80, s + 104) - .53f), 0, 1) * (.4f + .9f * wave2(ar, 1200, br, 700, s + 106)) * (1 - mud);
             if (on > 0) {

@@ -38,7 +38,7 @@ One file type for scrolls, `NAME.scr` (`include/scroll.h`), and one for boxes. C
 
 | file | type | |
 |---|---|---|
-| `box.txt` | text | `um U`, `org Z Y X` (mm), `n NZ NY NX`, `scroll NAME`, `seed N`, `grey AIR PAPYRUS` (the renderer's: what the painter takes for air and papyrus), one a line. In a painted box also `painted STYLE SEED ..`, and `checked ok` or `checked FAILED` once `paintcheck.py check` has seen it: `cube` refuses a painted box without `checked ok` |
+| `box.txt` | text | `um U`, `org Z Y X` (mm), `n NZ NY NX`, `scroll NAME`, `seed N`, `grey AIR PAPYRUS` (the renderer's: what the painter takes for air and papyrus), one a line. `axis Y0 X0 Y1 X1`, if there: the roll's middle in the box's first plane and in the one past its last, voxels of the picture from the box's corner, mostly outside the box (`tools/axis.py SCROLL.scr BOX ..`; `coarse.py` writes it): for nets that may be told which way is outwards. In a painted box also `painted STYLE SEED ..`, and `checked ok` or `checked FAILED` once `paintcheck.py check` has seen it: `cube` refuses a painted box without `checked ok` |
 | `ct.u8` | u8 [n] | the picture; 0: outside |
 | `T.f32` | f32 [n/2] | the running turn, also in the gaps; NaN: no turn (outside the scroll, inside the core) |
 | `ph.f32` | f32 [n/2] | the sheet coordinate: a whole number on a sheet's middle, one more on the next sheet outwards, constant along a sheet apart from the step at the winding's start line. T = ph + angle / 2 pi of the material. A net learns cos and sin of 2 pi ph and its differences |
