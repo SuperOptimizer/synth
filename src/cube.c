@@ -1291,7 +1291,7 @@ static int cmd_train(int argc, char **argv)
     snprintf(p, sizeof p, "%s/net.txt", out);
     FILE *f = fopen(p, "w");
     if (!f) die("cannot write", p);
-    fprintf(f, "w %d\natt %d\ncell %d\nbridge %d\nway %g\nnear %g\nwarp %g\nblurred %d\nsame %g\nqroot %d\npart %g\nside %lld\nsteps %lld\ntrained on %d synthetic boxes or scrolls: %s\n", WID, ATT, CELL, BRIDGE, WAY, NEAR, WARP, BLUR, SAME, QROOT, PART, (long long)S, (long long)STEPS, NB[0], argv[2]), fclose(f);
+    fprintf(f, "w %d\natt %d\ncell %d\nbridge %d\nway %g\nnear %g\nwarp %g\nblurred %d\nsame %g\nqroot %d\npart %g\nside %lld\nsteps %lld\ntrained on %d %s: %s\n", WID, ATT, CELL, BRIDGE, WAY, NEAR, WARP, BLUR, SAME, QROOT, PART, (long long)S, (long long)STEPS, NB[0], RSCAN ? "boxes, real scans among them" : "synthetic boxes or scrolls", argv[2]), fclose(f);
     snprintf(p, sizeof p, "%s/last.nwc", out), snprintf(nn, sizeof nn, "%s/net.nwc", out);
     for (int i = 0; i < NQ; i++) WQ[i].w = walloc(BATCH), atomic_store(&WQ[i].left, (int)BATCH);
     if (VN) valwins(1);
