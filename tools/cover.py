@@ -9,6 +9,8 @@ Covered in both kinds alike, so that neither has it any more:
   pores   dark places inside sheets, under half way to papyrus and narrower than about 5 voxels: raised to .8
   grain   everything finer than 4 voxels inside sheets, more than 2 voxels under their faces
   bandA-B of that detail only what lies between a blur of A and one of B voxels (widths at half height; band0-1.5, band1.5-3, ..)
+  flip    that grain taken out, turned through the middle of every cube of 32 voxels and put back: strength and directions stay, its link with the coarser picture goes
+  turn    the same, but turned by 90 degrees about an axis (each cube its own): the directions go too. Read both in solid places, and `turn` against `flip`
   rims    the faces of the sheets, 2 voxels to either side: smoothed by 1.5 voxels
   all     all of these
 Evened out, ours alone brought to what the real boxes of the same look have:
@@ -41,6 +43,13 @@ def stats(job):   # of one box: how often each grey comes inside papyrus, and th
         if m[q].mean() < .97: continue
         w = (a[q] - a[q].mean()) * HW; p.append(np.bincount(BIN, (np.abs(np.fft.rfftn(w)) ** 2).ravel(), minlength=len(EDGE) + 1) / CNT)
     return h, p
+def moved(d, turn, B=32):   # the grain of every cube, put back otherwise
+    o = np.empty_like(d); r = np.random.default_rng(2)
+    for z in range(0, d.shape[0], B):
+        for y in range(0, d.shape[1], B):
+            for x in range(0, d.shape[2], B):
+                q = (slice(z, z + B), slice(y, y + B), slice(x, x + B)); k = int(r.integers(3)); o[q] = np.rot90(d[q], 1 + 2 * int(r.integers(2)), ((0, 1), (0, 2), (1, 2))[k]) if turn else d[q][::-1, ::-1, ::-1]
+    return o
 def cover(a, what, st):
     m = g(a, 1.5) > .5; far = nd.distance_transform_edt(~m) > 2 if what in ("air", "all") else None; deep = nd.distance_transform_edt(m) if what in ("grain", "all") else None; b = a.copy()
     if what in ("pores", "all"): b = np.where(nd.binary_closing(m, nd.generate_binary_structure(3, 1), iterations=2) | m, b + np.clip((.55 - g(b, .7)) * 10, 0, 1) * np.maximum(.8 - b, 0), b)
@@ -48,6 +57,7 @@ def cover(a, what, st):
     if what in ("grain", "all"): s = np.clip(deep - 2, 0, 1); b = b + s * (g(b, 4 / 2.355) - b)
     if what in ("rims", "all"): e = m ^ nd.binary_erosion(m); s = np.clip(3 - nd.distance_transform_edt(~e), 0, 1); b = b + s * (g(b, 1.5) - b)
     if what in ("air", "all"): b = np.where(far, 0, b)
+    if what in ("flip", "turn"): s = np.clip(nd.distance_transform_edt(m) - 2, 0, 1); d = s * (b - g(b, 4 / 2.355)); b = b - d + s * moved(d, what == "turn")
     if what.startswith("band"):
         lo, hi = (float(v) / 2.355 for v in what[4:].split("-")); s = np.clip(nd.distance_transform_edt(m) - 2, 0, 1); b = b - s * ((g(b, lo) if lo else b) - g(b, hi))
     if what in ("power", "even") and st["gain"] is not None:
@@ -60,7 +70,7 @@ def one(job):
     kind, d, lv, st, whats, out, side = job; u, t, n, o = load(d, side); a = rel(u, lv); um = [float(l[1]) for l in t if l[0] == "um"][0]
     for w in whats:
         e = f"{out}/{w}/{kind}/{os.path.basename(d)}"; os.makedirs(e, exist_ok=True); b = u
-        if w in BOTH + ("all",) or w.startswith("band") or (w in OURS and kind == 1): b = np.clip(np.rint(cover(a, w, st) * (lv[1] - lv[0]) + lv[0]), 0, 255).astype(np.uint8); b[u == 0] = 0
+        if w in BOTH + ("all",) or w.startswith("band") or w in ("flip", "turn") or (w in OURS and kind == 1): b = np.clip(np.rint(cover(a, w, st) * (lv[1] - lv[0]) + lv[0]), 0, 255).astype(np.uint8); b[u == 0] = 0
         b.tofile(e + "/ct.u8")
         with open(e + "/box.txt", "w", newline="\n") as f:
             for l in t:
