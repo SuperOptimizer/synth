@@ -27,7 +27,7 @@ faces do not count in the training loss, so the net does not learn to draw them.
 
 ## Training
 
-    python tools/realbox.py painter --raw 6 DATA; python tools/realbox.py painter 6 DATA     # data/painter.tsv through vcbox.py's rule: the open raw scans, then what is not open there as volcomp copies
+    python tools/realbox.py painter --best 9 DATA --jobs 6     # data/painter.tsv through vcbox.py's rule: the open raw scans, what is not open there as volcomp copies of q 2 or finer (needs out/ctbox)
     out/paint train --list data/painter.tsv --data DATA --out RUN --patch 96 --batch 8 --steps 40000 --lr 2e-4 --warm 1000 --save 1000 --threads 8
 
 - **Data:** the list's boxes of 7.8 .. 10.5 um (`--um 7.8,10.5`; the default, 8 .. 10.5, leaves PHerc0172 out): 253 boxes of 384^3, 43 styles, 39 scrolls; 14 GB, mapped, so that less memory only means more reading. `--ranks 2` takes a third of it. `--um 2,2.6` for the 2.4 um painter later.
@@ -135,6 +135,16 @@ so it could mend none of that. The user's decision: more weight on painting; the
 - *What counts as a wrong sheet:* the seams and the turn field, never the layers inside a sheet: those are meant to lead off. A shift of under half a sheet's spacing is allowed.
 - *Not harder by damage:* where `blurm-1` fails more, v3 must not. A box on which both fail alike is spoilt, not realistic.
 - **What decides in the end:** a net trained on painted boxes against the same net, steps and seed trained on drawn ones, on the real boxes outside the ladder (solid places, two traces) and on the ladder. Better by over two paired errors.
+
+## Real boxes from the new reconstructions (27 December 2026)
+
+`data/painter.tsv` is drawn anew. Of the scans of 7.9 to 10.5 um, 18 are read in their new reconstruction (vctomo), 17 of them for the first time: it holds more of what is really there (PHerc0814 against its own 2.4 um scan: .56 instead of .43 of the waves of 19 to 23 um, .86 instead of .77 of those of 27 to 31 um). The old versions of these scans are out of the list.
+
+- **12 boxes a scan instead of 6.** Ranks 1 to 9 are for training. **Ranks 10 to 12 are only for judging:** critics read them, no painter trains on them.
+- **Places by chance** (`tools/places.py`): over the scan's whole height below its reserved third, at most one box a stretch of 1024 voxels, taken if a quarter of it is papyrus. So solid and loose ground come as often as the scrolls have them. The wrapped pieces and PHercMAN5 keep their 6 boxes picked by eye.
+- **Never a coarse copy:** `--best` takes a scan raw where it is open and else a volcomp copy of q 2 or finer; it refuses q 8. The new reconstructions are copies of q 2.
+- Single voxels of 0 in gaps and rims (1 to 3 %) are the new reconstruction's own, not the outside of the scan.
+- `tools/ground.py`, `packs.py` and `pressed.py` read the raw scans of rank 1 in this list; their figures so far are from the list before (9517a55) and its old scans.
 
 ## Not known yet
 
