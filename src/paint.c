@@ -1,7 +1,7 @@
 /* paint.c: the look of real CT on a simple render, without moving a sheet (docs/painter.md).
 
      paint train --list data/painter.tsv --data DIR --out DIR [--ranks 9 --um LO,HI --codec 16 --steps N --batch B --patch P --width W --lr X --save N --threads N --warm N --stop MIN --until STEP
-                 --smin 1.2 --smax 10 --noR .125 --noT .25]
+                 --smin 1.2 --smax 10 --noR .125 --noT .25 --grain G: every fourth patch at noises about G, 1.2 for waves of 2.5 to 7 voxels]
      paint SIMPLEDIR OUTDIR --net FILE --style STYLE [--seed N: else the scroll's own] [--steps 16 --order 2|1 --tile P --batch B --whole 1 --grey AIR,PAP --rs S --rk K --rn N --turn 0|1 --gt G --labels 0|1]
      paint many JOBS.txt --net FILE ..        a line a box: SIMPLEDIR OUTDIR STYLE SEED (one start for all of them)
      paint box ZARR OUTDIR [--um U --org Z,Y,X --n NZ,NY,NX --name NAME]   a piece of real CT as a box; it gets no `scroll` line, so that the unrolling nets' loader refuses it
@@ -676,7 +676,7 @@ static int cmd_train(void)
     if (TR.codec > 1) for (int i = 0; i < 1 << 14; i++) CF[i] = i % TR.codec == 0 || i % TR.codec == TR.codec - 1;
     if (TR.P % 16) die("--patch: a multiple of 16", nullptr);
     const int64_t steps = (int64_t)optd("--steps", 1000), every = (int64_t)optd("--save", 1000), warm = (int64_t)optd("--warm", 500), until = (int64_t)optd("--until", 0), B = TR.B, P = TR.P;
-    const double lr = optd("--lr", 2e-4), stop = optd("--stop", 1e9) * 60, t0 = now();
+    const double grain = optd("--grain", 0), lr = optd("--lr", 2e-4), stop = optd("--stop", 1e9) * 60, t0 = now();
     qt_init();
     list_load(list, opt("--data", "."));
     NP.W = (int)optd("--width", 64), NP.T = 1;
@@ -709,10 +709,10 @@ static int cmd_train(void)
         pthread_t th;
         nx->step = at + 1, pthread_create(&th, nullptr, fill, nx);
         double ph[64];
-        for (int64_t i = 0; i < B; i++) {   /* the angle: even over 0 .. pi/2, one to each B-th of it; every other patch with 8 times the noise, where what is wide gets settled */
+        for (int64_t i = 0; i < B; i++) {   /* the angle: even over 0 .. pi/2, one to each B-th of it; every other patch with 8 times the noise, where what is wide gets settled; with --grain G every fourth with G times: waves of 2.5 to 7 voxels are settled at 30 to 70 degrees, so about 1.2 for them */
             rng r = {mix(TR.seed * 77 + (uint64_t)at * 131 + 5)};
             double u = ru(&r) + (double)i / (double)B;
-            u -= floor(u), ph[i] = i & 1 ? atan(8 * tan(u * PI / 2)) : u * PI / 2, fourier(ph[i], four + i * FOUR), cs[i] = (float)cos(ph[i]), sn[i] = (float)sin(ph[i]);
+            u -= floor(u), ph[i] = (i & 3) == 3 && grain > 0 ? atan(grain * tan(u * PI / 2)) : i & 1 ? atan(8 * tan(u * PI / 2)) : u * PI / 2, fourier(ph[i], four + i * FOUR), cs[i] = (float)cos(ph[i]), sn[i] = (float)sin(ph[i]);
         }
         const double f = at < warm ? (double)(at + 1) / (double)warm : .5 + .5 * cos(PI * (double)(at - warm) / (double)(steps - warm + 1));
         o.lr = lr * (f > .02 ? f : .02);
