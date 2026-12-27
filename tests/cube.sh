@@ -26,6 +26,10 @@ echo "looks none" >> $R/a/box.txt; printf 'share .75\n%s\nshare .25\n%s\n' $R/a 
 # 2. windows as training sees them: turned, scaled, still the truth (the turn grows by one from sheet to sheet along the normal), the same again for the same seed; boxes with the winding's start line in them
 printf '%s\n' $T/a $T/b > $T/l; echo $T/v > $T/vl
 out/cube dump $T/l $T/d1 6 --side 64 > $T/d1.log; out/cube dump $T/l $T/d2 6 --side 64 > /dev/null; diff -r $T/d1 $T/d2 || fail "not the same windows again"
+# --perm 2: turned about the box's first axis alone (it stays the first, so normals that never point along it still do not), --flip 0: not mirrored either
+out/cube dump $T/l $T/x1 16 --side 64 --hard 0 > /dev/null; out/cube dump $T/l $T/x2 16 --side 64 --hard 0 --perm 2 > /dev/null
+"$P" -c 'import sys, numpy as np
+v = [np.mean([abs((np.fromfile(f"{d}/w{i:02d}.n.i8", "i1").reshape(-1, 3) / 127.)[np.fromfile(f"{d}/w{i:02d}.pap.u8", "u1") > 0]).mean(0) for i in range(16)], 0) for d in sys.argv[1:]]; print("normals along the three axes, 48 ways", v[0].round(2), "about the first axis", v[1].round(2)); assert v[1][0] < .1 and v[0][0] > .25 and min(v[1][1:]) > .3' $T/x1 $T/x2 || fail "--perm 2"
 echo "boxes drawn while running, by a stand-in for render"
 "$MCCDIR/mcc" -std=c23 -O2 -D_GNU_SOURCE -Iinclude -o $T/mkscr tests/mkscr.c -lm; $T/mkscr spiral $T/s.scr > /dev/null
 cat > $T/render.py <<'E'

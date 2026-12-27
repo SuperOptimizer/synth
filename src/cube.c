@@ -4,7 +4,8 @@
         [--warp 0: how unevenly windows are stretched across their sheets, .3 say] [--blurred 0: K altered copies of each box's CT lie beside it, for half of the windows]
         [--minutes M: stop and save after so long; the same command goes on] [--warmup 200] [--from CKPT: the first step begins on this net's weights (same sizes) and a new optimiser, not on random ones]
         [--same 1: pairs 32 and 80 voxels apart in one sheet count so many times as much] [--qroot 0|1: the normals' error by its root] [--part 0: the share of windows drawn where the picture's grain leaves the sheet]
-        [--scale .8,1.25] [--hard .5] [--touch 2] [--gap .2] [--circ .2] [--perm 1] [--grey 1] [--val-n 16] [--val-every 1000] [--save 1000] [--workers 4] [--seed 1] [--fixed N: the same N windows for ever]
+        [--scale .8,1.25] [--hard .5] [--touch 2] [--gap .2] [--circ .2] [--perm 1] [--flip 1] [--grey 1] [--val-n 16] [--val-every 1000] [--save 1000] [--workers 4] [--seed 1] [--fixed N: the same N windows for ever]
+        --perm 1 --flip 1: windows are turned and mirrored in all 48 ways; --perm 2: in the 16 that leave the box's first axis (the scroll's) where it is; --perm 0 --flip 0: not at all
         LIST: a box folder a line; or "scr FILE.scr [um [render's options]]": boxes of that scroll at random places, drawn by render (CUBE_RENDER, default out/render) while training:
         [--pool 64] boxes are kept (in CUBE_TMP, 90 MB each), and a new one drawn for every [--fresh 24] windows taken, [--round 8] in one run of render: the first step and the end wait for such a round
         OUT/net.nwc: the weights' running mean, for everything below; last.nwc: to go on from; net.txt: the net's sizes; train.tsv, val.tsv
@@ -185,7 +186,7 @@ static void rdbox(const boxf *b, const char *nm, int k, const int64_t n[3], cons
    pen: a price on each sign while the net has not settled on one. pap, tch, n: for the scores. f, wf (with --way): as q and wq, of the way the fibres run */
 typedef struct { uint8_t *u, *pap, *tch; int8_t *n; float *ms, *t, *w, *tb, *ts, *wb, *q, *wq, *pen, *f, *wf; int8_t *g; } win;   /* g: the grain, to the side n points to; for the scores alone */
 static double SLO = .8, SHI = 1.25, HARD = .5, TOUCH = 2, GAP = .2;
-static int PERM = 1, GREY = 1;
+static int PERM = 1, FLIP = 1, GREY = 1;
 static uint64_t SEED = 1;
 static const int PM[6][3] = {{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}};
 static win walloc(int64_t B)
@@ -665,8 +666,8 @@ static int make(win *w, int q, uint64_t seed, int aug, double conv)
         if (t > bt) bt = t, memcpy(o, c, sizeof o);
     }
     if (PLACE) memcpy(o, PLACE, sizeof o);
-    const int fl = aug ? (int)(rn(&r) & 7) : 0;
-    const int *pm = PM[aug && PERM ? rn(&r) % 6 : 0];   /* window axis i runs along the box's axis pm[i] */
+    const int fl = aug ? (int)(rn(&r) & 7) * FLIP : 0;
+    const int *pm = PM[aug && PERM ? rn(&r) % (PERM == 2 ? 2 : 6) : 0];   /* window axis i runs along the box's axis pm[i] */
     const int64_t e = (int64_t)ceil(ext + 2 * room) + 3;
     int64_t lo[3], lh[3], eh[3], nh[3];
     for (int a = 0; a < 3; a++) {
@@ -1269,7 +1270,7 @@ static int cmd_train(int argc, char **argv)
         const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : nullptr;
         if (!v) die("no value for", a);
         const struct { const char *n; double *d; int64_t *l; int *i; } O[] = {{"--steps", .l = &STEPS}, {"--lr", .d = &lr}, {"--batch", .l = &BATCH}, {"--side", .l = &sd}, {"--w", .i = &WID}, {"--att", .i = &ATT}, {"--cell", .i = &CELL}, {"--bridge", .i = &BRIDGE}, {"--eps", .d = &eps}, {"--way", .d = &WAY}, {"--near", .d = &NEAR}, {"--warp", .d = &WARP}, {"--blurred", .i = &BLUR}, {"--same", .d = &SAME}, {"--qroot", .i = &QROOT}, {"--part", .d = &PART}, {"--real", .i = &RSCAN}, {"--minutes", .d = &mins},
-            {"--warmup", .l = &warm}, {"--hard", .d = &HARD}, {"--touch", .d = &TOUCH}, {"--gap", .d = &GAP}, {"--circ", .d = &CIRC}, {"--whole", .d = &WHOLE}, {"--perm", .i = &PERM}, {"--grey", .i = &GREY}, {"--val-n", .i = &VN}, {"--val-every", .l = &ve},
+            {"--warmup", .l = &warm}, {"--hard", .d = &HARD}, {"--touch", .d = &TOUCH}, {"--gap", .d = &GAP}, {"--circ", .d = &CIRC}, {"--whole", .d = &WHOLE}, {"--perm", .i = &PERM}, {"--flip", .i = &FLIP}, {"--grey", .i = &GREY}, {"--val-n", .i = &VN}, {"--val-every", .l = &ve},
             {"--save", .l = &save}, {"--workers", .i = &nw}, {"--fixed", .i = &FIXED}, {"--pool", .i = &NPOOL}, {"--fresh", .i = &FRESH}, {"--round", .i = &ROUND}, {"--wd", .d = &wd}, {"--ema", .d = &ema}};
         size_t k = 0;
         for (; k < sizeof O / sizeof *O && strcmp(a, O[k].n); k++) ;
@@ -1407,7 +1408,7 @@ static void opts(int argc, char **argv, int i0, int *vn)
     int64_t sd = 192;
     for (int i = i0; i < argc; i += 2) {
         if (i + 1 >= argc) die("no value for", argv[i]);
-        if (!strcmp(argv[i], "--val-n")) *vn = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--real")) RSCAN = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--forbidden")) FORBIDDEN = argv[i + 1]; else if (!strcmp(argv[i], "--hard")) HARD = atof(argv[i + 1]); else if (!strcmp(argv[i], "--side")) sd = atoll(argv[i + 1]); else if (!strcmp(argv[i], "--w")) WID = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--att")) ATT = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--way")) WAY = atof(argv[i + 1]); else if (!strcmp(argv[i], "--blurred")) BLUR = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--near")) NEAR = atof(argv[i + 1]); else if (!strcmp(argv[i], "--warp")) WARP = atof(argv[i + 1]); else if (!strcmp(argv[i], "--same")) SAME = atof(argv[i + 1]); else if (!strcmp(argv[i], "--whole")) WHOLE = atof(argv[i + 1]); else if (!strcmp(argv[i], "--qroot")) QROOT = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--part")) PART = atof(argv[i + 1]); else if (!strcmp(argv[i], "--hard")) HARD = atof(argv[i + 1]); else if (!strcmp(argv[i], "--out")) OUTDIR = argv[i + 1]; else if (!strcmp(argv[i], "--grey")) GREY = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--seed")) SEED = strtoull(argv[i + 1], nullptr, 10); else die("option", argv[i]);
+        if (!strcmp(argv[i], "--val-n")) *vn = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--perm")) PERM = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--flip")) FLIP = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--real")) RSCAN = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--forbidden")) FORBIDDEN = argv[i + 1]; else if (!strcmp(argv[i], "--hard")) HARD = atof(argv[i + 1]); else if (!strcmp(argv[i], "--side")) sd = atoll(argv[i + 1]); else if (!strcmp(argv[i], "--w")) WID = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--att")) ATT = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--way")) WAY = atof(argv[i + 1]); else if (!strcmp(argv[i], "--blurred")) BLUR = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--near")) NEAR = atof(argv[i + 1]); else if (!strcmp(argv[i], "--warp")) WARP = atof(argv[i + 1]); else if (!strcmp(argv[i], "--same")) SAME = atof(argv[i + 1]); else if (!strcmp(argv[i], "--whole")) WHOLE = atof(argv[i + 1]); else if (!strcmp(argv[i], "--qroot")) QROOT = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--part")) PART = atof(argv[i + 1]); else if (!strcmp(argv[i], "--hard")) HARD = atof(argv[i + 1]); else if (!strcmp(argv[i], "--out")) OUTDIR = argv[i + 1]; else if (!strcmp(argv[i], "--grey")) GREY = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--seed")) SEED = strtoull(argv[i + 1], nullptr, 10); else die("option", argv[i]);
     }
     side(sd), asks();
 }
