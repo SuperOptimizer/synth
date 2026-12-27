@@ -380,7 +380,17 @@ over 4.5): how far one way stands out before the two others, 0 to 1; noise that 
 | 19 to 38 um | 0.12 (0.10 to 0.14) | 0.09 | 0.11 (0.10 to 0.13) |
 | over 38 um | 0.13 (0.11 to 0.16) | 0.12 | 0.13 (0.12 to 0.15) |
 
-- *Slits:* .1 to .5 mm long and 10 to 40 um high, along the sheets, more of them here than there; each layer's begin and end at places of their own. None in patches without layers.
+- *Slits,* first drawing (cd03cda, 27 December, 08:17 UTC): .1 to .5 mm long and 10 to 40 um high, in layers of the depth through the whole pack, so at any depth of a sheet. **That was wrong, and the figures above did not see it.** A net reads a slit as the border between two sheets: v3 was wrong on 22 % of solid ways (9 before), and in four of five boxes without the slits on 0 to 2 %. Read twice, 48 voxels apart, it agreed with itself as rarely as on real solid ground (37 % of places differ, real 35), but far more rarely than on real ground of 80 to 95 % papyrus (38 for 22) and on looser (36 for 20).
+- *Slits, now:* where sheets that were pressed together come apart again, along the seam between two turns, within some 18 um of it; short ones, fewer, between a sheet's two layers as well (`slit_in`). Each is a wedge, highest in the middle, that runs out to a point: many of .05 to .2 mm, a few of .1 to .6, in swarms a millimetre wide. None in patches without layers. Of the new dark, 72 % lies in the outer two fifths of a sheet (43 evenly spread).
+  v3 read twice on them, share of steps between two depths that differ by over half a turn (31 boxes, 23 looks; the looks themselves not fitted anew yet):
+
+  | ground | real, 92 boxes | slits at any depth | at the seams | none |
+  |---|---|---|---|---|
+  | over 95 % papyrus | 35 +- 5 | 42 +- 8 | 21 +- 7 | 24 +- 6 |
+  | 80 to 95 % | 22 +- 3 | 38 +- 5 | 20 +- 5 | 28 +- 6 |
+  | looser | 20 +- 3 | 34 +- 5 | 18 +- 5 | 19 +- 6 |
+
+
 - *The dark tail:* what is darker than the middle of pressed ground is put 1 + `press_deep` times as far from it.
 - *Tried and dropped:* more and larger lenses (`press_holes` 5) met the same figures and looked wrong, black round pits where real ground has slits. The figures do not know shapes; **the pictures decided.**
 - *Cracks* across sheets are shut where these are pressed solid: they stood in solid ground as short black strokes, which real scans do not show.
