@@ -304,7 +304,7 @@ static uint8_t *slurp(const char *path, size_t n)
     return b;
 }
 static void spit(const char *path, const void *b, size_t n) { FILE *f = fopen(path, "wb"); if (!f || fwrite(b, 1, n, f) != n || fclose(f)) die("cannot write", path); }
-static int MAPPED;   /* 1: a box's picture is mapped, not read: many boxes, more than the memory holds */
+static int MAPPED;   /* 1: a box's picture is mapped, not read: many boxes, more than the memory holds. 2: so, but the turn is made from ph.f32 where there is no turn.i8 */
 static uint8_t *mapped(const char *path, size_t n)
 {
     const int f = open(path, O_RDONLY);
@@ -339,7 +339,7 @@ static box box_load(const char *dir)
     struct stat sb;
     snprintf(p, sizeof p, "%s/turn.i8", dir);
     if (!stat(p, &sb)) b.t = (int8_t *)(MAPPED ? mapped : slurp)(p, H * TCH);
-    else if (snprintf(p, sizeof p, "%s/ph.f32", dir), !MAPPED && !stat(p, &sb)) {
+    else if (snprintf(p, sizeof p, "%s/ph.f32", dir), MAPPED != 1 && !stat(p, &sb)) {
         float *h = (float *)slurp(p, H * 4);
         b.t = xm(H * TCH);
         for (size_t i = 0; i < H; i++) { const int ok = isfinite(h[i]) != 0; const float a = ok ? (float)(2 * PI) * (h[i] - floorf(h[i])) : 0; b.t[i] = ok ? (int8_t)lrintf(127 * cosf(a)) : 0, b.t[H + i] = ok ? (int8_t)lrintf(127 * sinf(a)) : 0, b.t[2 * H + i] = ok ? 127 : 0; }
@@ -426,7 +426,7 @@ static inline float qg(uint64_t b) { const int i = (int)(b & 4095); return QT[i]
 typedef struct { uint8_t *u; const int8_t *t; int64_t n[3]; int s, c; double air, pap, wt; } vol;   /* t: the turn, as in box; wt: the share of the patches cut from it */
 static struct { vol *v; int n; double tot; } DV;
 static struct { int B, P, codec; double s0, s1, noR, noT; uint64_t seed; } TR;   /* s0, s1: R's blur; noR, noT: the shares of patches without R, without the turn */
-typedef struct { float *x, *c, *w, *e, *t, *rp, *ss, *sc; int64_t step; } batch;
+typedef struct { float *x, *c, *w, *e, *t, *rp, *ss, *sc; int64_t step; int *vol; } batch;   /* vol: if there, which box each sample came from */
 typedef struct { batch *b; } bjob;
 /* The scans on the server are coded with loss in cubes of 16^3, and at the cubes' faces the grey jumps by some 2 more than elsewhere. Voxels on a face do not count in the loss, so the net never learns to
    draw them (a box begins on a face: realbox.py's do) */
@@ -440,6 +440,7 @@ static void sample(void *cx, int64_t i)   /* sample i of a step: a function of (
     int q = 0;
     while (q + 1 < DV.n && (pick -= DV.v[q].wt) > 0) q++;
     const vol *v = &DV.v[q];
+    if (b->vol) b->vol[i] = q;
     int64_t o[3];
     for (int d = 0; d < 3; d++) o[d] = (int64_t)(ru(&r) * (double)(v->n[d] - P + 1));
     const int fz = ru(&r) < .5, fy = ru(&r) < .5, fx = ru(&r) < .5, sw = ru(&r) < .5;   /* mirrored, and y with x; z stays z: scanners and scrolls tell it apart */
@@ -840,6 +841,8 @@ static void told(void)
     const nt_mem_info mi = nt_mem_last();
     printf("device memory %.2f GB\n", (double)(mi.arena + mi.params) / 1e9);
 }
+#include "tune.h"
+
 int main(int argc, char **argv)
 {
     AC = argc, AV = argv;
@@ -847,12 +850,14 @@ int main(int argc, char **argv)
     if (argc < 3) die("train | many | box | coarse | turn | styles | SIMPLEDIR OUTDIR (see the head of src/paint.c)", nullptr);
     setenv("NWC_TUNE", "0", 0), setenv("NWC_SEARCH", "0", 0), setenv("NWC_GEMM", "bf16", 0), setenv("NWC_PREC", "off", 0);
     if (!strcmp(argv[1], "train")) return cmd_train();
+    if (!strcmp(argv[1], "tune")) return cmd_tune();
     if (!strcmp(argv[1], "styles")) {
         fclose(net_head(argv[2]));
         for (int i = 0; i < ST.nk; i++) printf("%s\t%s:%s\tair %.0f papyrus %.0f\n", ST.k[i].nm, ST.s[ST.k[i].s].nm, ST.c[ST.k[i].c].nm, ST.k[i].air, ST.k[i].pap);
         return 0;
     }
     if (argc < 4) die("too few words", nullptr);
+    if (!strcmp(argv[1], "locks")) return cmd_locks(argv[2], argv[3]);
     if (!strcmp(argv[1], "box")) {
         nt_arr *a = nt_arr_open(argv[2]);
         if (!a) die(argv[2], nt_data_error());
