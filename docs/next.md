@@ -695,3 +695,21 @@ The same command goes on to fetch the five real boxes and score all arms and WSM
 **What is likely to hold it back:** real sheets part into strands and ours do not; real scans are coded with loss in cubes of 16^3, whose faces show, and our boxes, painted ones too, have none; the .3 mm between points cannot carry the finest crinkles of real papyrus.
 
 PHerc0332 is not touched in any of this.
+- **Is the net too small or too short?** (27 December 2026, 10:31 UTC; the lines below are written before a box is drawn for it.) Two faults lie on top of each other. Wrong over 120 voxels, equal turns; held back: the old drawing on rolls 203 and 216, which no net learned from; real: the 40 boxes, by both traces:
+
+    | | held back, solid | held back, loose | real, solid |
+    |---|---|---|---|
+    | `blurm-1` | 7.5 +- 1.2 | 4.3 +- 1.0 | 24.8 +- 3.3 |
+    | `pressedm-1` | 8.5 +- 2.1 | 5.6 +- 1.2 | 25.1 +- 3.6 |
+    | `drawnm-1` | 11.5 +- 2.3 | 5.1 +- 1.0 | 25.3 +- 2.9 |
+    | `redrawnm-1` | 17.7 +- 2.6 | 6.0 +- 1.4 | 31.1 +- 3.8 |
+    | WSM v3 | 1.8 +- .7 | 2.6 +- .9 | 1.5 +- .6 |
+
+    *The look* costs our nets 14 to 17 points on real papyrus. *The net* trails v3 even on its own kind. For the second:
+    - **Not too few boxes.** `plain1` (`blurm-1` and 20,000 steps on the new looks) is wrong on 22.1 % of solid and 22.7 of loose ways in 47 boxes it has seen some 200 times (v3 19.0 and 22.8), and on 12.5 and 17.4 in 9 boxes of roll 223, which it never saw (v3 12.5 and 9.8; one roll, 48 solid ways). In loose ground there may be a gap of some points, in solid none.
+    - **It still learns when it ends.** `blurm-1`'s loss in training at 5, 15, 30, 45 and 60 thousand steps: 2.03, 1.56, 1.39, 1.09, .96; on boxes kept back 1.38, .86, .84, .80, .75. All older nets run alike. `plain1`'s on roll 223: .90, .81, .75, .69.
+    - **The rate falls** (a cosine from 2e-4 to 4e-6 over the run), and the largest gain comes as it does.
+    - **Size:** 12.55 million parameters, WSM v3 about 78 million, both read with a window of 192.
+    - **Two runs at the same card time** (coordinator), from random weights, on the same boxes in the new looks with the slits at the seams, the same cosine: `long`, the present net (`--w 32`) for some 3.5 times as many steps as `blurm-1`'s 60,000; `wide`, `--w 64` for as many as fit into the same hours. About $1 each, $2.50 at most in all; the wide one is not cut short.
+    - *Read on* new-look boxes of rolls 223 and 224, about 30, none of which any net learns from; v3 beside them.
+    - **The mark:** one is the way forward if it beats the other there by more than two paired errors, all ways, one sheet over 120 voxels, equal turns. Beating v3 there is the aim, not the test. Then both are read on the 40 real boxes. If width wins, the next is wider still and longer, after asking.
