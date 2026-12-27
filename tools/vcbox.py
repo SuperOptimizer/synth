@@ -1,7 +1,7 @@
 """vcbox.py ZARR LEVEL Z Y X NZ NY NX OUT [--threads N (6)]: a box of a volcomp zarr on dl.ash2txt.org as a small zarr of its own, its 128^3 chunks copied as stored
 (nt_arr reads it; tools/box.sh makes it raw). ZARR: SCROLL/volumes/NAME.zarr under the server's community-uploads/forrest/volcomp. The box is in that level's voxels
 and is widened to whole chunks; OUT/box.txt says where it lies. REFUSED: a box that touches the 3D Ink Detection Prize's reserved regions (the highest-z third of the 13
-Grand Prize volumes and every other scan of those scrolls), PHerc0332 (the test scroll; --test allows it) and the DLS scans of the first five scrolls, but for one: PHerc0172 in its new reconstruction, released for training by the project's owner."""
+Grand Prize volumes, also in their new reconstructions, and every other scan of those scrolls), PHerc0332 (the test scroll; --test allows it) and the DLS scans of the first five scrolls, but for one: PHerc0172 in its new reconstruction, released for training by the project's owner."""
 import json, os, struct, sys, threading, time, urllib.error, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 B = "https://dl.ash2txt.org/community-uploads/forrest/volcomp/"
@@ -9,9 +9,12 @@ B = "https://dl.ash2txt.org/community-uploads/forrest/volcomp/"
 GP = {"PHerc0125": ("20250821151825", 13893), "PHerc0191": ("20250821151635", 12651), "PHerc0211": ("20250821151803", 12944), "PHerc0257": ("20250821151750", 12581), "PHerc0268": ("20251110183117", 9888),
       "PHerc0358": ("20250821151737", 9829), "PHerc0800": ("20250521135224", 16198), "PHerc0813": ("20250821151723", 11328), "PHerc0826": ("20250821151701", 11280), "PHerc1203": ("20250820131727", 12651),
       "PHerc1218": ("20250521120456", 15498), "PHerc1447": ("20250521151220", 16198), "PHerc1545": ("20250821151648", 13974)}
+# the same scans built anew (vctomo, December 2026): their z where the reserved third starts. The old bar carried over by the scan's own registration, less 100 slices; where that is not measured yet, the old bar less 400 (shifts seen: under 40)
+NEW = {"PHerc0125": ("20261223220532", 13828), "PHerc0211": ("20261223201402", 12877), "PHerc0358": ("20261223203033", 9717), "PHerc0813": ("20261223203449", 11254), "PHerc1447": ("20261223155235", 16072),
+       "PHerc0191": ("20261223220531", 12251), "PHerc0257": ("20261223202814", 12181), "PHerc0268": ("20261223214137", 9488), "PHerc1203": ("20261223201356", 12251), "PHerc1218": ("20261223210333", 15098)}
 def allowed(z, lv, z1, test):
     s, v = z.split("/")[0], z.split("/")[-1]
-    if s in GP and (not v.startswith(GP[s][0]) or z1 << lv > GP[s][1]): return "reserved by the prize"
+    if s in GP and not any(v.startswith(g[0] + "-") and z1 << lv <= g[1] for g in (GP[s], NEW.get(s, ("none", 0)))): return "reserved by the prize"
     if s == "PHerc0172" and v.startswith("20261206143101-7.910um-53keV-vctomo"): return None
     if s in ("PHercParis4", "PHercParis3", "PHerc0332", "PHerc1667", "PHerc0172") and not any(k in v for k in ("0.2m-78keV", "0.2m-137keV", "0.2m-59keV", "11.0m-")): return "a DLS scan, or not known to be an ESRF one"
     if s == "PHerc0332" and not test: return "the test scroll"

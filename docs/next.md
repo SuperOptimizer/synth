@@ -39,10 +39,10 @@ the smaller scrolls, which have crushed cleanly; it does not depend on this step
 
 ### 2. The painter
 
-    python3 tools/realbox.py check && python3 tools/realbox.py painter --raw 6 /data/paint $(grep -v '^#' data/painter.tsv | awk '$5 > 8 { print $11 }' | sort -u)
+    python3 tools/realbox.py check && python3 tools/realbox.py painter --best 9 /data/paint $(grep -v '^#' data/painter.tsv | awk '$5 > 8 { print $11 }' | sort -u)
     out/paint train --list data/painter.tsv --data /data/paint --out /data/painter --codec 1 --patch 96 --batch 8 --steps 40000 --lr 2e-4 --warm 1000 --save 1000 --threads 8
 
-`--raw`: the organisers' own scan (every box of the list is open there), not the volcomp copies, which lose detail under some 4 voxels at their quality of 8. Raw scans have no coder's faces (steps at 16^3 faces are 1.00 of the others), so `--codec 1` counts every voxel.
+`--best`: the organisers' own scan where it is open, else a volcomp copy of q 2 or finer (the new reconstructions), never one of q 8, which has lost its detail under some 4 voxels. Raw scans have no coder's faces (steps at 16^3 faces are 1.00 of the others), so `--codec 1` counts every voxel.
 
 **Stop when** the loss is not under .4 by step 5,000 (the trial had .25 after 6,000 smaller steps), is not a number, or the mean over 2,000 steps has not fallen for 10,000. At steps 10,000 and 40,000 paint 24 boxes of a crushed scroll: `make.sh` with `NET`, step 3's command with one seed.
 **It is good enough when** at least 9 of 10 boxes pass the check, and `paintcheck.py like` tells painted from real boxes less surely than simple ones by more than .05 of AUC (now: .992 against .999). If the first fails, `--rs 1.2`, and if that fails too, the painted arm is left out. If only the second fails,

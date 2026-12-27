@@ -15,10 +15,12 @@ for a, b, packs in ((0, 0, 1), (20, 40, 1), (0, 60, 2), (-30, 30, 2), (10, 100, 
     f = 60 + 100 * ((np.where(x < m, q(a), q(b)) / .157) % 1 < .68) + g.normal(0, 8, x.shape); v = dict(zip(K.KEYS, K.layers(np.where(np.hypot(x - m, y - m) < m * .9, f, 60).clip(1, 255).astype("u1")[None], um, "")[0])); got = round(v["packs"] * v["mm2"] / 100)
     print(f"  {a} and {b} degrees: {got} packs, turn {v['"'jump'"']:.0f}, crease {v['"'crease'"'] * v['"'mm2'"'] / 100:.1f} mm"); assert got == packs and (packs == 1 or abs(v["jump"] - (b - a)) < 6 and abs(v["crease"] * v["mm2"] / 100 / .785 - 17.4) < 2)'
 t "the lists of real boxes" "$PY" tools/realbox.py check
+t "an old box found again in a new reconstruction" "$PY" -W ignore tests/newscan_check.py "$O/new"
+t "cubes of turns joined into one field" "$PY" -W ignore tests/turnjoin_check.py "$O/join"
 t "reserved scans are refused" "$PY" -c '
-import sys; sys.path.insert(0, "tools"); from vcbox import allowed, GP   # the rule alone: nothing is fetched
+import sys; sys.path.insert(0, "tools"); from vcbox import allowed, GP, NEW   # the rule alone: nothing is fetched
 v = lambda s, u: f"{s}/volumes/{u}-masked.zarr"; bad = 0
-no = [(v(s, g[0] + "-x"), 0, g[1] + 1) for s, g in GP.items()] + [(v(s, g[0] + "-x"), 2, g[1] // 4 + 1) for s, g in GP.items()] + [(v(s, "19990101000000-x"), 0, 128) for s in GP] + [(v("PHerc0332", "20251211183505-2.399um-0.2m-78keV"), 0, 128), (v("PHerc0172", "20241024131838-7.910um-53keV"), 0, 128)]
+no = [(v(s, g[0] + "-x"), 0, g[1] + 1) for s, g in GP.items()] + [(v(s, g[0] + "-x"), 2, g[1] // 4 + 1) for s, g in GP.items()] + [(v(s, "19990101000000-x"), 0, 128) for s in GP] + [(v(s, g[0] + "-x"), 0, g[1] + 1) for s, g in NEW.items()] + [(v(s, g[0] + "-x"), 2, g[1] // 4 + 1) for s, g in NEW.items()] + [(v(s, g[0] + "0-x"), 0, 128) for s, g in NEW.items()] + [(v("PHerc0332", "20251211183505-2.399um-0.2m-78keV"), 0, 128), (v("PHerc0172", "20241024131838-7.910um-53keV"), 0, 128)]
 for a in no:
     if not allowed(*a, False): bad = 1; print("  NOT REFUSED", *a)
 print(f"  {len(no)} places of {len(GP)} prize scrolls, the test scroll and a DLS scan"); sys.exit(bad)'
