@@ -561,6 +561,31 @@ At blur 2 it is mostly the drawing; at blur 5 mostly the painter's hand, in soli
 
 It paints too soft, the more so the wider the blur, and longer training mends that only slowly. The dark places are there in number, but too shallow.
 
+*The new looks, and the painter at step 45,000* (27 December, 11:40 UTC). Set B drawn anew (cd03cda: looks fitted to the new reconstructions, slits in solid ground), painted at a blur of 3 voxels; 62 boxes against 85 real ones of the same scans, 32 and 41 of them in the two parts judged; fresh critics, 7000 steps, parts 0 and 1, all four done learning:
+
+| | solid | layered | all | the old set, all |
+|---|---|---|---|---|
+| plain drawing | .979 +- .013 | .973 +- .011 | .969 +- .012 | .986 (parts 0 and 1) |
+| painted | .883 +- .034 | .934 +- .013 | **.920 +- .017** | .970 (blur 5, step 17,000, three parts) |
+| painted less plain | -.096 +- .034 | -.040 +- .014 | **-.049 +- .016** | |
+
+For the first time the painter helps by about three errors. Looks, painter and blur changed together, so what each of them did cannot be told apart here. The copies at the same blur have .736, so a drawing without fault would still be told from real with this painter.
+
+What is left, by the covers (part 1, all places; an order, not amounts):
+
+| covered | plain drawing | painted |
+|---|---|---|
+| nothing | .973 | .932 |
+| grain | .695 | .819 |
+| faces | .946 | .859 |
+| pores | .938 | .873 |
+| strength by wave | .966 | .928 |
+| air | .972 | .919 |
+
+And by `tools/ground.py` (29 looks): dark places inside sheets real 8.1 %, drawn 6.1 % (before 2.2 %), painted 5.4 %; middle grey 1.08, 1.06 (before 1.28), 1.05; power in solid ground between 16 and 3 voxels .87 to 1.07 of real in the drawing, .67 to .87 painted.
+
+*So nothing is tuned for now.* The locks hold the painter to what the drawing gives it, and both the drawing and the painter still have faults that can be named and mended directly: dark places in the drawing, softness in the painter. `paint tune` is built and its planted faults are caught (`tests/tune.sh`), it waits for the day when no such list is left. The one trial of it, on the first painter, made things worse.
+
 *The decision over all this is not the critic's:* a winding net trained on painted against plain drawings, judged on real boxes. Boxes can fail the critic and still teach well.
 
 ### The plan it came from (26 December 2026)
