@@ -19,6 +19,10 @@ echo $T/name > $T/l; no "a real scroll's name" "real scroll"
 echo $T/real > $T/l; no "a box that says it is real" "real scan"
 echo $T/nolabel > $T/l; no "a box without turns" "exact labels"
 sed -i 's/^checked .*/checked ok/' $T/painted/box.txt; echo $T/painted > $T/l; out/cube dump $T/l $T/d 1 --side 64 > /dev/null || fail "a painted box that passed is refused"
+# a box of a real scan, let in by --real 1 and the file of forbidden places: the drawn box's own windows, with its labels where they are known; behind a bar, of a scan nobody has looked at, or without the file: refused. Shares of a list
+R=$T/real24; mkdir -p $R; cp -r $T/a $R/a; "$P" tests/realcube_check.py make $R; echo $R/a > $T/la; echo $R/r > $T/lr; out/cube dump $T/la $R/da 6 --side 64 --hard 0 > /dev/null; out/cube dump $T/lr $R/dr 6 --side 64 --hard 0 --real 1 --forbidden $R/ok.tsv > /dev/null; "$P" tests/realcube_check.py say $R
+for k in "bar a test's bar" "new nobody has looked at" "none is not there"; do out/cube dump $T/lr $T/d 1 --side 64 --real 1 --forbidden $R/${k%% *}.tsv > $T/no.log 2>&1 && fail "a real box is let in: $k"; grep -q "${k#* }" $T/no.log || fail "refused for another reason than: $k"; done
+echo "looks none" >> $R/a/box.txt; printf 'share .75\n%s\nshare .25\n%s\n' $R/a $R/r > $T/ls; out/cube dump $T/ls $T/d 40 --side 64 --hard 0 --real 1 --forbidden $R/ok.tsv | awk '/^window/ { n++; r += $4 < .5 } END { print "shares: " r " of " n " windows from the last quarter"; exit !(n == 40 && r > 3 && r < 18) }' || fail "the shares of a list"
 # 2. windows as training sees them: turned, scaled, still the truth (the turn grows by one from sheet to sheet along the normal), the same again for the same seed; boxes with the winding's start line in them
 printf '%s\n' $T/a $T/b > $T/l; echo $T/v > $T/vl
 out/cube dump $T/l $T/d1 6 --side 64 > $T/d1.log; out/cube dump $T/l $T/d2 6 --side 64 > /dev/null; diff -r $T/d1 $T/d2 || fail "not the same windows again"

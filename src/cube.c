@@ -34,7 +34,10 @@
    net has over half a turn apart; and how far its errors are the grain's own ("follows the grain": 0 the sheet, 1 the grain, +- over windows), if the windows have places where the two part.
    --same K: the loss asks hardly at all whether two far places lie in one sheet (12 % of the weight at 80 voxels): this makes such pairs count K times. --qroot 1: 7 degrees off cost next to nothing as a square. --part P: that share of windows
    is the best of four places by part.u8 (`cube part` first).
-   The nets of this program never see a real scan while they learn: a box without a synthetic scroll's name, its seed and its exact turns is refused. */
+   Without --real the nets of this program never see a real scan while they learn: a box without a synthetic scroll's name, its seed and its exact turns is refused.
+   --real 1 --forbidden FILE (docs/next.md, "the same real boxes at 9.6 um"): boxes of real scans may stand in LIST: box.txt with `real SCROLL/SCAN`, `at`, `n`, `step`, ct.u8, ph.i16 (the turn x 512 at half resolution, running on through the
+   box, -32768: not known), m.u8, see.u8. Every box, drawn ones too, is asked about in the file of forbidden places (src/forbid.h) before anything is read.
+   A line `share X` in LIST: of the windows a part in proportion to X is drawn from the boxes after it, up to the next such line. */
 #include <math.h>
 #include <pthread.h>
 #include <stdarg.h>
@@ -49,6 +52,7 @@
 #include "nt_data.h"
 #include "nt.h"
 #include "scroll.h"
+#include "forbid.h"
 
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec + (double)t.tv_nsec * 1e-9; }
 static _Noreturn void die(const char *m, const char *a) { fflush(stdout), fprintf(stderr, "cube: %s %s\n", m, a ? a : ""); exit(1); }
@@ -70,21 +74,34 @@ static int WID = 32, ATT = 6, CELL = 16, BRIDGE;   /* BRIDGE 1: what comes up fr
 static void side(int64_t s) { if (s < 32 || s % 16 || s > 512) die("--side: a multiple of 16, 32 to 512", nullptr); S = s, H = s / 2, H3 = H * H * H, S3 = S * S * S; }
 
 /* ---- boxes ---- */
-typedef struct { char path[900], opt[256]; int64_t n[3]; double um, lo[3], hi[3]; int scr; } boxf;
+typedef struct { char path[900], opt[256]; int64_t n[3]; double um, lo[3], hi[3]; int scr, real, kind; } boxf;   /* kind: which `share` of the list it belongs to */
+static const char *FORBIDDEN;
+static int RSCAN;   /* --real 1: boxes of real scans may be in the lists; every box is asked about in the file of forbidden places first */
+enum { MAXKIND = 8 };
+static struct { double p; int from, n; } KIND[MAXKIND];   /* the training list's shares, if it has any: how much, its first box, how many */
+static int NKIND;
 static boxf *BL[2];
 static int NB[2];
 /* a box's text; the reason it is refused, or null */
 static const char *boxtxt(boxf *b, int q)
 {
-    char p[1200], l[600], name[300] = "";
+    char p[1200], l[600], name[300] = "", txt[4096] = "";
     snprintf(p, sizeof p, "%s/box.txt", b->path);
     FILE *f = fopen(p, "r");
     if (!f) return "has no box.txt";
     long long n[3] = {0}, s = -1;
     int real = 0, painted = 0, passed = 0;
     while (fgets(l, sizeof l, f)) sscanf(l, "um %lf", &b->um), sscanf(l, "n %lld %lld %lld", n, n + 1, n + 2), sscanf(l, "scroll %299s", name), sscanf(l, "seed %lld", &s), real |= !strncmp(l, "real", 4), painted |= !strncmp(l, "painted", 7), passed |= !strncmp(l, "checked ok", 10);
-    fclose(f);
-    if (real) return "is of a real scan";
+    rewind(f), txt[fread(txt, 1, sizeof txt - 1, f)] = 0, fclose(f);
+    if (real && !RSCAN) return "is of a real scan";
+    if (RSCAN) { const char *why = fb_text("wind", txt); if (!why && strstr(txt, "\nplace v3")) why = fb_text("v3", txt); if (why) return why; }
+    if (real) {   /* its labels are few and compact: the turn x 512 (-32768: not known), papyrus, and how sure */
+        static const struct { const char *nm; int num, den; } R[] = {{"ct.u8", 1, 1}, {"ph.i16", 2, 8}, {"m.u8", 1, 8}, {"see.u8", 1, 8}};
+        if (BLUR || PART > 0 || WAY > 0) return "is of a real scan, which has nothing for --blurred, --part or --way";
+        for (int a = 0; a < 3; a++) { b->n[a] = n[a]; if (n[a] < 32 || n[a] % 2) return "has no size, or an odd one"; }
+        for (int i = 0; i < 4; i++) { struct stat sb; snprintf(p, sizeof p, "%s/%s", b->path, R[i].nm); if (stat(p, &sb) || sb.st_size != n[0] * n[1] * n[2] / R[i].den * R[i].num) return "lacks a file, or its size is wrong"; }
+        return b->real = 1, nullptr;
+    }
     if (painted && !passed) return "is painted and has not passed tools/paintcheck.py check";
     if (!*name || s < 0) return "has no `scroll` and `seed` line of ours: not a synthetic box";
     if (!strncasecmp(name, "pherc", 5) || !strncasecmp(name, "paris", 5) || strcasestr(name, "scan")) return "carries a real scroll's name";
@@ -113,6 +130,7 @@ static const char *boxtxt(boxf *b, int q)
     }
     return nullptr;
 }
+static void asks(void) { const char *f = FORBIDDEN ? FORBIDDEN : getenv("FORBIDDEN"), *why = RSCAN ? fb_load(f) : nullptr; if (why) die(why, f); }
 static void load_list(const char *list, int q)
 {
     FILE *f = fopen(list, "r");
@@ -121,6 +139,11 @@ static void load_list(const char *list, int q)
     while (fgets(l, sizeof l, f)) {
         l[strcspn(l, "\r\n")] = 0;
         if (!*l || *l == '#') continue;
+        if (!strncmp(l, "share ", 6)) {
+            if (q || NKIND == MAXKIND || (!NKIND && NB[0]) || (KIND[NKIND].p = atof(l + 6)) <= 0) die("LIST: shares are for training, before the first box, 8 at most:", l);
+            KIND[NKIND++].from = NB[0];
+            continue;
+        }
         BL[q] = realloc(BL[q], sizeof(boxf) * (size_t)(NB[q] + 1));
         boxf *b = &BL[q][NB[q]++];
         memset(b, 0, sizeof *b);
@@ -139,6 +162,7 @@ static void load_list(const char *list, int q)
     }
     fclose(f);
     if (!NB[q]) die("no boxes in", list);
+    for (int k = 0; k < NKIND && !q; k++) if ((KIND[k].n = (k + 1 < NKIND ? KIND[k + 1].from : NB[0]) - KIND[k].from) < 1) die("a share without a box in", list);
 }
 static void rdbox(const boxf *b, const char *nm, int k, const int64_t n[3], const int64_t o[3], const int64_t e[3], void *dst)
 {
@@ -571,11 +595,44 @@ static void bending(bend *b, uint64_t r, const int8_t *nv, const uint8_t *mk, si
         b->g[3 * i + a] = (b->f[i1] - b->f[i0]) / (float)(4 * ((i1 - i0) / e[a]));
     }
 }
+/* a real box's labels as a drawn one's. T: the turn where it is known; ph: the same and, for reading between cells, carried on by its slope one cell into the unknown; the normals are the slope, where the turn is known on some side along every axis */
+static void rdreal(const boxf *b, const int64_t n[3], const int64_t o[3], const int64_t e[3], float *ph, float *T, int8_t *nv)
+{
+    const int64_t N = e[0] * e[1] * e[2], st[3] = {e[1] * e[2], e[2], 1};
+    int16_t *k = xm(2 * (size_t)N);
+    float *sl = xm(12 * (size_t)N);   /* turns x 512 a cell; not known: the first is NaN */
+    rdbox(b, "ph.i16", 2, n, o, e, k);
+    for (int64_t i = 0; i < N; i++) ph[i] = T[i] = k[i] == -32768 ? NAN : (float)k[i] / 512;
+    for (int64_t i = 0; i < N; i++) {
+        const int64_t c[3] = {i / st[0], i / e[2] % e[1], i % e[2]};
+        float g[3] = {0}, l = 0;
+        int ok = k[i] != -32768;
+        for (int a = 0; a < 3 && ok; a++) {
+            const int64_t p = c[a] + 1 < e[a] && k[i + st[a]] != -32768 && abs(k[i + st[a]] - k[i]) < 256 ? i + st[a] : i, m = c[a] && k[i - st[a]] != -32768 && abs(k[i - st[a]] - k[i]) < 256 ? i - st[a] : i;
+            if (p == m) ok = 0; else g[a] = (float)(k[p] - k[m]) / (float)(p - m == st[a] ? 1 : 2);
+        }
+        l = sqrtf(g[0] * g[0] + g[1] * g[1] + g[2] * g[2]);
+        for (int a = 0; a < 3; a++) sl[3 * i + a] = ok ? g[a] : NAN, nv[3 * i + a] = ok && l > 5 ? (int8_t)lrintf(127 * g[a] / l) : 0;   /* (under a hundredth of a turn a cell it points nowhere) */
+    }
+    for (int64_t i = 0; i < N; i++) {
+        if (k[i] != -32768) continue;
+        const int64_t c[3] = {i / st[0], i / e[2] % e[1], i % e[2]};
+        float s = 0;
+        int m = 0;
+        for (int64_t z = c[0] ? -1 : 0; z <= (c[0] + 1 < e[0]); z++) for (int64_t y = c[1] ? -1 : 0; y <= (c[1] + 1 < e[1]); y++) for (int64_t x = c[2] ? -1 : 0; x <= (c[2] + 1 < e[2]); x++) {
+            const int64_t j = i + z * st[0] + y * st[1] + x;
+            if (k[j] != -32768 && !isn(sl[3 * j])) s += (float)k[j] - (float)z * sl[3 * j] - (float)y * sl[3 * j + 1] - (float)x * sl[3 * j + 2], m++;
+        }
+        if (m) ph[i] = s / (float)m / 512;
+    }
+    free(k), free(sl);
+}
 static int make(win *w, int q, uint64_t seed, int aug, double conv)
 {
     uint64_t r = seed;
     const int wp = aug && WARP > 0;
-    const int line = (int)(rn(&r) % (uint64_t)NB[q]);
+    int line = (int)(rn(&r) % (uint64_t)NB[q]);
+    if (NKIND && !q) { double s = 0, u; int k = 0; for (int i = 0; i < NKIND; i++) s += KIND[i].p; u = ru(&r) * s; while (k + 1 < NKIND && (u -= KIND[k].p) >= 0) k++; line = KIND[k].from + (int)(rn(&r) % (uint64_t)KIND[k].n); }
     const boxf *b = &BL[q][line];
     boxf tmp;
     int held = -1;
@@ -588,7 +645,7 @@ static int make(win *w, int q, uint64_t seed, int aug, double conv)
     double o[3] = {0}, bt = -1;
     uint64_t rp = seed ^ 0x70617274ull;
     const int off = aug && PART > 0 && ru(&rp) < PART;   /* where the grain leaves the sheet, not where sheets touch */
-    for (int k = 0, nt = (ru(&r) < HARD) | off ? 4 : 1; k < nt; k++) {
+    for (int k = 0, nt = (ru(&r) < HARD && !b->real) | off ? 4 : 1; k < nt; k++) {
         double c[3];
         for (int a = 0; a < 3; a++) c[a] = 1 + room + ru(&r) * ((double)b->n[a] - ext - 3 - 2 * room);
         const double t = nt > 1 ? off ? parting(b, c, ext) : touching(b, c, ext) : 0;
@@ -613,8 +670,8 @@ static int make(win *w, int q, uint64_t seed, int aug, double conv)
     char cn[24] = "ct.u8";
     uint64_t rb = seed ^ 0x626c7572ull;   /* (numbers of its own: the rest of the window stays as it is without --blurred) */
     if (aug && BLUR > 0 && !b->scr && held < 0 && rn(&rb) & 1) snprintf(cn, sizeof cn, "ct.%d.u8", 1 + (int)(rn(&rb) % (uint64_t)BLUR));
-    rdbox(b, cn, 1, b->n, lo, ec, ct), rdbox(b, "ph.f32", 4, nh, lh, eh, ph), rdbox(b, "T.f32", 4, nh, lh, eh, T);
-    rdbox(b, "m.u8", 1, nh, lh, eh, mk), rdbox(b, "see.u8", 1, nh, lh, eh, see), rdbox(b, "n.i8", 3, nh, lh, eh, nv);
+    rdbox(b, cn, 1, b->n, lo, ec, ct), rdbox(b, "m.u8", 1, nh, lh, eh, mk), rdbox(b, "see.u8", 1, nh, lh, eh, see);
+    if (b->real) rdreal(b, nh, lh, eh, ph, T, nv); else rdbox(b, "ph.f32", 4, nh, lh, eh, ph), rdbox(b, "T.f32", 4, nh, lh, eh, T), rdbox(b, "n.i8", 3, nh, lh, eh, nv);
     pool_give(held);
     int rc = runon(ph, T, eh);
     int64_t np = 0;
@@ -719,7 +776,7 @@ static int make(win *w, int q, uint64_t seed, int aug, double conv)
                 const double p = (POS(a, 2 * (double)c[a] + .5) + (wp ? bd.N[d] * df : 0) - .5) / 2 - (double)lh[d];
                 j += (int64_t)fmin(fmax(rint(p), 0), (double)eh[d] - 1) * hs[d], g0[d] = (int64_t)fmin(fmax(floor(p), 0), (double)eh[d] - 2), f[d] = (float)fmin(fmax(p - (double)g0[d], 0), 1);
             }
-            const float v0 = ph[j];
+            const float v0 = b->real ? T[j] : ph[j];   /* (runon has moved a drawn box's ph) */
             float v = 0;
             int ok = !isn(v0);
             for (int k = 0; k < 8 && ok; k++) {
@@ -1179,7 +1236,7 @@ static int cmd_train(int argc, char **argv)
     for (int i = 4; i < argc; i += 2) {
         const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : nullptr;
         if (!v) die("no value for", a);
-        const struct { const char *n; double *d; int64_t *l; int *i; } O[] = {{"--steps", .l = &STEPS}, {"--lr", .d = &lr}, {"--batch", .l = &BATCH}, {"--side", .l = &sd}, {"--w", .i = &WID}, {"--att", .i = &ATT}, {"--cell", .i = &CELL}, {"--bridge", .i = &BRIDGE}, {"--eps", .d = &eps}, {"--way", .d = &WAY}, {"--near", .d = &NEAR}, {"--warp", .d = &WARP}, {"--blurred", .i = &BLUR}, {"--same", .d = &SAME}, {"--qroot", .i = &QROOT}, {"--part", .d = &PART}, {"--minutes", .d = &mins},
+        const struct { const char *n; double *d; int64_t *l; int *i; } O[] = {{"--steps", .l = &STEPS}, {"--lr", .d = &lr}, {"--batch", .l = &BATCH}, {"--side", .l = &sd}, {"--w", .i = &WID}, {"--att", .i = &ATT}, {"--cell", .i = &CELL}, {"--bridge", .i = &BRIDGE}, {"--eps", .d = &eps}, {"--way", .d = &WAY}, {"--near", .d = &NEAR}, {"--warp", .d = &WARP}, {"--blurred", .i = &BLUR}, {"--same", .d = &SAME}, {"--qroot", .i = &QROOT}, {"--part", .d = &PART}, {"--real", .i = &RSCAN}, {"--minutes", .d = &mins},
             {"--warmup", .l = &warm}, {"--hard", .d = &HARD}, {"--touch", .d = &TOUCH}, {"--gap", .d = &GAP}, {"--circ", .d = &CIRC}, {"--perm", .i = &PERM}, {"--grey", .i = &GREY}, {"--val-n", .i = &VN}, {"--val-every", .l = &ve},
             {"--save", .l = &save}, {"--workers", .i = &nw}, {"--fixed", .i = &FIXED}, {"--pool", .i = &NPOOL}, {"--fresh", .i = &FRESH}, {"--round", .i = &ROUND}, {"--wd", .d = &wd}, {"--ema", .d = &ema}};
         size_t k = 0;
@@ -1187,13 +1244,14 @@ static int cmd_train(int argc, char **argv)
         if (k < sizeof O / sizeof *O) { if (O[k].d) *O[k].d = atof(v); if (O[k].l) *O[k].l = atoll(v); if (O[k].i) *O[k].i = atoi(v); }
         else if (!strcmp(a, "--val")) vl = v;
         else if (!strcmp(a, "--from")) from = v;
+        else if (!strcmp(a, "--forbidden")) FORBIDDEN = v;
         else if (!strcmp(a, "--seed")) SEED = strtoull(v, nullptr, 10);
         else if (strcmp(a, "--scale") || sscanf(v, "%lf,%lf", &SLO, &SHI) != 2 || SLO <= 0 || SHI < SLO) die("option", a);
     }
     side(sd);
     if (WID % 8 || WID < 8 || BATCH < 1 || BATCH > 16 || nw < 1 || STEPS < 1 || save < 1 || ve < 1) die("bad settings", nullptr);
     const double t00 = now();
-    load_list(argv[2], 0);
+    asks(), load_list(argv[2], 0);
     if (CELL != 16 && CELL != 8) die("--cell: 16 or 8", nullptr);
     if (vl) load_list(vl, 1); else VN = 0;
     mkdir(out, 0755);
@@ -1315,9 +1373,9 @@ static void opts(int argc, char **argv, int i0, int *vn)
     int64_t sd = 192;
     for (int i = i0; i < argc; i += 2) {
         if (i + 1 >= argc) die("no value for", argv[i]);
-        if (!strcmp(argv[i], "--val-n")) *vn = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--side")) sd = atoll(argv[i + 1]); else if (!strcmp(argv[i], "--w")) WID = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--att")) ATT = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--way")) WAY = atof(argv[i + 1]); else if (!strcmp(argv[i], "--blurred")) BLUR = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--near")) NEAR = atof(argv[i + 1]); else if (!strcmp(argv[i], "--warp")) WARP = atof(argv[i + 1]); else if (!strcmp(argv[i], "--same")) SAME = atof(argv[i + 1]); else if (!strcmp(argv[i], "--qroot")) QROOT = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--part")) PART = atof(argv[i + 1]); else if (!strcmp(argv[i], "--hard")) HARD = atof(argv[i + 1]); else if (!strcmp(argv[i], "--out")) OUTDIR = argv[i + 1]; else if (!strcmp(argv[i], "--grey")) GREY = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--seed")) SEED = strtoull(argv[i + 1], nullptr, 10); else die("option", argv[i]);
+        if (!strcmp(argv[i], "--val-n")) *vn = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--real")) RSCAN = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--forbidden")) FORBIDDEN = argv[i + 1]; else if (!strcmp(argv[i], "--hard")) HARD = atof(argv[i + 1]); else if (!strcmp(argv[i], "--side")) sd = atoll(argv[i + 1]); else if (!strcmp(argv[i], "--w")) WID = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--att")) ATT = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--way")) WAY = atof(argv[i + 1]); else if (!strcmp(argv[i], "--blurred")) BLUR = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--near")) NEAR = atof(argv[i + 1]); else if (!strcmp(argv[i], "--warp")) WARP = atof(argv[i + 1]); else if (!strcmp(argv[i], "--same")) SAME = atof(argv[i + 1]); else if (!strcmp(argv[i], "--qroot")) QROOT = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--part")) PART = atof(argv[i + 1]); else if (!strcmp(argv[i], "--hard")) HARD = atof(argv[i + 1]); else if (!strcmp(argv[i], "--out")) OUTDIR = argv[i + 1]; else if (!strcmp(argv[i], "--grey")) GREY = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--seed")) SEED = strtoull(argv[i + 1], nullptr, 10); else die("option", argv[i]);
     }
-    side(sd);
+    side(sd), asks();
 }
 static void ready(const char *ckpt)   /* the net built and loaded */
 {
