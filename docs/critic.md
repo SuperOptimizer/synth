@@ -530,14 +530,18 @@ So these critics hold on to the detail inside sheets between about 1.5 and 6 vox
 
 *Dark places inside sheets* (under half way to papyrus after a blur of .7 voxels, more than 3 voxels inside what is papyrus once gaps of up to about 4 voxels are closed; so narrow gaps between pressed sheets count too): real 8.1 %, drawn 2.2 %, painted 4.4 %, medians of 30 looks. The drawing has fewer than the real boxes in all 30, the painted boxes in 28.
 
-*Whose hand is it? The answer so far* (27 December, 09:15 UTC). Real judging boxes painted anew from their own blurred picture by the painter of step 45,000 (91 boxes a blur; nothing of the original is left below about 4 voxels at blur 2 and below about 6 at blur 4):
+*Whose hand is it? The answer* (27 December, 10:15 UTC). Real judging boxes painted anew from their own blurred picture by the painter of step 45,000 (91 boxes a blur; little of the original is left below about 4 voxels at blur 2, likeness .10 and less, and below about 6 at blur 4):
 
-| fresh critics, 7000 steps, part 1 | solid | layered | all | |
-|---|---|---|---|---|
-| copies at blur 2 | .565 +- .051 | .595 +- .016 | .591 +- .015 | not done learning: rose by .027 |
-| copies at blur 4 | .704 +- .035 | .846 +- .021 | .826 +- .024 | done |
+| critics of 7000 steps, all places | part 1 | part 0 | mean |
+|---|---|---|---|
+| copies at blur 2, critics from scratch | .591 | .598 | .594 +- .017 |
+| copies at blur 2, the critics that had learned at blur 3 | .761 | .645 | **.703** |
+| copies at blur 3 | .807 | .664 | **.736 +- .014** |
+| copies at blur 4 | .826 +- .024 | | |
 
-Blur 4 lies between the two marks. To see how much of the painted *drawings'* score is the painter's, the same critics have to judge drawings and copies by the same painter; those of step 17,000, part 1, all places (solid):
+No blur passes, none is told apart at .90: between the two marks, so both lists are made. *The .594 at blur 2 is no pass*, though it lies under .60: those critics had never found the painter's hand. (Written down before the check: over .65 by critics that know it from blur 3, and the pass is void.) The mark for unfinished critics did not see it, since a critic that never starts does not rise either. Where the two kinds lie this close, a score from scratch is only the least that can be told, those at blur 3 and 4 included; let a critic begin from one that knows the difference.
+
+To see how much of the painted *drawings'* score is the painter's, the same critics have to judge drawings and copies by the same painter; those of step 17,000, part 1, all places (solid):
 
 | | painted drawings | copies, step 17,000 | copies, step 45,000 |
 |---|---|---|---|
