@@ -82,4 +82,5 @@ grep -q '^painted one 7' "$T/p1/box.txt"; $C seam "$T/p1" "$T/p3" 38; ok "same s
 no $P "$T/a" "$T/p6" --net "$T/net/painter.net" --style nobody; ok "an unknown style is refused"
 $P "$T/e" "$T/p7" $use --style one --seed 7 --rs 0 --order 2 --gt 1.5; $P "$T/e" "$T/p8" $use --style one --seed 7 --rs 0 --turn 0; no cmp "$T/p7/ct.u8" "$T/p8/ct.u8"; no $P "$T/ar" "$T/p9" --net "$T/net/none.net"; ok "painted from the turn alone, and it is heard"
 "$PY" tools/paintsame.py selftest; ok "a gap filled and a sheet emptied are found, a box as it should be passes"
+"$PY" tools/twice.py selftest; ok "two readings of one box: another sign and zero are no difference, a turn too many is"
 echo "paint: all $n passed"

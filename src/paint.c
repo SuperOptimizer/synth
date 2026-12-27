@@ -1,7 +1,7 @@
 /* paint.c: the look of real CT on a simple render, without moving a sheet (docs/painter.md).
 
      paint train --list data/painter.tsv --data DIR --out DIR [--ranks 9 --um LO,HI --codec 16 --steps N --batch B --patch P --width W --lr X --save N --threads N --warm N --stop MIN --until STEP
-                 --smin 1.2 --smax 10 --noR .125 --noT .25 --grain G: every fourth patch at noises about G, 1.2 for waves of 2.5 to 7 voxels]
+                 --smin 1.2 --smax 10 --noR .125 --noT .25 --grain G: every fourth patch at noises about G, 1.2 for waves of 2.5 to 7 voxels --skip SCROLL,..: no patch of these any more; they keep their numbers, so that a training can go on]
      paint SIMPLEDIR OUTDIR --net FILE --style STYLE [--seed N: else the scroll's own] [--steps 16 --order 2|1 --tile P --batch B --whole 1 --grey AIR,PAP --rs S --rk K --rn N --turn 0|1 --gt G --labels 0|1]
      paint many JOBS.txt --net FILE ..        a line a box: SIMPLEDIR OUTDIR STYLE SEED (one start for all of them)
      paint box ZARR OUTDIR [--um U --org Z,Y,X --n NZ,NY,NX --name NAME]   a piece of real CT as a box; it gets no `scroll` line, so that the unrolling nets' loader refuses it
@@ -602,6 +602,12 @@ static const char *barred(const char *scroll, const char *volume, long long z1)
     }
     return known ? "another scan of a Grand Prize scroll" : nullptr;
 }
+static int inlist(const char *l, const char *w)   /* is w one of l's names, which commas part? */
+{
+    const size_t n = strlen(w);
+    for (const char *p = l; p; p = strchr(p, ','), p = p ? p + 1 : p) if (!strncmp(p, w, n) && (!p[n] || p[n] == ',')) return 1;
+    return 0;
+}
 static void list_load(const char *path, const char *data)   /* data/painter.tsv: tab separated, a line of column names first */
 {
     static const char *const want[] = {"rank", "scroll", "volume", "level", "um", "style"};
@@ -614,7 +620,8 @@ static void list_load(const char *path, const char *data)   /* data/painter.tsv:
     if (us) sscanf(us, "%lf,%lf", um, um + 1);
     if (!f) die("no list", path);
     int64_t (*hist)[256] = calloc(256, sizeof *hist);
-    int *vk = nullptr, gone = 0, turns = 0;
+    int *vk = nullptr, gone = 0, turns = 0, left = 0;
+    const char *skip = opt("--skip", nullptr);
     while (fgets(l, sizeof l, f)) {
         if (l[0] == '#' || l[0] == '\n' || l[0] == '\r') continue;
         char *col[64]; int n = 0;
@@ -652,11 +659,13 @@ static void list_load(const char *path, const char *data)   /* data/painter.tsv:
         if (k == 256) die("too many styles", path);
         if (k == ST.nk) ST.k[k].s = v.s, ST.k[k].c = v.c, snprintf(ST.k[k].nm, 64, "%s", col[c[5]]), ST.nk++;
         hist_add(v.u, v.n, hist[k]);
+        if (skip && inlist(skip, col[c[1]])) { left++; continue; }
         DV.v = realloc(DV.v, (size_t)(DV.n + 1) * sizeof *DV.v), vk = realloc(vk, (size_t)(DV.n + 1) * sizeof *vk);
         vk[DV.n] = k, DV.v[DV.n++] = v, DV.tot += (double)(v.n[0] * v.n[1] * v.n[2]);
     }
     fclose(f);
     if (!DV.n) die("none of the list's boxes in", data);
+    if (skip) { printf("left out by --skip %s: %d boxes\n", skip, left); if (!left) die("--skip names no scroll of the list:", skip); }
     for (int k = 0; k < ST.nk; k++) greys(hist[k], &ST.k[k].air, &ST.k[k].pap), printf("%s (%s, %s): air %.0f papyrus %.0f\n", ST.k[k].nm, ST.s[ST.k[k].s].nm, ST.c[ST.k[k].c].nm, ST.k[k].air, ST.k[k].pap);
     for (int i = 0; i < DV.n; i++) DV.v[i].air = ST.k[vk[i]].air, DV.v[i].pap = ST.k[vk[i]].pap;
     printf("%d boxes (%d more in the list are not there), %d with turns, %.2f billion voxels, %d styles, %d scrolls, %d scanners\n", DV.n, gone, turns, DV.tot / 1e9, ST.nk, ST.ns, ST.nc);
