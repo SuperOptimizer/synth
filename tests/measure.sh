@@ -51,5 +51,6 @@ if [ -n "$GPU" ]; then
 fi
 t "axis.py finds a roll's middle line" "$PY" tests/axis_check.py
 t "across.py measures a sheet of known thickness" "$PY" -W ignore tests/across_check.py
+t "stripes.py tells striped, even and cloudy ground apart" "$PY" -W ignore tests/stripes_check.py "$O/stripes"
 [ $bad = 0 ] && echo "measure: ok"
 exit $bad

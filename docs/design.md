@@ -396,6 +396,20 @@ over 4.5): how far one way stands out before the two others, 0 to 1; noise that 
 - *Size:* bare places are alike with .40 at .17 mm, .17 at .29 mm and .07 at .46 mm in real boxes; ours, with the looks of the old scans and `muddle` .25, .48, .23 and .08.
 - *By scan:* the share asked for lies between 12 % (MAN5) and 47 % (0608p); a scan with few solid places is drawn towards the middle, 27 %.
 
+**Stripes and lumps in solid ground, measured** (tools/stripes.py; 27 December 2026, 22:30 UTC). To the eye real solid papyrus has fine, even stripes that follow the sheet, and little change of brightness over wide patches; ours looked cloudy, with spots as long as they are wide. An earlier ruler gave .32 for both: it could not see it. The new one looks only at cubes of .38 mm without gaps (at most a tenth darker than half way to air), only at waves of 33 to 134 um, and compares along the sheet with across it. 85 boxes of 14 scrolls that may be looked at, 53 of ours in the 13 looks fitted to the newest scans, compared scroll by scroll (10 scrolls have solid ground on both sides), drawing of b80d0c5:
+
+| | real | ours less real | in errors |
+|---|---|---|---|
+| alike 48 um further along the sheet | .47 | -.128 | 4.5 |
+| the same 96 um further | .26 | -.104 | 4.6 |
+| along less across | .62 | -.137 | 3.5 |
+| strength of that band, papyrus less air = 1 | .143 | +.020 | 5.2 |
+| spread of what is slower than the band | .102 | +.010 | 1.9 |
+
+- *The signs are the same* whether a twentieth, a tenth or .15 of a cube may be dark.
+- *What makes it,* found by switching the parts of the drawing off one after the other (8 places, 6 looks): the fine lumps without a way that `press` adds to `mottle`. Without them the likeness at 48 um goes from .42 to .58 (real .51) and the band from .171 to .152 (real .147). They also make the round dark dots, 68 a mm^2 with them and 39 without; `holes` do not (73 without). Fibres, plates, `solid`, the scanner's noise: hardly anything. The broad shades of `askew` make the slow clouds (.110, .083 without them).
+- *The looks of PHerc0525, 1482p, 1756p and cass94snumero are wrong here in the other way:* fitted before pressed ground was measured, they are too soft and their slow clouds a third too strong against the band (8 errors).
+
 **Slits and a dark tail in solid ground** (`press_slits`, `press_deep`; 27 December 2026). Beside vctomo's boxes our solid ground gave itself away at once: real sheets that are pressed shut gape again here and there, in long slits pointed at both ends; ours had short round pits or nothing, and was too even. In cubes of .43 mm that are over 95 % papyrus:
 
 | | real, 215 boxes, middle (tenths) | ours before, 12 boxes, 6 looks | ours now, 57 boxes, 34 looks |

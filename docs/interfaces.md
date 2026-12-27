@@ -13,6 +13,7 @@ One file type for scrolls, `NAME.scr` (`include/scroll.h`), and one for boxes. C
     critic train|score|maps LIST ..                                          real or ours, for every place of a box (docs/critic.md); it sees real CT, so no unrolling net learns from it
     tools/boxes.py  (import)                                                 how a measuring tool opens a box: one of a real scan only after FORBID=forbid.py has been asked, `look` unless REAL_FOR says otherwise (run: a net is judged there)
     python tools/shapes.py boxes OUT.tsv --real DIR .. --made DIR ..            what the shapes at a place are like, real beside ours, without a net; then: shapes.py weigh OUT.tsv (docs/critic.md)
+    python tools/stripes.py NAME=LIST ..                                      does the grain of solid papyrus run in stripes along the sheet or stand in lumps without a direction: real and drawn boxes alike, no net, some 5 s a box; EACH=1 scan by scan (docs/design.md)
     python tools/pressed.py made OUT.tsv BOX ..                                how much of a scroll is pressed solid, to hold against real scrolls (docs/critic.md)
     python tools/sections.py made OUT.tsv NAME=BOX .. [--pics DIR]              a whole cross-section: where the open ground lies, how far gaps run, how flat the section and its sheets lie (docs/critic.md)
     python tools/packs.py made OUT.tsv NAME=BOX .. [--win MM] [--pics DIR]    a whole cross-section: packs of sheets that lie one way, their number and size, and how sharply they meet (docs/design.md)
