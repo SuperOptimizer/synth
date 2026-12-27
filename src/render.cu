@@ -864,7 +864,7 @@ __global__ void k_cut(lat L, int pad, int nz, int ny, int nx, lab a, lab b)   /*
     X(strip_wide, 14000, 14000) X(slit, .6, .6) X(slit_open, 30, 30) X(rough, 12, 12.8) X(uneven, .12, .12) X(grain_rate, 73, 20) X(grain_size, 14, 14) X(grain_dense, 3, 3) \
     X(blur, .88, 1.84) X(fringe, .9, .46) X(fringe_wide, 1.45, 2.25) X(noise, 1.6, 3.8) X(noise_sheet, 5.3, 11.6) X(noise_wide, 2, 2.46) X(noise_fine, 0, .75) X(noise_fine_wide, 1.3, 1.27) X(ring, .7, .7) X(drift, 3, 3) X(drift_mm, 8, 8) \
     X(air, 58, 42) X(sheet, 170, 172) X(mask_mm, 1.5, 1.5) \
-    X(fray, FRAYED, FRAYED) X(lift, 1, 1) X(bend, .15 * FRAYED, .15 * FRAYED) X(bend_mm, 1.4, 1.4) X(crumble, .5 * FRAYED, .5 * FRAYED) X(dense, .5, .5) X(press, 0, 0) X(touch, 0, 0) X(holes, 0, 0) X(fibres, 0, 0) X(plates, 0, 0) X(press_line, 12, 12) X(press_bond, 1, 1) X(litter, 0, 0) X(rolls, 0, 0) X(press_even, 0, 0) X(press_gap, 240, 240) X(press_break, 0, 0) X(press_faint, 0, 0) X(press_way, 1, 1) X(crooked, 0, 0) X(askew, 0, 0) X(askew_mm, 2.5, 2.5) X(askew_fine, 0, 0) X(askew_spread, 0, 0) X(press_less, 0, 0) X(press_deep, 0, 0) X(press_slits, 0, 0) X(press_bright, 1, 1) X(press_holes, -1, -1) X(press_flat, 1, 1) X(crossed, 0, 0) X(muddle, 0, 0)
+    X(fray, FRAYED, FRAYED) X(lift, 1, 1) X(bend, .15 * FRAYED, .15 * FRAYED) X(bend_mm, 1.4, 1.4) X(crumble, .5 * FRAYED, .5 * FRAYED) X(dense, .5, .5) X(press, 0, 0) X(touch, 0, 0) X(holes, 0, 0) X(fibres, 0, 0) X(plates, 0, 0) X(press_line, 12, 12) X(press_bond, 1, 1) X(litter, 0, 0) X(rolls, 0, 0) X(press_even, 0, 0) X(press_gap, 240, 240) X(press_break, 0, 0) X(press_faint, 0, 0) X(press_way, 1, 1) X(crooked, 0, 0) X(askew, 0, 0) X(askew_mm, 2.5, 2.5) X(askew_fine, 0, 0) X(askew_spread, 0, 0) X(press_less, 0, 0) X(press_deep, 0, 0) X(press_slits, 0, 0) X(slit_high, 15, 15) X(slit_in, .5, .5) X(press_bright, 1, 1) X(press_holes, -1, -1) X(press_flat, 1, 1) X(crossed, 0, 0) X(muddle, 0, 0)
 #define X(k, d, e) float k;
 typedef struct { STYLE(X) } style;
 #undef X
@@ -899,6 +899,26 @@ DEV float pack5(f3 p, float l, float z, unsigned s)   /* the same, each layer's 
 {
     const float k = floorf(z), f = ease(z - k), a = k * .618034f - floorf(k * .618034f), b = k * .754878f - floorf(k * .754878f), a2 = (k + 1) * .618034f - floorf((k + 1) * .618034f), b2 = (k + 1) * .754878f - floorf((k + 1) * .754878f);
     return pack3((f3){p.x + l * a, p.y + l * b, p.z + l * (a + b)}, l, s + 0x51ed27u * (unsigned)(int)k) * (1 - f) + pack3((f3){p.x + l * a2, p.y + l * b2, p.z + l * (a2 + b2)}, l, s + 0x51ed27u * (unsigned)((int)k + 1)) * f;
+}
+/* one layer of slits along a plane: how much of the `fine` um around a point is open, `x` um off the plane. `key`: which plane; `from`: how rare; cells of `cell` mm along the sheet. They are wedges: highest in the middle, run out to a point, ragged, and lie a little askew to the plane */
+DEV float slits_on(f3 at, float x, int key, unsigned s, float from, float high, float cell, float fine)
+{
+    const float m = key * .618034f - floorf(key * .618034f), n = key * .754878f - floorf(key * .754878f);
+    const f3 p = {at.x + cell * m, at.y + cell * n, at.z + cell * (m + n)};
+    const unsigned t = s + 0x51ed27u * (unsigned)key;
+    const float e = .6f * pack3(p, cell, t + 1) + .4f * pack3(p, .37f * cell, t + 2) - from;
+    if (e <= 0) return 0;
+    const float half = minf(high * e * (.4f + 1.2f * pack3(p, .05f, t + 3)), 32), d = fabsf(x - 36 * (pack3(p, .4f, t + 4) - .5f));
+    return maxf(minf(d + .5f * fine, half) - maxf(d - .5f * fine, -half), 0) / fine;
+}
+/* sheets that are pressed shut gape again where they touch: a few long high slits and many short thin ones along each seam, and some small ones between a sheet's two layers; in swarms a millimetre wide. dm: um from the sheet's middle, half: half its thickness, T: its turn */
+DEV float slits_at(f3 at, float dm, float half, float T, unsigned s, float many, float high, float in, float fine)
+{
+    const int w = dm > 0, key = 2 * (int)floorf(T + (w ? .5f : -.5f));   /* the seam between two turns has one number from both sides */
+    const float x = w ? dm - half : dm + half, from = .80f - .025f * many - .16f * (pack3(at, 1.2f, s) - .5f);
+    float o = slits_on(at, x, key, s + 200, from, 8 * high, .45f, fine) + slits_on(at, x, key, s + 100, from - .06f, 3 * high, .16f, fine);
+    if (in > 0) o += slits_on(at, dm, 2 * (int)floorf(T) + 1, s + 100, from - .06f + .12f * (1 - in), 3 * high, .16f, fine);
+    return minf(o, 1);
 }
 /* how far the layers are lifted off their sheets at a place, um: a wave with cells of askew_mm whose slope is `askew` um a mm (root of the mean square), a short one of .5 mm with the slope askew_fine for the wavering, and both steeper here and flatter there, by a field of 2 mm: askew_spread 1, from a third to three times */
 DEV float lift_at(const style *y, f3 at, unsigned s)
@@ -1025,10 +1045,7 @@ DEV float material(const geo *g, const style *y, const hit *h, float fine)   /* 
                 d *= 1 - clampf((h3 - (.815f - .03f * (y->press_holes < 0 ? minf(y->holes, 3) : y->press_holes) + .02f * h->k.firm - .22f * ((askew ? pack3(h->at, 1, sp + 3) : wave2(ar, 1300, br, 700, s + 128)) - .5f))) * 25, 0, 1) * tight;   /* in swarms: solid ground is quiet over a millimetre, then has a dozen of them */
             }
         }
-        if (askew && still > 0 && y->press_slits > 0) {   /* sheets that are pressed shut gape again here and there: long slits, pointed at both ends, .1 to .5 mm long and 10 to 40 um high, along the sheets */
-            const float h4 = .65f * pack5(h->at, .45f, deep / 20, sp + 21) + .35f * pack5(h->at, .2f, deep / 14, sp + 22);
-            d *= 1 - clampf((h4 - (.80f + .3f * mud - .04f * y->press_slits - .12f * (pack3(h->at, 1.2f, sp + 23) - .5f))) * 14, 0, 1) * still;
-        }
+        if (askew && still > 0 && y->press_slits > 0) d *= 1 - still * slits_at(h->at, dm, half, bil(q->T, h->a, h->b), sp + 21, y->press_slits * (1 - mud) - 4 * mud, y->slit_high, y->slit_in, fine);
         if (y->solid > 0 && tight > 0) {   /* pressed: thin plies as dense as wood here and there, a tenth of a millimetre long or three, at any depth. Loose sheets have their bright lines from the scanner, at their edges */
             const float on = clampf(7 * (.45f * wave2(ar, 340, br, 160, s + 103) + .55f * wave2(ar, 130, br, 80, s + 104) - .53f), 0, 1) * (.4f + .9f * wave2(ar, 1200, br, 700, s + 106)) * (1 - mud);
             if (on > 0) {
@@ -1777,6 +1794,7 @@ static void piece(const int o[3], const int n[3], out H, const int at[2], const 
 }
 
 static void three(const char *a, double v[3]) { if (sscanf(a, "%lf,%lf,%lf", v, v + 1, v + 2) != 3) die("three numbers with commas, not %s", a); }
+static char looks[136];   /* the scrolls whose papyrus and whose scanner the style is of, for box.txt */
 static void box(const char *dir, const double org[3], const double nn[3])
 {
     const double s = opt.um * 1e-3, t0 = now();
@@ -1819,6 +1837,7 @@ static void box(const char *dir, const double org[3], const double nn[3])
         air - 4, air + (sheet - air) * (1 - .64f * opt.y.hollow));
     if (opt.cell != 2) fprintf(b, "cell %d\n", opt.cell);
     if (opt.y.fray > 0 && opt.y.press > 0) fprintf(b, "press %g %g\n", opt.y.press, opt.y.press_line);
+    if (looks[0]) fprintf(b, "looks %s\n", looks);
     fclose(b);
     printf("%s: %d x %d x %d at %g um, %.2f s\n", dir, n[0], n[1], n[2], opt.um, now() - t0);
 }
@@ -1828,8 +1847,10 @@ static void read_style(const char *path)
     if (!f) die("cannot read %s", path);
     char l[512], k[128];
     double v;
+    looks[0] = 0;
     while (fgets(l, sizeof l, f)) {
-        char *c = strchr(l, '#');
+        char *c = strchr(l, '#'), a[64], b[64];
+        if (c == l && sscanf(l, "# papyrus of %63[A-Za-z0-9]%*[^,], scanner of %63[A-Za-z0-9]", a, b) == 2) snprintf(looks, sizeof looks, "%s %s", a, b);   /* tools/looks.py's and tools/styles.py's line */
         if (c) *c = 0;
         const int r = sscanf(l, "%127s %lf", k, &v);
         if (r < 1) continue;
