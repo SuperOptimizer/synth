@@ -2,7 +2,7 @@
 
      cube train LIST OUT [--val LIST] [--steps 20000] [--lr 4e-4] [--batch 1] [--side 192] [--w 32] [--att 6] [--cell 16|8: the side of the cells of the blocks that see the whole window] [--bridge 0|1: what comes up from a coarser level normalised] [--eps 1e-8: Adam's] [--way 0: .5 to have it learn the way the fibres run too] [--near 0: the share of windows of which only a part is shown]
         [--warp 0: how unevenly windows are stretched across their sheets, .3 say] [--blurred 0: K altered copies of each box's CT lie beside it, for half of the windows]
-        [--minutes M: stop and save after so long; the same command goes on] [--keep 0|1: the running mean at every --save stays, net-STEP.nwc] [--cache 0: GB of packed boxes kept unpacked in memory; 25 MB a box of 256^3] [--warmup 200] [--from CKPT: the first step begins on this net's weights (same sizes) and a new optimiser, not on random ones]
+        [--minutes M: stop and save after so long; the same command goes on] [--keep 0|1: the running mean at every --save stays, net-STEP.nwc] [--cache 0: GB of packed boxes kept unpacked in memory; 25 MB a box of 256^3] [--ahead 16: steps whose windows are drawn beforehand; fewer take less memory and change nothing else] [--warmup 200] [--from CKPT: the first step begins on this net's weights (same sizes) and a new optimiser, not on random ones]
         [--same 1: pairs 32 and 80 voxels apart in one sheet count so many times as much] [--qroot 0|1: the normals' error by its root] [--part 0: the share of windows drawn where the picture's grain leaves the sheet]
         [--scale .8,1.25] [--hard .5] [--touch 2] [--gap .2] [--circ .2] [--perm 1] [--flip 1] [--grey 1] [--val-n 16] [--val-every 1000] [--save 1000] [--workers 4] [--seed 1] [--fixed N: the same N windows for ever]
         [--fine DIR: the net reads each window from the scan at 2.4 um too, [(4 side)^3], from DIR/NAME.fine; a box without one is enlarged] [--sheets 0: a loss on which cells lie on one sheet and which do not, no turns asked for] [--turns 1: the weight of the loss on turns]
@@ -1657,7 +1657,7 @@ static int cmd_train(int argc, char **argv)
     if (argc < 4) return fprintf(stderr, "usage: the head of src/cube.c\n"), 2;
     const char *out = argv[3], *vl = nullptr, *from = nullptr;
     int64_t warm = 200, save = 1000, ve = 1000, sd = 192;
-    int nw = 4, keep = 0;
+    int nw = 4, keep = 0, ahead = 0;
     double lr = 4e-4, mins = 0, wd = .01, ema = .999, eps = 1e-8;
     VN = 16;
     for (int i = 4; i < argc; i += 2) {
@@ -1665,7 +1665,7 @@ static int cmd_train(int argc, char **argv)
         if (!v) die("no value for", a);
         const struct { const char *n; double *d; int64_t *l; int *i; } O[] = {{"--steps", .l = &STEPS}, {"--lr", .d = &lr}, {"--batch", .l = &BATCH}, {"--side", .l = &sd}, {"--w", .i = &WID}, {"--att", .i = &ATT}, {"--cell", .i = &CELL}, {"--bridge", .i = &BRIDGE}, {"--eps", .d = &eps}, {"--way", .d = &WAY}, {"--near", .d = &NEAR}, {"--warp", .d = &WARP}, {"--blurred", .i = &BLUR}, {"--same", .d = &SAME}, {"--qroot", .i = &QROOT}, {"--part", .d = &PART}, {"--real", .i = &RSCAN}, {"--minutes", .d = &mins},
             {"--warmup", .l = &warm}, {"--hard", .d = &HARD}, {"--touch", .d = &TOUCH}, {"--gap", .d = &GAP}, {"--circ", .d = &CIRC}, {"--whole", .d = &WHOLE}, {"--sheets", .d = &SHEETS}, {"--turns", .d = &TURNS}, {"--perm", .i = &PERM}, {"--flip", .i = &FLIP}, {"--grey", .i = &GREY}, {"--val-n", .i = &VN}, {"--val-every", .l = &ve},
-            {"--save", .l = &save}, {"--workers", .i = &nw}, {"--fixed", .i = &FIXED}, {"--pool", .i = &NPOOL}, {"--fresh", .i = &FRESH}, {"--round", .i = &ROUND}, {"--wd", .d = &wd}, {"--ema", .d = &ema}, {"--keep", .i = &keep}, {"--cache", .d = &CACHE}, {"--self", .l = &SELF}, {"--kinds", .i = &KINDS}, {"--hide", .d = &HIDE}};
+            {"--save", .l = &save}, {"--workers", .i = &nw}, {"--fixed", .i = &FIXED}, {"--pool", .i = &NPOOL}, {"--fresh", .i = &FRESH}, {"--round", .i = &ROUND}, {"--wd", .d = &wd}, {"--ema", .d = &ema}, {"--keep", .i = &keep}, {"--cache", .d = &CACHE}, {"--ahead", .i = &ahead}, {"--self", .l = &SELF}, {"--kinds", .i = &KINDS}, {"--hide", .d = &HIDE}};
         size_t k = 0;
         for (; k < sizeof O / sizeof *O && strcmp(a, O[k].n); k++) ;
         if (k < sizeof O / sizeof *O) { if (O[k].d) *O[k].d = atof(v); if (O[k].l) *O[k].l = atoll(v); if (O[k].i) *O[k].i = atoi(v); }
@@ -1695,6 +1695,7 @@ static int cmd_train(int argc, char **argv)
     fclose(f);
     snprintf(p, sizeof p, "%s/last.nwc", out), snprintf(nn, sizeof nn, "%s/net.nwc", out);
     if (FINE) NQA = SELF ? 8 : BATCH > 1 ? 12 : 16, noisetab();   /* (enough for every worker to have a window at hand: they take from .3 to 3 s) */
+    if (ahead > 1 && ahead < NQA) NQA = ahead;
     for (int i = 0; i < NQA; i++) WQ[i].w = walloc(BATCH), atomic_store(&WQ[i].left, (int)BATCH);
     if (VN) valwins(1);
     /* the parameters: the net built once */
