@@ -2,7 +2,7 @@
 
      cube train LIST OUT [--val LIST] [--steps 20000] [--lr 4e-4] [--batch 1] [--side 192] [--w 32] [--att 6] [--cell 16|8: the side of the cells of the blocks that see the whole window] [--bridge 0|1: what comes up from a coarser level normalised] [--eps 1e-8: Adam's] [--way 0: .5 to have it learn the way the fibres run too] [--near 0: the share of windows of which only a part is shown]
         [--warp 0: how unevenly windows are stretched across their sheets, .3 say] [--blurred 0: K altered copies of each box's CT lie beside it, for half of the windows]
-        [--minutes M: stop and save after so long; the same command goes on] [--keep 0|1: the running mean at every --save stays, net-STEP.nwc] [--warmup 200] [--from CKPT: the first step begins on this net's weights (same sizes) and a new optimiser, not on random ones]
+        [--minutes M: stop and save after so long; the same command goes on] [--keep 0|1: the running mean at every --save stays, net-STEP.nwc] [--cache 0: GB of packed boxes kept unpacked in memory; 25 MB a box of 256^3] [--warmup 200] [--from CKPT: the first step begins on this net's weights (same sizes) and a new optimiser, not on random ones]
         [--same 1: pairs 32 and 80 voxels apart in one sheet count so many times as much] [--qroot 0|1: the normals' error by its root] [--part 0: the share of windows drawn where the picture's grain leaves the sheet]
         [--scale .8,1.25] [--hard .5] [--touch 2] [--gap .2] [--circ .2] [--perm 1] [--flip 1] [--grey 1] [--val-n 16] [--val-every 1000] [--save 1000] [--workers 4] [--seed 1] [--fixed N: the same N windows for ever]
         [--fine DIR: the net reads each window from the scan at 2.4 um too, [(4 side)^3], from DIR/NAME.fine; a box without one is enlarged] [--sheets 0: a loss on which cells lie on one sheet and which do not, no turns asked for] [--turns 1: the weight of the loss on turns]
@@ -199,12 +199,42 @@ static void load_list(const char *list, int q)
     if (!NB[q]) die("no boxes in", list);
     for (int k = 0; k < NKIND && !q; k++) if ((KIND[k].n = (k + 1 < NKIND ? KIND[k + 1].from : NB[0]) - KIND[k].from) < 1) die("a share without a box in", list);
 }
+/* --cache GB: the arrays of packed boxes stay in memory, unpacked whole at their first use, until so much is held; those that come after are read from their files as before */
+static double CACHE;
+static struct { char *k; uint8_t *v; int64_t n[3], w; pthread_mutex_t mu; } HC[16384];
+static int NHC;
+static int64_t HCB;
+static pthread_mutex_t HMU = PTHREAD_MUTEX_INITIALIZER;
+static int cached(const char *path, const char *nm, const int64_t o[3], const int64_t e[3], void *dst)   /* 1: done */
+{
+    char k[1200];
+    snprintf(k, sizeof k, "%s:%s", path, nm);
+    pthread_mutex_lock(&HMU);
+    int i = 0;
+    while (i < NHC && strcmp(HC[i].k, k)) i++;
+    if (i == NHC) {
+        pk_box q;
+        const pk_arr *a = i < (int)(sizeof HC / sizeof *HC) && !pk_open(&q, path) ? pk_find(&q, nm) : nullptr;
+        const int64_t l = a ? a->n[0] * a->n[1] * a->n[2] * a->bytes : 0;
+        if (!a || (double)(HCB + l) > CACHE * 1e9) return pthread_mutex_unlock(&HMU), 0;
+        HC[i].k = strdup(k), HC[i].v = xm((size_t)l), memcpy(HC[i].n, a->n, sizeof HC[i].n), HC[i].w = a->bytes, HCB += l, pthread_mutex_init(&HC[i].mu, nullptr), pthread_mutex_lock(&HC[i].mu), NHC++;
+        pthread_mutex_unlock(&HMU);
+        if (pk_read(&q, nm, (int64_t[3]){0}, HC[i].n, HC[i].v)) die("cannot read the packed box", path);
+        free(q.txt);
+    } else pthread_mutex_unlock(&HMU), pthread_mutex_lock(&HC[i].mu);   /* (whoever unpacks it holds it) */
+    pthread_mutex_unlock(&HC[i].mu);
+    const int64_t *n = HC[i].n, w = HC[i].w;
+    for (int a = 0; a < 3; a++) if (o[a] < 0 || o[a] + e[a] > n[a]) die("outside the packed box", path);
+    for (int64_t z = 0; z < e[0]; z++) for (int64_t y = 0; y < e[1]; y++) memcpy((uint8_t *)dst + (z * e[1] + y) * e[2] * w, HC[i].v + (((o[0] + z) * n[1] + o[1] + y) * n[2] + o[2]) * w, (size_t)(e[2] * w));
+    return 1;
+}
 static void rdbox(const boxf *b, const char *nm, int k, const int64_t n[3], const int64_t o[3], const int64_t e[3], void *dst)
 {
     char p[1200];
     if (packed(b->path)) {   /* (its arrays carry the files' names up to the point) */
         pk_box q;
         snprintf(p, sizeof p, "%.*s", (int)strcspn(nm, "."), nm);
+        if (CACHE > 0 && cached(b->path, p, o, e, dst)) return;
         if (pk_open(&q, b->path) || pk_read(&q, p, o, e, dst)) die("cannot read the packed box", b->path);
         return free(q.txt);
     }
@@ -803,6 +833,27 @@ static void fine(const boxf *b, const double o[3], double st, int fl, const int 
     fineview(at >= 0 ? FV[at].v : own, e, pm, p0, s1, lut, noise, seed, 4 * S, out), free(own);
     if (at >= 0) fdone(at);
 }
+/* a cube softened along each axis in turn, k 256ths of a voxel going to either side: (1 - 2 k, k, k); nothing over an empty voxel */
+static void soft(uint8_t *u, int64_t N, int k)
+{
+    uint8_t *was = xm(2 * (size_t)N), *a = was, *c = was + N;   /* the row before and this one, as they were */
+#define SOFT(p, m, q, j) do { const int t = (c[j] * (256 - 2 * k) + ((m) + (q)) * k + 128) >> 8; (p)[j] = c[j] && (m) && (q) ? (uint8_t)t : c[j]; } while (0)
+    for (int ax = 0; ax < 2; ax++) for (int64_t l = 0; l < N; l++) {
+        const int64_t d = ax ? N : N * N;
+        uint8_t *p = u + (ax ? l * N * N : l * N);
+        memcpy(a, p, (size_t)N);
+        for (int64_t i = 1; i + 1 < N; i++) {
+            uint8_t *r = p + i * d, *t = a;
+            const uint8_t *n = r + d;
+            memcpy(c, r, (size_t)N);
+            for (int64_t j = 0; j < N; j++) SOFT(r, a[j], n[j], j);
+            a = c, c = t;
+        }
+    }
+    for (int64_t l = 0; l < N * N; l++) { uint8_t *p = u + l * N; memcpy(c, p, (size_t)N); for (int64_t j = 1; j + 1 < N; j++) SOFT(p, c[j - 1], c[j + 1], j); }
+#undef SOFT
+    free(was);
+}
 static int make(win *w, int q, uint64_t seed, int aug, double conv)
 {
     uint64_t r = seed;
@@ -876,6 +927,11 @@ static int make(win *w, int q, uint64_t seed, int aug, double conv)
         for (int i = 0; i < 257; i++) lut[i] = (float)(255 * pow(i / 255., gm));
         for (int i = 0; i < 125; i++) lg[i / 25][i / 5 % 5][i % 5] = (float)(1 + sl * 2 * (ru(&r) - .5));
         const int64_t dz = cs[pm[0]], dy = cs[pm[1]], dx = cs[pm[2]];
+        /* plain windows: the scan's lines are read along x once for all the rows that lie between them, two planes of them kept; slow light: the weights along x */
+        int64_t y0 = INT64_MAX, y1 = 0, tag[2] = {-1, -1};
+        for (int64_t i = 0; i < S * ss; i++) y0 = ix[1][i] / dy < y0 ? ix[1][i] / dy : y0, y1 = ix[1][i] / dy + 1 > y1 ? ix[1][i] / dy + 1 : y1;
+        float *ln = !wp && ss == 1 ? xm(8 * (size_t)(S * (y1 - y0 + 1))) : nullptr, *lx = xm(16 * (size_t)S), *mm = lx + 2 * S, *cc = lx + 3 * S;
+        for (int64_t x = 0; x < S; x++) { const float gx = (float)x * 4 / (float)S; lx[x] = 1 - gx + (float)(int)gx, lx[S + x] = gx - (float)(int)gx; }
         for (int64_t z = 0; z < S; z++) for (int64_t y = 0; y < S; y++) {
             memset(row, 0, 4 * (size_t)S);
             if (wp) {
@@ -894,6 +950,18 @@ static int make(win *w, int q, uint64_t seed, int aug, double conv)
                     for (int k = 0; k < 4; k++) { const uint8_t *g = ct + j + (k >> 1) * cs[0] + (k & 1) * cs[1]; v += (k >> 1 ? h[0] : 1 - h[0]) * (k & 1 ? h[1] : 1 - h[1]) * ((float)g[0] + h[2] * (float)(g[1] - g[0])); }
                     row[x] = v;
                 }
+            } else if (ln) {
+                const int64_t iz = ix[0][z] / dz, iy = ix[1][y] / dy - y0;
+                for (int64_t q = iz; q < iz + 2; q++) if (tag[q & 1] != q) {
+                    tag[q & 1] = q;
+                    for (int64_t j = y0; j <= y1; j++) {
+                        const uint8_t *p = ct + q * dz + j * dy;
+                        float *o = ln + ((q & 1) * (y1 - y0 + 1) + j - y0) * S;
+                        for (int64_t x = 0; x < S; x++) { const uint8_t *v = p + ix[2][x]; o[x] = (float)v[0] + fx[2][x] * (float)(v[dx] - v[0]); }
+                    }
+                }
+                const float fz = fx[0][z], fy = fx[1][y], *A = ln + ((iz & 1) * (y1 - y0 + 1) + iy) * S, *B = ln + ((~iz & 1) * (y1 - y0 + 1) + iy) * S;
+                for (int64_t x = 0; x < S; x++) { const float u0 = A[x] + fy * (A[x + S] - A[x]), u1 = B[x] + fy * (B[x + S] - B[x]); row[x] = u0 + fz * (u1 - u0); }
             } else for (int k = 0; k < ss * ss; k++) {
                 const int64_t a = z * ss + k / ss, c = y * ss + k % ss;
                 const float fz = fx[0][a], fy = fx[1][c];
@@ -908,31 +976,23 @@ static int make(win *w, int q, uint64_t seed, int aug, double conv)
             }
             const float gz = (float)z * 4 / (float)S, gy = (float)y * 4 / (float)S;
             const int cz = (int)gz, cy = (int)gy;
-            for (int64_t x = 0; x < S; x++) {
-                const float v = row[x] / (float)(ss * ss * ss);
-                float c = v > 0 ? lut[(int)v] + (v - floorf(v)) * (lut[(int)v + 1] - lut[(int)v]) : 0;
-                if (sl > 0 && v > 0) {
-                    const float gx = (float)x * 4 / (float)S;
-                    const int cx = (int)gx;
-                    float m = 0;
-                    for (int k = 0; k < 8; k++) m += (k & 4 ? gz - (float)cz : 1 - gz + (float)cz) * (k & 2 ? gy - (float)cy : 1 - gy + (float)cy) * (k & 1 ? gx - (float)cx : 1 - gx + (float)cx) * lg[cz + (k >> 2)][cy + (k >> 1 & 1)][cx + (k & 1)];
-                    c *= m;
+            for (int64_t x = 0; x < S; x++) { const float v = row[x] /= (float)(ss * ss * ss); const int i = (int)v; cc[x] = v > 0 ? lut[i] + (v - (float)i) * (lut[i + 1] - lut[i]) : 0; }
+            if (sl > 0) {
+                const float f[4] = {(1 - gz + (float)cz) * (1 - gy + (float)cy), (1 - gz + (float)cz) * (gy - (float)cy), (gz - (float)cz) * (1 - gy + (float)cy), (gz - (float)cz) * (gy - (float)cy)};
+                memset(mm, 0, 4 * (size_t)S);
+                for (int64_t x = 0, to; x < S; x = to) {
+                    const int cx = (int)((float)x * 4 / (float)S);
+                    for (to = x + 1; to < S && (int)((float)to * 4 / (float)S) == cx;) to++;
+                    for (int k = 0; k < 8; k++) { const float h = f[k >> 1], g = lg[cz + (k >> 2)][cy + (k >> 1 & 1)][cx + (k & 1)], *q = lx + (k & 1) * S; for (int64_t i = x; i < to; i++) mm[i] += h * q[i] * g; }
                 }
-                if (ns > 0 && v > 0) { const uint64_t h = rn(&r); c += (float)(ns * 2 * ((double)(h & 0xfffff) + (double)(h >> 20 & 0xfffff) + (double)(h >> 40 & 0xfffff) - 1.5 * 1048575) / 1048575); }
-                w->u[(z * S + y) * S + x] = v > .5f ? (uint8_t)fminf(fmaxf(c + .5f, 1), 255) : 0;
+                for (int64_t x = 0; x < S; x++) cc[x] *= mm[x];
             }
+            if (ns > 0) for (int64_t x = 0; x < S; x++) if (row[x] > 0) { const uint64_t h = rn(&r); cc[x] += (float)(ns * 2 * ((double)(h & 0xfffff) + (double)(h >> 20 & 0xfffff) + (double)(h >> 40 & 0xfffff) - 1.5 * 1048575) / 1048575); }
+            uint8_t *to = w->u + (z * S + y) * S;
+            for (int64_t x = 0; x < S; x++) to[x] = row[x] > .5f ? (uint8_t)fminf(fmaxf(cc[x] + .5f, 1), 255) : 0;
         }
-        if (bl > 0) for (int a = 0; a < 3; a++) {   /* (1 - b, b / 2, b / 2 along each axis; nothing over an empty voxel) */
-            const int64_t d = a == 0 ? S * S : a == 1 ? S : 1;
-            const int k = (int)(bl * 128);
-            uint8_t *c = xm((size_t)S);
-            for (int64_t l = 0; l < S * S; l++) {
-                uint8_t *p = w->u + (a == 0 ? l : a == 1 ? l / S * S * S + l % S : l * S);
-                for (int64_t i = 0; i < S; i++) c[i] = p[i * d];
-                for (int64_t i = 1; i + 1 < S; i++) if (c[i] && c[i - 1] && c[i + 1]) p[i * d] = (uint8_t)((c[i] * (256 - 2 * k) + (c[i - 1] + c[i + 1]) * k + 128) >> 8);
-            }
-            free(c);
-        }
+        free(ln), free(lx);
+        if (bl > 0) soft(w->u, S, (int)(bl * 128));
         for (int a = 0; a < 3; a++) free(ix[a]), free(fx[a]);
         free(row);
         if (FINE) {   /* (numbers of its own: the rest of the window is as without it) */
@@ -1047,17 +1107,7 @@ static void views(win *w, int64_t b, uint64_t seed)
             o[x] = q[x] ? (uint8_t)fminf(fmaxf(c + .5f, 1), 255) : 0;
         }
     }
-    if (bl > 0) {
-        uint8_t *c = xm((size_t)N);
-        const int f = (int)(bl * 128);
-        for (int a = 0; a < 3; a++) for (int64_t l = 0; l < N * N; l++) {
-            const int64_t d = a == 0 ? N * N : a == 1 ? N : 1;
-            uint8_t *p = w->su + (a == 0 ? l : a == 1 ? l / N * N * N + l % N : l * N);
-            for (int64_t i = 0; i < N; i++) c[i] = p[i * d];
-            for (int64_t i = 1; i + 1 < N; i++) if (c[i] && c[i - 1] && c[i + 1]) p[i * d] = (uint8_t)((c[i] * (256 - 2 * f) + (c[i - 1] + c[i + 1]) * f + 128) >> 8);
-        }
-        free(c);
-    }
+    if (bl > 0) soft(w->su, N, (int)(bl * 128));
     stats(w->tu, N * N * N, w->tms), stats(w->su, N * N * N, w->sms);
     memset(w->hid, 0, (size_t)n);
     for (int64_t h = 0; (double)h < HIDE * (double)n;) {
@@ -1589,7 +1639,7 @@ static int cmd_train(int argc, char **argv)
         if (!v) die("no value for", a);
         const struct { const char *n; double *d; int64_t *l; int *i; } O[] = {{"--steps", .l = &STEPS}, {"--lr", .d = &lr}, {"--batch", .l = &BATCH}, {"--side", .l = &sd}, {"--w", .i = &WID}, {"--att", .i = &ATT}, {"--cell", .i = &CELL}, {"--bridge", .i = &BRIDGE}, {"--eps", .d = &eps}, {"--way", .d = &WAY}, {"--near", .d = &NEAR}, {"--warp", .d = &WARP}, {"--blurred", .i = &BLUR}, {"--same", .d = &SAME}, {"--qroot", .i = &QROOT}, {"--part", .d = &PART}, {"--real", .i = &RSCAN}, {"--minutes", .d = &mins},
             {"--warmup", .l = &warm}, {"--hard", .d = &HARD}, {"--touch", .d = &TOUCH}, {"--gap", .d = &GAP}, {"--circ", .d = &CIRC}, {"--whole", .d = &WHOLE}, {"--sheets", .d = &SHEETS}, {"--turns", .d = &TURNS}, {"--perm", .i = &PERM}, {"--flip", .i = &FLIP}, {"--grey", .i = &GREY}, {"--val-n", .i = &VN}, {"--val-every", .l = &ve},
-            {"--save", .l = &save}, {"--workers", .i = &nw}, {"--fixed", .i = &FIXED}, {"--pool", .i = &NPOOL}, {"--fresh", .i = &FRESH}, {"--round", .i = &ROUND}, {"--wd", .d = &wd}, {"--ema", .d = &ema}, {"--keep", .i = &keep}, {"--self", .l = &SELF}, {"--kinds", .i = &KINDS}, {"--hide", .d = &HIDE}};
+            {"--save", .l = &save}, {"--workers", .i = &nw}, {"--fixed", .i = &FIXED}, {"--pool", .i = &NPOOL}, {"--fresh", .i = &FRESH}, {"--round", .i = &ROUND}, {"--wd", .d = &wd}, {"--ema", .d = &ema}, {"--keep", .i = &keep}, {"--cache", .d = &CACHE}, {"--self", .l = &SELF}, {"--kinds", .i = &KINDS}, {"--hide", .d = &HIDE}};
         size_t k = 0;
         for (; k < sizeof O / sizeof *O && strcmp(a, O[k].n); k++) ;
         if (k < sizeof O / sizeof *O) { if (O[k].d) *O[k].d = atof(v); if (O[k].l) *O[k].l = atoll(v); if (O[k].i) *O[k].i = atoi(v); }
@@ -1745,7 +1795,7 @@ static void opts(int argc, char **argv, int i0, int *vn)
     int64_t sd = 192;
     for (int i = i0; i < argc; i += 2) {
         if (i + 1 >= argc) die("no value for", argv[i]);
-        if (!strcmp(argv[i], "--val-n")) *vn = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--perm")) PERM = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--flip")) FLIP = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--real")) RSCAN = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--forbidden")) FORBIDDEN = argv[i + 1]; else if (!strcmp(argv[i], "--hard")) HARD = atof(argv[i + 1]); else if (!strcmp(argv[i], "--side")) sd = atoll(argv[i + 1]); else if (!strcmp(argv[i], "--self")) SELF = atoll(argv[i + 1]); else if (!strcmp(argv[i], "--w")) WID = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--att")) ATT = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--way")) WAY = atof(argv[i + 1]); else if (!strcmp(argv[i], "--blurred")) BLUR = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--near")) NEAR = atof(argv[i + 1]); else if (!strcmp(argv[i], "--warp")) WARP = atof(argv[i + 1]); else if (!strcmp(argv[i], "--same")) SAME = atof(argv[i + 1]); else if (!strcmp(argv[i], "--whole")) WHOLE = atof(argv[i + 1]); else if (!strcmp(argv[i], "--qroot")) QROOT = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--part")) PART = atof(argv[i + 1]); else if (!strcmp(argv[i], "--hard")) HARD = atof(argv[i + 1]); else if (!strcmp(argv[i], "--out")) OUTDIR = argv[i + 1]; else if (!strcmp(argv[i], "--grey")) GREY = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--seed")) SEED = strtoull(argv[i + 1], nullptr, 10); else die("option", argv[i]);
+        if (!strcmp(argv[i], "--val-n")) *vn = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--perm")) PERM = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--flip")) FLIP = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--real")) RSCAN = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--forbidden")) FORBIDDEN = argv[i + 1]; else if (!strcmp(argv[i], "--hard")) HARD = atof(argv[i + 1]); else if (!strcmp(argv[i], "--side")) sd = atoll(argv[i + 1]); else if (!strcmp(argv[i], "--self")) SELF = atoll(argv[i + 1]); else if (!strcmp(argv[i], "--cache")) CACHE = atof(argv[i + 1]); else if (!strcmp(argv[i], "--w")) WID = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--att")) ATT = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--way")) WAY = atof(argv[i + 1]); else if (!strcmp(argv[i], "--blurred")) BLUR = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--near")) NEAR = atof(argv[i + 1]); else if (!strcmp(argv[i], "--warp")) WARP = atof(argv[i + 1]); else if (!strcmp(argv[i], "--same")) SAME = atof(argv[i + 1]); else if (!strcmp(argv[i], "--whole")) WHOLE = atof(argv[i + 1]); else if (!strcmp(argv[i], "--qroot")) QROOT = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--part")) PART = atof(argv[i + 1]); else if (!strcmp(argv[i], "--hard")) HARD = atof(argv[i + 1]); else if (!strcmp(argv[i], "--out")) OUTDIR = argv[i + 1]; else if (!strcmp(argv[i], "--grey")) GREY = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--seed")) SEED = strtoull(argv[i + 1], nullptr, 10); else die("option", argv[i]);
     }
     side(sd), asks();
 }
