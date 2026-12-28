@@ -216,6 +216,17 @@ labels are the old ones. DIR/NAME.fine is box NAME's view (`boxpack fine`); a sc
 - *The first run,* from random weights, 1,325 of its 3,112 real boxes with a view of their own, share of pairs over half a turn off at .61 mm on the 34 held-back boxes: 42.5 % after 5,000 windows, 34.4 after 10,000, 29.8 after 15,000. What the view itself gives is not to be seen yet: 34.4 with it, 34.8 with the picture enlarged in its place (9 of the 34 boxes have one).
 - `cube tiles` gives such a net the picture enlarged; it does not read a scan at 2.4 um yet.
 
+## The scroll's middle as a hint (`--centre`, 28 December 2026)
+
+A window of 1.8 mm shows sheets, but not which way is out. `--centre` tells the net, on its cells of 16 voxels: the way outwards (three numbers), how strongly the turns bend there, how far out it is, and that it has been told. The six maps come in at two places,
+right behind the first layer and at 1/16, by weights that are 0 at the start: with and without it a net of the same seed begins as the same net (tests/cube.sh, part 6).
+
+- **It must not lean on it.** One window in seven is told nothing, and the middle is moved by 1.5 mm (a deviation) along y and x. A box whose scan has no line in the file is never told; the net reads both.
+- **A line can be had from a scan alone:** the point that the sheets' directions in a slice point away from best. Where they fit badly (a flat piece has no middle) no line is given. On the boxes of twelve scrolls that got one, the way out and the direction
+  across the sheets agree to a cosine of .5 to .84, .7 in the mean: crushed scrolls are not rings.
+- **What it is measured against, written before the runs:** two nets from random weights, same seed, same lists, 40,000 windows each, with and without. It stays unless the told net is worse by more than 1 point at .61 mm on the 34 held-back boxes or on the judge's
+  places. A gain under 1.4 points, the spread from save to save, is not called one.
+
 ## Which cells lie on one sheet, first (`--sheets`, 28 December 2026)
 
 A net that learns turns has to say numbers from its first step on, and one that cannot tell sheet from sheet yet learns a spacing instead ("The nets lay turns down like a ruler"). `--sheets W` asks for less: every cell gets a direction in 16 numbers, and of two cells on sheets' middles, .06 to 1.2 mm apart, the

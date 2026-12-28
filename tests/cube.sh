@@ -200,8 +200,26 @@ out/cube fine $F/l $F/ok 6 --side 64 | tee $F/ok.log | tail -1; grep -c ": fine"
 out/cube fine $F/l2 $F/ok 8 --side 64 --seed 3 | grep -q enlarged || fail "a box without a fine view"
 for k in "f --fine $F/ok" "s --sheets 1 --turns 0"; do set -- $k; D=$F/net$1; shift; out/cube train $F/l2 $D --steps 2 --side 64 --w 8 --att 1 --workers 2 --perm 2 --val-n 0 "$@" > $D.log 2>&1 || { tail -3 $D.log; fail "training with $*"; }; done
 grep "which sheet" $F/nets.log | awk '{ ok = $3 > .1 && $3 < 5 } END { exit !ok }' || fail "the loss of sheets"; out/cube middle $F/netf/net.nwc $F/l2 $F/m --fine $F/ok --side 64 | grep "2 boxes, 1 with" || fail "cube middle"
+printf '0 4 6 8\n1 32 32 32\n' > $F/at; out/cube middle $F/netf/net.nwc $F/l2 $F/m2 --fine $F/ok --at $F/at --side 64 | grep -q "2 windows, 1 with" && cmp $F/m/t0000001.bin $F/m2/t0000001.bin || fail "cube middle --at"
 "$P" -c "import numpy as np; np.fromfile('$T/b/ct.u8', 'u1').reshape(128, 128, 128)[32:96, 32:96, 32:96].tofile('$F/b.u8')"; out/cube tiles $F/netf/net.nwc $F/b.u8 64 64 64 $F/t --side 64 --overlap 0 --minfg 0 > /dev/null
 "$P" -c "
 import numpy as np
 a, b = (np.fromfile(f, '<i2', 32 ** 3) / 2048. for f in ('$F/t/t0000000.bin', '$F/m/t0000001.bin')); d = a - b; d -= np.median(d); print('tiles and middle, enlarged alike:', abs(d).max().round(3)); raise SystemExit(int(abs(d).max() > .2))" || fail "cube tiles of a net with a 2.4 um view"
+# 6. --centre: the way out from the scroll's middle, on a box whose rings go round a known point, is its sheets' own direction, however the window is turned; from a file for a box of a real scan as well; a net starts as without it, and learns with it
+C=$T/cen; mkdir -p $C; box cen/a 128 -2000 60 5; echo "axis -2000 60 -2000 60" >> $C/a/box.txt; echo $C/a > $C/l
+for k in "0 0" "2 1"; do set -- $k; out/cube dump $C/l $C/d$1 24 --side 64 --hard 0 --perm $1 --flip $2 --centre - > /dev/null; done; out/cube dump $C/l $C/dn 1 --side 64 > /dev/null; [ ! -e $C/dn/w00.cen.f32 ] || fail "told without --centre"
+"$P" -c "
+import numpy as np
+m = []
+for d in '02':
+    v, told = [], 0
+    for i in range(24):
+        c = np.fromfile(f'$C/d{d}/w{i:02d}.cen.f32', 'f4').reshape(6, 4, 4, 4); n = np.fromfile(f'$C/d{d}/w{i:02d}.n.i8', 'i1').reshape(32, 32, 32, 3) / 127.; p = np.fromfile(f'$C/d{d}/w{i:02d}.pap.u8', 'u1').reshape(32, 32, 32) > 0; told += c[3].all()
+        if c[3].all(): u = c[:3].repeat(8, 1).repeat(8, 2).repeat(8, 3).transpose(1, 2, 3, 0); v.append(abs((n * u).sum(-1))[p].mean())
+        else: assert not c.any()
+    m.append(np.array(v)); print('told', told, 'of 24 windows; its way out along the sheets\' own', np.mean(v).round(3))
+raise SystemExit(int(not (15 < len(m[0]) < 24 and np.allclose(m[0], m[1], atol=.02) and m[0].mean() > .97)))" || fail "the way out from the middle"
+for n in 1 2; do for k in "with --centre -" "without"; do set -- $k; D=$C/n$1$n; shift; out/cube train $C/l $D --steps $n --side 64 --w 8 --att 1 --workers 2 --perm 2 --val-n 0 "$@" > $D.log 2>&1 || { tail -3 $D.log; fail "training with $*"; }; done; done
+grep -q "^centre 1" $C/nwith1/net.txt || fail "the net does not say that it is told"; for k in with without; do grep "^step 1 " $C/n${k}1.log | sed 's/|.*//'; done | uniq -c | grep -q "^ *2 step 1 " || fail "the first step is not the same with and without"
+out/cube tiles $C/nwith2/net.nwc $F/b.u8 64 64 64 $C/t0 --side 64 --overlap 0 --minfg 0 > /dev/null; out/cube tiles $C/nwith2/net.nwc $F/b.u8 64 64 64 $C/t1 --side 64 --overlap 0 --minfg 0 --axis -100,60,-100,60 > /dev/null; cmp -s $C/t0/t0000000.bin $C/t1/t0000000.bin && fail "cube tiles does not hear --axis"
 echo "tests/cube.sh: ok"

@@ -6,6 +6,7 @@
         [--same 1: pairs 32 and 80 voxels apart in one sheet count so many times as much] [--qroot 0|1: the normals' error by its root] [--part 0: the share of windows drawn where the picture's grain leaves the sheet]
         [--scale .8,1.25] [--hard .5] [--touch 2] [--gap .2] [--circ .2] [--perm 1] [--flip 1] [--grey 1] [--val-n 16] [--val-every 1000] [--save 1000] [--workers 4] [--seed 1] [--fixed N: the same N windows for ever]
         [--fine DIR: the net reads each window from the scan at 2.4 um too, [(4 side)^3], from DIR/NAME.fine; a box without one is enlarged] [--sheets 0: a loss on which cells lie on one sheet and which do not, no turns asked for] [--turns 1: the weight of the loss on turns]
+        [--centre FILE: the net is told where the scroll's middle lies. FILE: lines `SCROLL/VOLUME.zarr UM Z Y X`, places on that middle in voxels of level 0; `-`: only what a drawn box says of itself (`axis` in box.txt)]
         --perm 1 --flip 1: windows are turned and mirrored in all 48 ways; --perm 2: in the 16 that leave the box's first axis (the scroll's) where it is; --perm 0 --flip 0: not at all
         LIST: a box folder a line; or "scr FILE.scr [um [render's options]]": boxes of that scroll at random places, drawn by render (CUBE_RENDER, default out/render) while training:
         [--pool 64] boxes are kept (in CUBE_TMP, 90 MB each), and a new one drawn for every [--fresh 24] windows taken, [--round 8] in one run of render: the first step and the end wait for such a round
@@ -14,15 +15,16 @@
         OUT/net.nwc: the weights' running mean, for everything below; last.nwc: to go on from; net.txt: the net's sizes; train.tsv, val.tsv
      cube check CKPT LIST [--val-n 16] [--out DIR] the figures of a net, beside plain distance; DIR: the windows' truth and the net's answers go there
      cube judge LIST DIR [--side 192]             the same figures, no card, of stored answers: DIR/t0000000.bin on is what `cube tiles` or `wsm tiles` wrote for the middle of LIST's first box, and so on. DIR `truth`: the true turns
-     cube middle CKPT LIST OUTDIR [--fine DIR]    a net's phase on the middle of every box, as cube tiles writes it
+     cube middle CKPT LIST OUTDIR [--fine DIR] [--at FILE]   a net's phase on the middle of every box, as cube tiles writes it; FILE: other windows, lines `box z y x` (its number in LIST from 0, the window's first voxel)
      cube fine LIST DIR WINDOWS                   the 2.4 um views of --fine DIR against the boxes' own pictures: how well they lie on them
      cube part LIST                               writes each box's part.u8, for --part: where the picture's grain leaves the sheet
      cube field CKPT LIST [--val-n 4] [--blank 1] how far it sees: what changes in the middle when all beyond a distance is another box's (blank: nothing), and what the next sheet costs then
      cube dump LIST OUT [N]                       windows as training sees them
      cube leak LIST --side N --self N [--fine DIR] does a --self student see anything of what is hidden from it? Exit 0: not one bit
      cube mean OUT.nwc CKPT CKPT ..               a net whose weights are the plain mean of the others' (saves of one run, same sizes; net.txt is written beside it), and how far each lies from it
-     cube tiles CKPT SRC NZ NY NX OUTDIR [--org Z,Y,X] [--side 192] [--overlap 38] [--shift Z,Y,X] [--batch 1] [--tta LIST] [--minfg .001] [--zt A,B] [--only FILE] [--dry N] [--mag SIDE] [--sure 0|1]
+     cube tiles CKPT SRC NZ NY NX OUTDIR [--org Z,Y,X] [--side 192] [--overlap 38] [--shift Z,Y,X] [--batch 1] [--tta LIST] [--minfg .001] [--zt A,B] [--only FILE] [--dry N] [--mag SIDE] [--sure 0|1] [--axis Y0,X0,Y1,X1]
         SRC: a u8 zarr's directory, or a raw u8 file that is the box; the options and the files are those of max's `wsm tiles` (the head of its src/wsm.c). --sure 1: the band times how sure the net is.
+        --axis: the scroll's middle in SRC's first plane and in the one past its last, voxels, for a net trained with --centre (else it is not told)
         CKPT "truth": no net; SRC is then a box folder, and the tiles hold its true phase, each with a sign and an offset of its own: what the unroller makes of perfect tiles
 
    The net: a U-Net on 2^3-unshuffled voxels: w, 2w, 4w, 8w channels at 1/2, 1/4, 1/8, 1/16, transformer blocks over all of the coarsest cells, so that every cell sees the whole box. Out, at half resolution:
@@ -87,7 +89,7 @@ static int WID = 32, ATT = 6, CELL = 16, BRIDGE;   /* BRIDGE 1: what comes up fr
 static void side(int64_t s) { if (s < 32 || s % 16 || s > 512) die("--side: a multiple of 16, 32 to 512", nullptr); S = s, H = s / 2, H3 = H * H * H, S3 = S * S * S; }
 
 /* ---- boxes ---- */
-typedef struct { char path[900], opt[256]; int64_t n[3]; double um, lo[3], hi[3]; int scr, real, kind; } boxf;   /* kind: which `share` of the list it belongs to */
+typedef struct { char path[900], opt[256]; int64_t n[3]; double um, lo[3], hi[3]; int scr, real, kind, mid; double ax[4]; } boxf;   /* kind: which `share` of the list it belongs to */
 static const char *FORBIDDEN;
 static int RSCAN;   /* --real 1: boxes of real scans may be in the lists; every box is asked about in the file of forbidden places first */
 enum { MAXKIND = 8 };
@@ -97,6 +99,53 @@ static boxf *BL[2];
 static int NB[2];
 /* a box of a real scan in one file, NAME.syn (src/boxpack.h): the same four arrays, asked about in the same way */
 static int packed(const char *p) { const size_t l = strlen(p); return l > 4 && !strcmp(p + l - 4, ".syn"); }
+/* --centre: the scroll's middle. FILE: lines `SCROLL/VOLUME.zarr um z y x`, places on its centre line in voxels of level 0, z rising within a scan; `-`: only what a drawn box says of itself (`axis Y0 X0 Y1 X1` in box.txt) */
+static const char *CENTRE;
+static int NOCEN;   /* the net that was read has no use for it */
+typedef struct { char scan[200]; double z, y, x; } cpt;
+static cpt *CP;
+static int NCP;
+static void centres(void)
+{
+    if (!CENTRE || CP || !strcmp(CENTRE, "-")) return;
+    FILE *f = fopen(CENTRE, "r");
+    char l[600];
+    int cap = 0;
+    double um;
+    if (!f) die("--centre: no such file:", CENTRE);
+    while (fgets(l, sizeof l, f)) {
+        if (NCP == cap) CP = realloc(CP, sizeof *CP * (size_t)(cap = cap ? 2 * cap : 1024));
+        if (*l != '#' && sscanf(l, "%199s %lf %lf %lf %lf", CP[NCP].scan, &um, &CP[NCP].z, &CP[NCP].y, &CP[NCP].x) == 5) NCP++;
+    }
+    fclose(f);
+    if (!NCP) die("--centre: no line of it says where a scan's middle is:", CENTRE);
+}
+static int middle_at(const char *scan, double z, double *y, double *x)   /* 0: not known there; past the ends of the line 5 mm go on straight (2,000 voxels) */
+{
+    int a = -1, b = -1;
+    for (int i = 0; i < NCP; i++) if (!strcmp(CP[i].scan, scan)) { if (a < 0) a = i; b = i; }
+    if (a < 0 || a == b || z < CP[a].z - 2000 || z > CP[b].z + 2000) return 0;
+    int i = a;
+    while (i + 2 <= b && CP[i + 1].z < z) i++;
+    const double t = (z - CP[i].z) / fmax(CP[i + 1].z - CP[i].z, 1);
+    return *y = CP[i].y + t * (CP[i + 1].y - CP[i].y), *x = CP[i].x + t * (CP[i + 1].x - CP[i].x), 1;
+}
+static void middle(boxf *b, const char *txt)   /* b->ax: the middle's y and x in the box's first plane and in the one past its last, voxels of the picture */
+{
+    char scan[200];
+    int lv = 0;
+    double at[3], y[2], x[2];
+    b->mid = 0;
+    if (!CENTRE) return;
+    centres();
+    const char *r = strstr(txt, "\nreal "), *a = strstr(txt, "\nat "), *d = strstr(txt, "\naxis ");
+    if (d && !r) { b->mid = sscanf(d, "\naxis %lf %lf %lf %lf", b->ax, b->ax + 1, b->ax + 2, b->ax + 3) == 4; return; }
+    if (!r || !a || sscanf(r, "\nreal %199s level %d", scan, &lv) < 1 || sscanf(a, "\nat %lf %lf %lf", at, at + 1, at + 2) != 3) return;
+    const double k = (double)(1 << lv);
+    if (!middle_at(scan, at[0], y, x) || !middle_at(scan, at[0] + k * (double)b->n[0], y + 1, x + 1)) return;
+    for (int i = 0; i < 2; i++) b->ax[2 * i] = (y[i] - at[1]) / k, b->ax[2 * i + 1] = (x[i] - at[2]) / k;
+    b->mid = 1;
+}
 static const char *packtxt(boxf *b)
 {
     static const struct { const char *nm; int bytes, half; } A[] = {{"ct", 1, 1}, {"ph", 2, 2}, {"m", 1, 2}, {"see", 1, 2}};
@@ -115,6 +164,7 @@ static const char *packtxt(boxf *b)
         const pk_arr *q = pk_find(&k, A[i].nm);
         if (!q || q->bytes != A[i].bytes || q->n[0] * A[i].half != n[0] || q->n[1] * A[i].half != n[1] || q->n[2] * A[i].half != n[2]) why = "lacks an array, or its size is wrong";
     }
+    if (!why) middle(b, k.txt);
     return free(k.txt), b->real = 1, why;
 }
 /* a box's text; the reason it is refused, or null */
@@ -130,6 +180,8 @@ static const char *boxtxt(boxf *b, int q)
     while (fgets(l, sizeof l, f)) sscanf(l, "um %lf", &b->um), sscanf(l, "n %lld %lld %lld", n, n + 1, n + 2), sscanf(l, "scroll %299s", name), sscanf(l, "seed %lld", &s), real |= !strncmp(l, "real", 4), painted |= !strncmp(l, "painted", 7), passed |= !strncmp(l, "checked ok", 10);
     rewind(f), txt[fread(txt, 1, sizeof txt - 1, f)] = 0, fclose(f);
     if (real && !RSCAN) return "is of a real scan";
+    for (int a = 0; a < 3; a++) b->n[a] = n[a];
+    middle(b, txt);
     if (RSCAN) { const char *why = fb_text("wind", txt); if (!why && strstr(txt, "\nplace v3")) why = fb_text("v3", txt); if (why) return why; }
     if (real) {   /* its labels are few and compact: the turn x 512 (-32768: not known), papyrus, and how sure */
         static const struct { const char *nm; int num, den; } R[] = {{"ct.u8", 1, 1}, {"ph.i16", 2, 8}, {"m.u8", 1, 8}, {"see.u8", 1, 8}};
@@ -254,12 +306,27 @@ static void rdbox(const boxf *b, const char *nm, int k, const int64_t n[3], cons
 /* ---- windows ---- */
 /* u the CT [S^3], ms its mean and 1 / deviation; on H^3: t the turn less its mean, w what a cell's turn counts, tb the band wanted, ts papyrus or not, wb whether those count, q n n' (zz yy xx zy zx yx), wq;
    pen: a price on each sign while the net has not settled on one. pap, tch, n: for the scores. f, wf (with --way): as q and wq, of the way the fibres run */
-typedef struct { uint8_t *u, *pap, *tch; int8_t *n; float *ms, *t, *w, *tb, *ts, *wb, *q, *wq, *pen, *f, *wf; int8_t *g; uint8_t *tu, *su, *tv, *sv, *hid; int32_t *ti; float *tms, *sms, *wh, *wv; uint8_t *v; } win;   /* g: the grain, to the side n points to; for the scores alone. v: with --fine, the same window from the scan at four times the resolution, [(4 S)^3]. With --self, of the net's side: tu what the teacher sees, su the student (tv, sv: their 2.4 um views, with --fine), standardised by tms, sms; and on the student's cells of 8 voxels: hid the hidden ones, ti the same place's cell among the teacher's, wh and wv the hidden and the shown ones that count */
+static _Atomic long long NTOLD;   /* windows that were told the scroll's middle */
+typedef struct { uint8_t *u, *pap, *tch; int8_t *n; float *ms, *t, *w, *tb, *ts, *wb, *q, *wq, *pen, *f, *wf; int8_t *g; uint8_t *tu, *su, *tv, *sv, *hid; int32_t *ti; float *tms, *sms, *wh, *wv; uint8_t *v; float *cen; } win;   /* g: the grain, to the side n points to; for the scores alone. v: with --fine, the same window from the scan at four times the resolution, [(4 S)^3]. With --self, of the net's side: tu what the teacher sees, su the student (tv, sv: their 2.4 um views, with --fine), standardised by tms, sms; and on the student's cells of 8 voxels: hid the hidden ones, ti the same place's cell among the teacher's, wh and wv the hidden and the shown ones that count */
 static double SLO = .8, SHI = 1.25, HARD = .5, TOUCH = 2, GAP = .2;
 static int PERM = 1, FLIP = 1, GREY = 1;
 static uint64_t SEED = 1;
 static const int PM[6][3] = {{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}};
 static const char *FINE;   /* --fine DIR: see fineview() */
+/* --centre, what the net is told: on the cells of 16 voxels the way outwards (a unit vector along the window's axes; 0 along the scroll's), 1 for `told`, how strongly the turns bend there (1 mm over the radius, 1.5 at most) and the radius (log2 of it over 5 mm, a half of that), the window's own scale of 9.6 um a voxel. All 0: not told */
+#define CC (6 * (S / 16) * (S / 16) * (S / 16))
+static void centre_field(const double ax[4], double n0, const double o[3], double st, int fl, const int *pm, float *out)
+{
+    const int64_t C = S / 16, C3 = C * C * C;
+    for (int64_t j = 0; j < C3; j++) {
+        const double p[3] = {16 * (double)(j / (C * C)) + 8, 16 * (double)(j / C % C) + 8, 16 * (double)(j % C) + 8};
+        double b[3] = {0};
+        for (int a = 0; a < 3; a++) b[pm[a]] = o[pm[a]] + (fl >> a & 1 ? (double)S - p[a] : p[a]) * st - .5;
+        const double t = b[0] / n0, y = b[1] - ax[0] - t * (ax[2] - ax[0]), x = b[2] - ax[1] - t * (ax[3] - ax[1]), r = hypot(y, x) + 1, mm = r / st * .0096, u[3] = {0, y / r, x / r};
+        for (int a = 0; a < 3; a++) out[a * C3 + j] = (float)((fl >> a & 1 ? -1 : 1) * u[pm[a]]);
+        out[3 * C3 + j] = 1, out[4 * C3 + j] = (float)fmin(1 / mm, 1.5), out[5 * C3 + j] = (float)(fmin(fmax(log2(mm / 5), -4), 4) / 2);
+    }
+}
 static win walloc(int64_t B)
 {
     const size_t h = (size_t)(B * H3), v = (size_t)(B * S3);
@@ -267,6 +334,7 @@ static win walloc(int64_t B)
     win w = {nt_host_alloc(v), xm(h), xm(h), xm(3 * h), xm(8 * (size_t)B), xm(4 * h), xm(4 * h), xm(4 * h), xm(4 * h), xm(4 * h), xm(24 * h), xm(4 * h), calloc((size_t)B, 8), WAY > 0 ? xm(24 * h) : nullptr, WAY > 0 ? xm(4 * h) : nullptr, nullptr};
     if (FINE && !SELF) w.v = nt_host_alloc(64 * v);
     if (FINE && SELF) w.tv = nt_host_alloc(64 * sv), w.sv = nt_host_alloc(64 * sv), memset(w.tv, 0, 64 * sv), memset(w.sv, 0, 64 * sv);
+    if (CENTRE) w.cen = calloc((size_t)(B * CC), 4);
     if (SELF) w.tu = nt_host_alloc(sv), w.su = nt_host_alloc(sv), w.hid = calloc(sc, 1), w.ti = calloc(sc, 4), w.tms = calloc((size_t)B, 8), w.sms = calloc((size_t)B, 8), w.wh = calloc(sc, 4), w.wv = calloc(sc, 4), memset(w.tu, 0, sv), memset(w.su, 0, sv);
     return w;
 }
@@ -276,6 +344,7 @@ static win at(const win *w, int64_t b)   /* the batch's b-th window */
     win r = {w->u + b * S3, w->pap + h, w->tch + h, w->n + 3 * h, w->ms + 2 * b, w->t + h, w->w + h, w->tb + h, w->ts + h, w->wb + h, w->q + 6 * h, w->wq + h, w->pen + 2 * b, WAY > 0 ? w->f + 6 * h : nullptr, WAY > 0 ? w->wf + h : nullptr, nullptr};
     if (w->v) r.v = w->v + 64 * b * S3;
     if (SELF && FINE) r.tv = w->tv + 64 * v, r.sv = w->sv + 64 * v;
+    if (w->cen) r.cen = w->cen + b * CC;
     if (SELF) r.tu = w->tu + v, r.su = w->su + v, r.hid = w->hid + c, r.ti = w->ti + c, r.tms = w->tms + 2 * b, r.sms = w->sms + 2 * b, r.wh = w->wh + c, r.wv = w->wv + c;
     return r;
 }
@@ -899,6 +968,12 @@ static int make(win *w, int q, uint64_t seed, int aug, double conv)
     if (PLACE) memcpy(o, PLACE, sizeof o);
     const int fl = aug ? (int)(rn(&r) & 7) * FLIP : 0;
     const int *pm = PM[aug && PERM ? rn(&r) % (PERM == 2 ? 2 : 6) : 0];   /* window axis i runs along the box's axis pm[i] */
+    if (w->cen) {   /* (numbers of its own. In training one window in seven is not told, and the line is wrong by 1.5 mm (a deviation) along each axis: no line is better known) */
+        uint64_t rc = seed ^ 0x63656e74ull;
+        const double lost = ru(&rc), g = sqrt(-2 * log(1 - ru(&rc) * .9999)) * 1500 / b->um, h = 2 * M_PI * ru(&rc), dy = aug ? g * cos(h) : 0, dx = aug ? g * sin(h) : 0;
+        if (b->mid && !(aug && lost < .15)) centre_field((double[]){b->ax[0] + dy, b->ax[1] + dx, b->ax[2] + dy, b->ax[3] + dx}, (double)b->n[0], o, st, fl, pm, w->cen), atomic_fetch_add(&NTOLD, 1);
+        else memset(w->cen, 0, 4 * (size_t)CC);
+    }
     const int64_t e = (int64_t)ceil(ext + 2 * room) + 3;
     int64_t lo[3], lh[3], eh[3], nh[3];
     for (int a = 0; a < 3; a++) {
@@ -1159,8 +1234,10 @@ static nt par(int rank, const int64_t *sh, int init, double a, const char *fmt, 
     for (int i = 0; i < NR; i++) if (!strcmp(REG[i].nm, nm)) return TEACH ? TEACH[i] : REG[i].p;
     REG = realloc(REG, sizeof *REG * (size_t)(NR + 1));
     nt p = nt_param(nm, rank, sh);
+    static int none;   /* (arrays of --centre: they take no number, so that a net with it starts as the same net without) */
+    none += !strncmp(nm, "cen", 3);
     if (init == I_ONE) nt_init_uniform(p, 1, 1, 0);
-    else if (init != I_ZERO) nt_init_normal(p, a, SEED * 1000 + 17 + (uint64_t)NR);
+    else if (init != I_ZERO) nt_init_normal(p, a, SEED * 1000 + 17 + (uint64_t)(NR - none));
     REG[NR].nm = strdup(nm), REG[NR++].p = p;
     return p;
 }
@@ -1240,7 +1317,7 @@ static nt fined(const uint8_t *v, nt u, nt m, int64_t B, const uint8_t *hid)
     x = nt_silu(gn(conv(x, "fine1", 8, 3, 1, 0, 1), "fine1n"));
     return nt_silu(gn(conv(x, "fine2", 16, 2, 2, 0, 1), "fine2n"));
 }
-static outs netx(const uint8_t *u, const uint8_t *fv, const float *ms, int64_t B, nt *fg, const uint8_t *hid)   /* hid, or none: cells of 8 voxels that are blotted out: the mean grey, where papyrus was scanned */
+static outs netx(const uint8_t *u, const uint8_t *fv, const float *ms, const float *cen, int64_t B, nt *fg, const uint8_t *hid)   /* hid, or none: cells of 8 voxels that are blotted out: the mean grey, where papyrus was scanned */
 {
     const int64_t N = SELF ? SELF : S;
     nt m = nt_reshape(nt_input(NT_F32, 2, (int64_t[]){B, 2}, ms), 5, (int64_t[]){B, 2, 1, 1, 1}), v = nt_cast(nt_input_ref(NT_U8, 5, (int64_t[]){B, 1, N, N, N}, u), NT_F32);
@@ -1252,11 +1329,15 @@ static outs netx(const uint8_t *u, const uint8_t *fv, const float *ms, int64_t B
     x = nt_concat(2, (nt[]){nt_pixel_unshuffle(x, two), nt_pixel_unshuffle(seen, two)}, 1);
     if (FINE) x = nt_concat(2, (nt[]){x, nt_silu(gn(conv(fined(fv, v, m, B, hid), "fine3", WID, 2, 2, 0, 1), "fine3n"))}, 1);
     const int64_t w = WID;
-    nt a = res(nt_silu(gn(conv(x, "in", w, 3, 1, 0, 1), "inn")), "e1", w);
+    nt k = nt_silu(gn(conv(x, "in", w, 3, 1, 0, 1), "inn")), mid = CENTRE && !SELF ? nt_input(NT_F32, 5, (int64_t[]){B, 6, N / 16, N / 16, N / 16}, cen) : x;
+    if (CENTRE && !SELF) k = nt_add(k, nt_upsample_linear(conv(mid, "cen2", w, 1, 1, 0, 0), (int64_t[]){N / 2, N / 2, N / 2}, 0));   /* (0 at the start: the same net until it finds a use for it) */
+    nt a = res(k, "e1", w);
     nt b = res(res(conv(a, "d2", 2 * w, 2, 2, 0, 1), "e2", 2 * w), "e2b", 2 * w);
     nt c = res(res(conv(b, "d3", 4 * w, 2, 2, 0, 1), "e3", 4 * w), "e3b", 4 * w);
     if (ATT && CELL == 8) c = far(c, "tin8", "tout8", .5f);
-    nt d = res(conv(c, "d4", 8 * w, 2, 2, 0, 1), "e4", 8 * w);
+    nt d = conv(c, "d4", 8 * w, 2, 2, 0, 1);
+    if (CENTRE && !SELF) d = nt_add(d, conv(mid, "cen16", 8 * w, 1, 1, 0, 0));
+    d = res(d, "e4", 8 * w);
     if (ATT && CELL == 16) d = far(d, "tin", "tout", 1);
     nt p4 = SELF ? d : conv(d, "p4", 1, 1, 1, 1, .1);   /* the phase coarse to fine */
     c = res(nt_add(c, bridge(conv(up2(d), "u3", 4 * w, 1, 1, 0, .7))), "r3", 4 * w);
@@ -1272,7 +1353,7 @@ static outs netx(const uint8_t *u, const uint8_t *fv, const float *ms, int64_t B
     r.e = SHEETS > 0 ? conv(h, "which", 16, 1, 1, 1, 1) : r.q;
     return r;
 }
-static outs net(const uint8_t *u, const uint8_t *fv, const float *ms, int64_t B, nt *fg) { return netx(u, fv, ms, B, fg, nullptr); }
+static outs net(const uint8_t *u, const uint8_t *fv, const float *ms, const float *cen, int64_t B, nt *fg) { return netx(u, fv, ms, cen, B, fg, nullptr); }
 
 /* ---- the losses ---- */
 static nt sm(nt x) { return nt_sum(x, 30u, 1); }   /* a sample's sum: [B][1][1][1][1] */
@@ -1347,9 +1428,9 @@ static nt kinds(nt z) { return nt_matmul_f32(z, nt_transpose(unit(par(2, (int64_
 static losses selfloss(const win *w, int64_t B, nt *A)
 {
     const int64_t D = SELF / 8, M = B * D * D * D;
-    nt fg, z = vec(netx(w->su, w->sv, w->sms, B, &fg, w->hid).c), l = nt_log_softmax(nt_muls(kinds(z), 1 / .1), 1);
+    nt fg, z = vec(netx(w->su, w->sv, w->sms, nullptr, B, &fg, w->hid).c), l = nt_log_softmax(nt_muls(kinds(z), 1 / .1), 1);
     TEACH = A;
-    nt t = nt_detach(vec(netx(w->tu, w->tv, w->tms, B, &fg, nullptr).c));
+    nt t = nt_detach(vec(netx(w->tu, w->tv, w->tms, nullptr, B, &fg, nullptr).c));
     const int64_t Z = nt_dim(t, 1);
     nt ix = nt_add(nt_mul(nt_reshape(nt_input_ref(NT_I32, 1, &M, w->ti), 2, (int64_t[]){M, 1}), nt_cast(nt_const((double)Z), NT_I32)), nt_reshape(nt_arange(Z), 2, (int64_t[]){1, Z}));
     t = nt_detach(kinds(nt_gather(t, ix)));
@@ -1519,7 +1600,7 @@ static double validate(int64_t step, FILE *f)
         win *w = &VW[v];
         nt fg;
         nt_step_begin();
-        const outs o = net(w->u, w->v, w->ms, 1, &fg);
+        const outs o = net(w->u, w->v, w->ms, w->cen, 1, &fg);
         const losses L = loss(&o, w, 1, cw);
         nt_out(o.ph, ph), nt_out(o.sheet, sh), nt_out(o.q, q), nt_out(o.sure, su), nt_out(L.turn, &l), nt_out(L.q, &lq);
         if (WAY > 0) nt_out(o.way, wy);
@@ -1575,9 +1656,11 @@ static void netconf(const char *ckpt)   /* the sizes beside the weights */
     snprintf(s ? s + 1 : p, 16, "net.txt");
     FILE *f = fopen(p, "r");
     if (!f) die("no sizes of the net:", p);
-    int fi = 0;
-    while (fgets(l, sizeof l, f)) sscanf(l, "fine %d", &fi), sscanf(l, "w %d", &WID), sscanf(l, "att %d", &ATT), sscanf(l, "cell %d", &CELL), sscanf(l, "bridge %d", &BRIDGE), sscanf(l, "way %lf", &WAY);
+    int fi = 0, ce = 0;
+    while (fgets(l, sizeof l, f)) sscanf(l, "fine %d", &fi), sscanf(l, "centre %d", &ce), sscanf(l, "w %d", &WID), sscanf(l, "att %d", &ATT), sscanf(l, "cell %d", &CELL), sscanf(l, "bridge %d", &BRIDGE), sscanf(l, "way %lf", &WAY);
     fclose(f);
+    if (ce && !CENTRE) CENTRE = "-";   /* (not told) */
+    if (!ce) CENTRE = nullptr, NOCEN = 1;
     if (fi && !FINE) FINE = "";   /* (the picture enlarged, where no finer one is given) */
 }
 static void netload(const char *ckpt)   /* inside a step, after net() */
@@ -1672,6 +1755,7 @@ static int cmd_train(int argc, char **argv)
         else if (!strcmp(a, "--val")) vl = v;
         else if (!strcmp(a, "--from")) from = v;
         else if (!strcmp(a, "--fine")) FINE = v;
+        else if (!strcmp(a, "--centre")) CENTRE = v;
         else if (!strcmp(a, "--forbidden")) FORBIDDEN = v;
         else if (!strcmp(a, "--seed")) SEED = strtoull(v, nullptr, 10);
         else if (strcmp(a, "--scale") || sscanf(v, "%lf,%lf", &SLO, &SHI) != 2 || SLO <= 0 || SHI < SLO) die("option", a);
@@ -1690,6 +1774,7 @@ static int cmd_train(int argc, char **argv)
     FILE *f = fopen(p, "w");
     if (!f) die("cannot write", p);
     if (FINE) fprintf(f, "fine 1\n");
+    if (CENTRE) fprintf(f, "centre 1\n");
     fprintf(f, "w %d\natt %d\ncell %d\nbridge %d\nway %g\nnear %g\nwarp %g\nblurred %d\nsame %g\nqroot %d\npart %g\nside %lld\nsteps %lld\ntrained on %d %s: %s\n", WID, ATT, CELL, BRIDGE, WAY, NEAR, WARP, BLUR, SAME, QROOT, PART, (long long)S, (long long)STEPS, NB[0], RSCAN ? "boxes, real scans among them" : "synthetic boxes or scrolls", argv[2]);
     if (SELF) fprintf(f, "self %lld\nkinds %d\nhide %g\n", (long long)SELF, KINDS, HIDE);
     fclose(f);
@@ -1704,7 +1789,7 @@ static int cmd_train(int argc, char **argv)
     if (w0.v) memset(w0.v, 0, (size_t)(64 * BATCH * S3));
     float *sink = xm(4 * (size_t)(BATCH * H3)), ls[2][9] = {{0}};   /* (the losses of a step and the one before; [7]: the gradient's norm, squared) */
     nt fg;
-    nt_step_begin(), nt_out(SELF ? selfloss(&w0, BATCH, nullptr).all : net(w0.u, w0.v, w0.ms, BATCH, &fg).ph, sink), nt_step_end(), free(sink);
+    nt_step_begin(), nt_out(SELF ? selfloss(&w0, BATCH, nullptr).all : net(w0.u, w0.v, w0.ms, w0.cen, BATCH, &fg).ph, sink), nt_step_end(), free(sink);
     const int n = NR;
     int64_t np = 0;
     nt *P = xm(sizeof(nt) * (size_t)n), *g = xm(sizeof(nt) * (size_t)n), *A = xm(sizeof(nt) * (size_t)n);
@@ -1757,7 +1842,7 @@ static int cmd_train(int argc, char **argv)
         const float ek = (float)(1 - fmin(ema, ((double)s + 1) / ((double)s + 10)));
         float *l = ls[s & 1];
         nt_step_begin();
-        const outs o = SELF ? (outs){0} : net(w->u, w->v, w->ms, BATCH, &fg);
+        const outs o = SELF ? (outs){0} : net(w->u, w->v, w->ms, w->cen, BATCH, &fg);
         const losses L = SELF ? selfloss(w, BATCH, A) : loss(&o, w, BATCH, cw);
         nt_grad(L.all, n, P, g);
         nt s2 = nt_const(0);
@@ -1821,7 +1906,7 @@ static void opts(int argc, char **argv, int i0, int *vn)
     int64_t sd = 192;
     for (int i = i0; i < argc; i += 2) {
         if (i + 1 >= argc) die("no value for", argv[i]);
-        if (!strcmp(argv[i], "--val-n")) *vn = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--perm")) PERM = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--flip")) FLIP = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--real")) RSCAN = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--forbidden")) FORBIDDEN = argv[i + 1]; else if (!strcmp(argv[i], "--hard")) HARD = atof(argv[i + 1]); else if (!strcmp(argv[i], "--side")) sd = atoll(argv[i + 1]); else if (!strcmp(argv[i], "--fine")) FINE = argv[i + 1]; else if (!strcmp(argv[i], "--self")) SELF = atoll(argv[i + 1]); else if (!strcmp(argv[i], "--cache")) CACHE = atof(argv[i + 1]); else if (!strcmp(argv[i], "--w")) WID = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--att")) ATT = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--way")) WAY = atof(argv[i + 1]); else if (!strcmp(argv[i], "--blurred")) BLUR = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--near")) NEAR = atof(argv[i + 1]); else if (!strcmp(argv[i], "--warp")) WARP = atof(argv[i + 1]); else if (!strcmp(argv[i], "--same")) SAME = atof(argv[i + 1]); else if (!strcmp(argv[i], "--whole")) WHOLE = atof(argv[i + 1]); else if (!strcmp(argv[i], "--qroot")) QROOT = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--part")) PART = atof(argv[i + 1]); else if (!strcmp(argv[i], "--hard")) HARD = atof(argv[i + 1]); else if (!strcmp(argv[i], "--out")) OUTDIR = argv[i + 1]; else if (!strcmp(argv[i], "--grey")) GREY = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--seed")) SEED = strtoull(argv[i + 1], nullptr, 10); else die("option", argv[i]);
+        if (!strcmp(argv[i], "--val-n")) *vn = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--perm")) PERM = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--flip")) FLIP = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--real")) RSCAN = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--forbidden")) FORBIDDEN = argv[i + 1]; else if (!strcmp(argv[i], "--hard")) HARD = atof(argv[i + 1]); else if (!strcmp(argv[i], "--side")) sd = atoll(argv[i + 1]); else if (!strcmp(argv[i], "--fine")) FINE = argv[i + 1]; else if (!strcmp(argv[i], "--self")) SELF = atoll(argv[i + 1]); else if (!strcmp(argv[i], "--centre")) CENTRE = NOCEN ? nullptr : argv[i + 1]; else if (!strcmp(argv[i], "--cache")) CACHE = atof(argv[i + 1]); else if (!strcmp(argv[i], "--w")) WID = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--att")) ATT = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--way")) WAY = atof(argv[i + 1]); else if (!strcmp(argv[i], "--blurred")) BLUR = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--near")) NEAR = atof(argv[i + 1]); else if (!strcmp(argv[i], "--warp")) WARP = atof(argv[i + 1]); else if (!strcmp(argv[i], "--same")) SAME = atof(argv[i + 1]); else if (!strcmp(argv[i], "--whole")) WHOLE = atof(argv[i + 1]); else if (!strcmp(argv[i], "--qroot")) QROOT = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--part")) PART = atof(argv[i + 1]); else if (!strcmp(argv[i], "--hard")) HARD = atof(argv[i + 1]); else if (!strcmp(argv[i], "--out")) OUTDIR = argv[i + 1]; else if (!strcmp(argv[i], "--grey")) GREY = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--seed")) SEED = strtoull(argv[i + 1], nullptr, 10); else die("option", argv[i]);
     }
     side(sd), asks();
 }
@@ -1832,7 +1917,7 @@ static void ready(const char *ckpt)   /* the net built and loaded */
     if (w.v) memset(w.v, 0, (size_t)(64 * S3));
     float *sink = xm(4 * (size_t)H3);
     nt fg;
-    nt_step_begin(), nt_out(net(w.u, w.v, w.ms, 1, &fg).ph, sink), netload(ckpt), nt_step_end(), free(sink);
+    nt_step_begin(), nt_out(net(w.u, w.v, w.ms, w.cen, 1, &fg).ph, sink), netload(ckpt), nt_step_end(), free(sink);
 }
 /* the fine views against the pictures at 9.6 um: windows as in training; the means of 4^3 fine voxels should be the picture, at no shift */
 static int cmd_fine(int argc, char **argv)
@@ -1921,10 +2006,17 @@ static int cmd_judge(int argc, char **argv)
 /* a net's phase on the middle of every box of a list, as cube tiles writes it (its first array alone), read from the box itself: with --fine from its 2.4 um view, which cube tiles does not know */
 static int cmd_middle(int argc, char **argv)
 {
-    if (argc < 5) return fprintf(stderr, "usage: cube middle CKPT LIST OUTDIR [--fine DIR] [options as check]\n"), 2;
+    if (argc < 5) return fprintf(stderr, "usage: cube middle CKPT LIST OUTDIR [--fine DIR] [--at FILE] [options as check]\n"), 2;
     int vn = 0;
     netconf(argv[2]);
-    for (int i = 5; i + 1 < argc; i += 2) if (!strcmp(argv[i], "--fine")) { FINE = argv[i + 1]; for (int j = i; j + 2 < argc; j++) argv[j] = argv[j + 2]; argc -= 2; break; }
+    const char *at = nullptr;
+    for (int i = 5; i + 1 < argc;) {
+        const char **o = !strcmp(argv[i], "--fine") ? &FINE : !strcmp(argv[i], "--at") ? &at : nullptr;
+        if (!o) { i += 2; continue; }
+        *o = argv[i + 1];
+        for (int j = i; j + 2 < argc; j++) argv[j] = argv[j + 2];
+        argc -= 2;
+    }
     opts(argc, argv, 5, &vn), load_list(argv[3], 1), mkdir(argv[4], 0755), HARD = 0, SLO = SHI = 1;
     if (FINE) noisetab();
     ready(argv[2]);
@@ -1934,15 +2026,21 @@ static int cmd_middle(int argc, char **argv)
     float *ph = xm(4 * (size_t)H3);
     int16_t *q = xm(2 * (size_t)H3);
     nt fg;
-    for (int i = 0; i < nb; i++) {
+    FILE *fa = at ? fopen(at, "r") : nullptr;
+    if (at && !fa) die("no such file:", at);
+    int i = 0, k = 0;
+    for (;; i++, k++) {   /* k: the box; i: the window, one a box, or with --at a line `box z y x` each: the box's number in LIST from 0 and the window's first voxel in it */
         double o[3], m = 0;
         char p[1300];
-        BL[1] = (boxf *)&all[i], NB[1] = 1;
-        for (int a = 0; a < 3; a++) o[a] = (double)((all[i].n[a] - S) / 4 * 2);
+        if (fa) { if (fscanf(fa, "%d %lf %lf %lf", &k, o, o + 1, o + 2) != 4) break; if (k < 0 || k >= nb) die("--at: no such box", nullptr); }
+        else if (k >= nb) break;
+        else for (int a = 0; a < 3; a++) o[a] = (double)((all[k].n[a] - S) / 4 * 2);
+        for (int a = 0; a < 3; a++) if (o[a] < 0 || o[a] + (double)S > (double)all[k].n[a]) die("--at: a window that leaves its box:", all[k].path);
+        BL[1] = (boxf *)&all[k], NB[1] = 1;
         PLACE = o;
         const int bad = make(&w, 1, 1, 0, 0);
-        if (bad) printf("no turns in it: %s\n", all[i].path), memset(ph, 0, 4 * (size_t)H3);
-        else nt_step_begin(), nt_out(net(w.u, w.v, w.ms, 1, &fg).ph, ph), nt_step_end();
+        if (bad) printf("no turns in it: %s\n", all[k].path), memset(ph, 0, 4 * (size_t)H3);
+        else nt_step_begin(), nt_out(net(w.u, w.v, w.ms, w.cen, 1, &fg).ph, ph), nt_step_end();
         for (int64_t j = 0; j < H3; j++) m += ph[j];
         m = rint(m / (double)H3);
         for (int64_t j = 0; j < H3; j++) q[j] = (int16_t)lrintf(fminf(fmaxf(ph[j] - (float)m, -15.9f), 15.9f) * 2048);
@@ -1950,7 +2048,8 @@ static int cmd_middle(int argc, char **argv)
         FILE *f = fopen(p, "wb");
         if (!f || fwrite(q, 2, (size_t)H3, f) != (size_t)H3 || fclose(f)) die("cannot write", p);
     }
-    printf("cube middle: %d boxes, %lld with a fine view of their own\n", nb, (long long)atomic_load(&NFINE));
+    if (fa) fclose(fa);
+    printf("cube middle: %d %s, %lld with a fine view of their own\n", i, fa ? "windows" : "boxes", (long long)atomic_load(&NFINE));
     return 0;
 }
 static int cmd_part(int argc, char **argv)
@@ -1989,7 +2088,7 @@ static int cmd_field(int argc, char **argv)
             const win *w = &VW[v], *x = &VW[(v + 1) % VN];
             nt fg;
             nt_step_begin();
-            outs o = net(w->u, w->v, w->ms, 1, &fg);
+            outs o = net(w->u, w->v, w->ms, w->cen, 1, &fg);
             nt_out(o.ph, p0), nt_out(o.band, b0), nt_step_end();
             for (int64_t i = 0; i < S3; i++) {
                 const int64_t d[3] = {llabs(2 * (i / (S * S)) + 1 - S), llabs(2 * (i / S % S) + 1 - S), llabs(2 * (i % S) + 1 - S)};
@@ -1997,7 +2096,7 @@ static int cmd_field(int argc, char **argv)
                 const double f = fmin(fmax((double)(far - 2 * R) / (2. * (double)SOFT + 1e-9), 0), 1);   /* --soft: the other box comes in over so many voxels, not at an edge */
                 u[i] = (uint8_t)(w->u[i] + f * ((BLANK ? 0 : x->u[i]) - w->u[i]) + .5);
             }
-            nt_step_begin(), o = net(u, nullptr, w->ms, 1, &fg), nt_out(o.ph, p1), nt_out(o.band, b1), nt_step_end();
+            nt_step_begin(), o = net(u, nullptr, w->ms, w->cen, 1, &fg), nt_out(o.ph, p1), nt_out(o.band, b1), nt_step_end();
             double dot = 0, mb = 0, vb = 0;
             int64_t n = 0;
             for (int pass = 0; pass < 2; pass++) for (int64_t a = c - 4; a < c + 4; a++) for (int64_t b = c - 4; b < c + 4; b++) for (int64_t d = c - 4; d < c + 4; d++) {
@@ -2053,6 +2152,7 @@ static int cmd_dump(int argc, char **argv)
 #define DU(nm, f, sz) snprintf(p, sizeof p, "w%02d.%s", i, nm), wr(argv[3], p, w.f, (size_t)(sz))
         DU("ct.u8", u, S3), DU("t.f32", t, 4 * H3), DU("w.f32", w, 4 * H3), DU("tb.f32", tb, 4 * H3), DU("q.f32", q, 24 * H3), DU("n.i8", n, 3 * H3), DU("pap.u8", pap, H3), DU("tch.u8", tch, H3);
         if (WAY > 0) { DU("f.f32", f, 24 * H3); DU("wf.f32", wf, 4 * H3); }
+        if (w.cen) DU("cen.f32", cen, 4 * CC);
         if (SELF) { const int64_t n = SELF * SELF * SELF, c = n / 512; views(&w, 0, r); DU("tu.u8", tu, n); DU("su.u8", su, n); DU("hid.u8", hid, c); DU("ti.i32", ti, 4 * c); DU("wh.f32", wh, 4 * c); DU("wv.f32", wv, 4 * c); DU("sms.f32", sms, 8); if (FINE) { DU("tv.u8", tv, 64 * n); DU("sv.u8", sv, 64 * n); } }
     }
     atomic_store(&STOP, 1), pool_stop();
@@ -2082,7 +2182,7 @@ static int cmd_leak(int argc, char **argv)
             if (w.hid[c] == (k == 1)) (f == 1 ? w.su : w.sv)[i] = (uint8_t)rn(&r);
         }
         nt fg;
-        nt_step_begin(), nt_out(vec(netx(w.su, w.sv, w.sms, 1, &fg, w.hid).c), z[k]), nt_step_end();
+        nt_step_begin(), nt_out(vec(netx(w.su, w.sv, w.sms, nullptr, 1, &fg, w.hid).c), z[k]), nt_step_end();
         for (int64_t i = 0; k && i < M * Z; i++) d[k - 1] = fmax(d[k - 1], fabs((double)z[k][i] - (double)z[k - 1][i]));
     }
     printf("other ground where it is hidden: the answers move by %g at most; where it is shown: by %g\n", d[0], d[1]);
@@ -2129,7 +2229,7 @@ RESAMPLE(resample_u8, uint8_t, .5f)
 RESAMPLE(resample_f, float, 0)
 enum { WRITERS = 4, SLOTS = 2 * WRITERS, MAXB = 16 };   /* (a writer has slots of its own: SLOTS a multiple of WRITERS) */
 typedef struct { int64_t o[3], g[3], idx; int k; } tile;
-typedef struct { int st, n; tile t[MAXB]; uint8_t *u, *bd, *fg, *v; float ms[2 * MAXB], *ph; } slot;   /* st: 0 free, 1 read, 2 run; n tiles, 0: the end */
+typedef struct { int st, n; tile t[MAXB]; uint8_t *u, *bd, *fg, *v; float ms[2 * MAXB], *ph, *cen; } slot;   /* st: 0 free, 1 read, 2 run; n tiles, 0: the end */
 typedef struct {
     pthread_mutex_t mu;
     pthread_cond_t cv;
@@ -2141,7 +2241,8 @@ typedef struct {
     nt_arr *arr;
     const uint8_t *crop;
     const char *dir;
-    double minfg;
+    double minfg, ax[4];
+    int told;                      /* --axis: where the scroll's middle runs, for a net trained with --centre */
     FILE *tsv[48];
 } run;
 static int wait_st(run *r, slot *s, int st)
@@ -2229,6 +2330,10 @@ static void *reader(void *v)
         if (fgs <= r->minfg) { r->nskip++; continue; }
         orient_u8(raw, s->u + n * S3, S, t->k, 0);
         if (FINE) enlarge(s->u + n * S3, s->v + n * 64 * S3);
+        if (s->cen && r->told) {
+            const int *pm = PERM6[t->k / 8];
+            centre_field(r->ax, (double)r->n[0], (double[]){(double)t->o[0], (double)t->o[1], (double)t->o[2]}, (double)P / (double)S, (t->k >> pm[0] & 1) | (t->k >> pm[1] & 1) << 1 | (t->k >> pm[2] & 1) << 2, pm, s->cen + n * CC);
+        }
         s->ms[2 * n] = ms[0], s->ms[2 * n + 1] = ms[1], s->t[n++] = *t, sent++;
         if (n == r->B) s->n = n, set_st(r, s, 1), k = (k + 1) % SLOTS, n = 0;
     }
@@ -2277,7 +2382,7 @@ static void launch(const run *r, slot *s)
     const int k2[3] = {2, 2, 2};
     nt fg;
     nt_step_begin();
-    const outs o = net(s->u, s->v, s->ms, r->B, &fg);
+    const outs o = net(s->u, s->v, s->ms, s->cen, r->B, &fg);
     nt b = nt_sigmoid(o.band), f = nt_cast(nt_gt(nt_avg_pool(fg, k2, k2, nullptr), nt_const(0)), NT_F32);
     if (r->sure) b = nt_mul(b, nt_sigmoid(o.sure));
     nt_out(o.ph, s->ph), nt_out_u8(nt_cast(nt_adds(nt_muls(nt_mul(b, f), 255), .5), NT_U8), s->bd), nt_out_u8(nt_cast(f, NT_U8), s->fg);
@@ -2356,6 +2461,7 @@ static int cmd_tiles(int argc, char **argv)
         else if (!strcmp(a, "--dry")) r.dry = atoi(v);
         else if (!strcmp(a, "--org") && sscanf(v, "%lld,%lld,%lld", q, q + 1, q + 2) == 3) for (int j = 0; j < 3; j++) r.org[j] = q[j];
         else if (!strcmp(a, "--shift") && sscanf(v, "%lld,%lld,%lld", q, q + 1, q + 2) == 3) for (int j = 0; j < 3; j++) sh[j] = q[j];
+        else if (!strcmp(a, "--axis") && sscanf(v, "%lf,%lf,%lf,%lf", r.ax, r.ax + 1, r.ax + 2, r.ax + 3) == 4) r.told = 1;
         else if (!strcmp(a, "--zt") && sscanf(v, "%lld,%lld", q, q + 1) == 2) za = q[0], zb = q[1];
         else if (!strcmp(a, "--tta")) {
             nk = 0;
@@ -2428,17 +2534,17 @@ static int cmd_tiles(int argc, char **argv)
         if (r.crop) for (int a = 0; a < 3; a++) r.n[a]++;
         {   /* (the net built and loaded at this batch) */
             uint8_t *u = nt_host_alloc((size_t)(r.B * S3)), *fv = FINE ? nt_host_alloc((size_t)(r.B * 64 * S3)) : nullptr;
-            float ms[2 * MAXB] = {0}, *sink = xm(4 * (size_t)(r.B * H3));
+            float ms[2 * MAXB] = {0}, *sink = xm(4 * (size_t)(r.B * H3)), *cn = calloc((size_t)(r.B * CC), 4);
             nt fg;
             memset(u, 0, (size_t)(r.B * S3));
             if (fv) memset(fv, 0, (size_t)(r.B * 64 * S3)), noisetab();
-            nt_step_begin(), nt_out(net(u, fv, ms, r.B, &fg).ph, sink), netload(argv[2]), nt_step_end(), free(sink), nt_host_free(u);
+            nt_step_begin(), nt_out(net(u, fv, ms, cn, r.B, &fg).ph, sink), netload(argv[2]), nt_step_end(), free(sink), free(cn), nt_host_free(u);
             if (fv) nt_host_free(fv);
         }
         pthread_mutex_init(&r.mu, nullptr), pthread_cond_init(&r.cv, nullptr);
         for (int k = 0; k < SLOTS; k++) {
             slot *s = &r.s[k];
-            s->u = nt_host_alloc((size_t)(r.B * S3)), s->ph = nt_host_alloc(4 * (size_t)(r.B * H3)), s->bd = nt_host_alloc((size_t)(r.B * H3)), s->fg = nt_host_alloc((size_t)(r.B * H3));
+            s->u = nt_host_alloc((size_t)(r.B * S3)), s->ph = nt_host_alloc(4 * (size_t)(r.B * H3)), s->bd = nt_host_alloc((size_t)(r.B * H3)), s->fg = nt_host_alloc((size_t)(r.B * H3)), s->cen = CENTRE ? calloc((size_t)(r.B * CC), 4) : nullptr;
             memset(s->u, 0, (size_t)(r.B * S3));
             if (FINE) s->v = nt_host_alloc((size_t)(r.B * 64 * S3)), memset(s->v, 0, (size_t)(r.B * 64 * S3));
         }
@@ -2482,7 +2588,7 @@ static int cmd_mean(int argc, char **argv)
     const float ms[2] = {0};
     float *sink = xm(4 * (size_t)H3);
     nt fg;
-    nt_step_begin(), nt_out(net(u, nullptr, ms, 1, &fg).ph, sink), nt_step_end(), free(sink);
+    nt_step_begin(), nt_out(net(u, nullptr, ms, nullptr, 1, &fg).ph, sink), nt_step_end(), free(sink);
     int64_t np = 0;
     double **m = xm(sizeof *m * (size_t)NR), sz = 0, *d = calloc((size_t)k, sizeof *d);
     float **v = xm(sizeof *v * (size_t)(NR * k));
