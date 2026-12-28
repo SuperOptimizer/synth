@@ -844,7 +844,18 @@ PHerc0332 is not touched in any of this.
     | T1, pairs .31 and .77 mm apart in one sheet count eight times (`--same 8`), less T0 | +1.6 +- 1.1 | +.1 +- .2 | -.2 +- .3 |
     | T2, whole steps between neighbours (`--whole .25`), less T0 | +1.8 +- 1.0 | -.1 +- .3 | .0 +- .5 |
 
-    T2 does what it was made for, and too little of it: of a step of one turn between sheets 80 to 110 um apart the net keeps .912 instead of .894 (nearer to 1 by .017 +- .004); at 110 to 140 um it was right already (1.01), so the older mark, both bins by two errors, is missed. All of these nets draw every spacing towards the middle one: .77 of a turn at 60 to 80 um, 1.10 at 140 to 180, 1.17 at 180 to 230, where v3's own window keeps .99 to 1.00.
+    T2 does what it was made for, and too little of it: of a step of one turn between sheets 80 to 110 um apart the net keeps .912 instead of .894 (nearer to 1 by .017 +- .004); at 110 to 140 um it was right already (1.01), so the older mark, both bins by two errors, is missed. All of these nets draw every spacing towards the middle one (next point).
+- **Every spacing is drawn towards the middle one** (28 December). Share of one turn that a net keeps between neighbours, by their distance on v3's labels:
+
+    | um | 60 to 80 | 80 to 110 | 110 to 140 | 140 to 180 | 180 to 230 |
+    |---|---|---|---|---|---|
+    | T0, held-back boxes | .77 | .89 | 1.01 | 1.10 | 1.17 |
+    | T0, boxes it had learnt from | .80 | .91 | 1.01 | 1.09 | 1.15 |
+    | v3 against its own shifted windows | .94 | .98 | 1.01 | 1.04 | 1.07 |
+
+    v3 beside labels made from its own middle window reads .99 to 1.00, which says nothing; the row above is the fair one, and it says that a quarter to two fifths of the bend is noise of the labels. The rest is the net's, nearly as strong in boxes it had learnt from, so more ground of the same kind does not cure it.
+    - *Counting or measuring, without labels:* the same 40 windows shown 1.3 times as large hold the same turns. A net that counts says so (0), one that measures lengths gives 1.3 times as many (1). S at 120,000 steps .33 +- .04, v3 .14 +- .03 (narrow ground .28 and .06, over 130 um .40 and .28).
+    - *Showing narrow ground larger does not help by itself:* at 1.3 S keeps .87 instead of .78 at 60 to 80 um and 1.00 instead of .90 at 80 to 110, but the windows as a whole are wrong on 26.6 instead of 16.4 % at .61 mm. Choosing the size by the net's own first reading gains nothing (+1.4 +- 1.0). It has to come in training.
 - **The next trial of the loss: whole steps between neighbours** (written 16:29 UTC, before a line of it is programmed). The loss on differences is absolute, so an unsure net does best with the middle of what it holds possible: narrow ground short, wide ground long. A term that gives the middle nothing: pairs of cells on sheets' middles by the labels, one to three turns apart along the normal, 1 - cos(2 pi (d - k)), d the net's difference, k the labels', every pair with the same weight whatever its distance in um.
     - *How a step under half a turn is kept from being pulled to nothing:* a pair counts only if its present step is within half a turn of the true one, |d - k| < .5, with a weight that falls smoothly to 0 there; the others are left to the present term, which stays as it is and holds the rate. (Programmed 16:45 UTC as `cube train --whole W`: full weight up to .35 of a turn off, none from .5; pairs 3 to 16 cells apart along the axes, their weight by turns a cell, that is by sheet area; W .25 for the trial.) So the new term can only settle what the old one has brought near.
     - *Late:* it comes in over the first 2,000 of 20,000 steps from `long`'s last save, rate 5e-5 falling; beside it the same 20,000 steps without it, same seed, same boxes.
