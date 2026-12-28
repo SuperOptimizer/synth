@@ -201,6 +201,8 @@ out/cube fine $F/l2 $F/ok 8 --side 64 --seed 3 | grep -q enlarged || fail "a box
 for k in "f --fine $F/ok" "s --sheets 1 --turns 0"; do set -- $k; D=$F/net$1; shift; out/cube train $F/l2 $D --steps 2 --side 64 --w 8 --att 1 --workers 2 --perm 2 --val-n 0 "$@" > $D.log 2>&1 || { tail -3 $D.log; fail "training with $*"; }; done
 grep "which sheet" $F/nets.log | awk '{ ok = $3 > .1 && $3 < 5 } END { exit !ok }' || fail "the loss of sheets"; out/cube middle $F/netf/net.nwc $F/l2 $F/m --fine $F/ok --side 64 | grep "2 boxes, 1 with" || fail "cube middle"
 printf '0 4 6 8\n1 32 32 32\n' > $F/at; out/cube middle $F/netf/net.nwc $F/l2 $F/m2 --fine $F/ok --at $F/at --side 64 | grep -q "2 windows, 1 with" && cmp $F/m/t0000001.bin $F/m2/t0000001.bin || fail "cube middle --at"
+echo $R/r.syn > $F/lr; sed 's/^wind,v3/wind,run/' $R/bar.tsv > $F/run.tsv; out/cube middle $F/netf/net.nwc $F/lr $F/m3 --side 64 --real 1 --forbidden $R/bar.tsv > /dev/null || fail "cube middle refuses a judge's box"
+out/cube middle $F/netf/net.nwc $F/lr $F/m3 --side 64 --real 1 --forbidden $F/run.tsv > /dev/null 2>&1 && fail "cube middle reads where no net may run"
 "$P" -c "import numpy as np; np.fromfile('$T/b/ct.u8', 'u1').reshape(128, 128, 128)[32:96, 32:96, 32:96].tofile('$F/b.u8')"; out/cube tiles $F/netf/net.nwc $F/b.u8 64 64 64 $F/t --side 64 --overlap 0 --minfg 0 > /dev/null
 "$P" -c "
 import numpy as np

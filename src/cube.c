@@ -15,7 +15,7 @@
         OUT/net.nwc: the weights' running mean, for everything below; last.nwc: to go on from; net.txt: the net's sizes; train.tsv, val.tsv
      cube check CKPT LIST [--val-n 16] [--out DIR] the figures of a net, beside plain distance; DIR: the windows' truth and the net's answers go there
      cube judge LIST DIR [--side 192]             the same figures, no card, of stored answers: DIR/t0000000.bin on is what `cube tiles` or `wsm tiles` wrote for the middle of LIST's first box, and so on. DIR `truth`: the true turns
-     cube middle CKPT LIST OUTDIR [--fine DIR] [--at FILE]   a net's phase on the middle of every box, as cube tiles writes it; FILE: other windows, lines `box z y x` (its number in LIST from 0, the window's first voxel)
+     cube middle CKPT LIST OUTDIR [--fine DIR] [--at FILE]   a net's phase on the middle of every box, as cube tiles writes it; FILE: other windows, lines `box z y x` (its number in LIST from 0, the window's first voxel). A box where no winding net may learn is read all the same, unless `run` is barred there
      cube fine LIST DIR WINDOWS                   the 2.4 um views of --fine DIR against the boxes' own pictures: how well they lie on them
      cube part LIST                               writes each box's part.u8, for --part: where the picture's grain leaves the sheet
      cube field CKPT LIST [--val-n 4] [--blank 1] how far it sees: what changes in the middle when all beyond a distance is another box's (blank: nothing), and what the next sheet costs then
@@ -146,6 +146,13 @@ static void middle(boxf *b, const char *txt)   /* b->ax: the middle's y and x in
     for (int i = 0; i < 2; i++) b->ax[2 * i] = (y[i] - at[1]) / k, b->ax[2 * i + 1] = (x[i] - at[2]) / k;
     b->mid = 1;
 }
+static int JUDGED;   /* a net is read here and learns nothing (cube middle): allowed on a judge's scroll, unless nobody may look there at all (`run`) */
+static const char *barred(const char *txt)
+{
+    if (JUDGED) return fb_text("run", txt);
+    const char *why = fb_text("wind", txt);
+    return why || !strstr(txt, "\nplace v3") ? why : fb_text("v3", txt);
+}
 static const char *packtxt(boxf *b)
 {
     static const struct { const char *nm; int bytes, half; } A[] = {{"ct", 1, 1}, {"ph", 2, 2}, {"m", 1, 2}, {"see", 1, 2}};
@@ -156,8 +163,7 @@ static const char *packtxt(boxf *b)
     const char *why = nullptr;
     for (const char *l = k.txt; l && *l; l = strchr(l, '\n'), l = l ? l + 1 : l) sscanf(l, "um %lf", &b->um), sscanf(l, "n %lld %lld %lld", n, n + 1, n + 2), real |= !strncmp(l, "real ", 5);
     if (!real) why = "is packed and not of a real scan";
-    if (!why) why = fb_text("wind", k.txt);
-    if (!why && strstr(k.txt, "\nplace v3")) why = fb_text("v3", k.txt);
+    if (!why) why = barred(k.txt);
     if (!why && (BLUR || PART > 0 || WAY > 0)) why = "is of a real scan, which has nothing for --blurred, --part or --way";
     for (int a = 0; a < 3 && !why; a++) { b->n[a] = n[a]; if (n[a] < 32 || n[a] % 2) why = "has no size, or an odd one"; }
     for (int i = 0; i < 4 && !why; i++) {
@@ -182,7 +188,7 @@ static const char *boxtxt(boxf *b, int q)
     if (real && !RSCAN) return "is of a real scan";
     for (int a = 0; a < 3; a++) b->n[a] = n[a];
     middle(b, txt);
-    if (RSCAN) { const char *why = fb_text("wind", txt); if (!why && strstr(txt, "\nplace v3")) why = fb_text("v3", txt); if (why) return why; }
+    if (RSCAN) { const char *why = barred(txt); if (why) return why; }
     if (real) {   /* its labels are few and compact: the turn x 512 (-32768: not known), papyrus, and how sure */
         static const struct { const char *nm; int num, den; } R[] = {{"ct.u8", 1, 1}, {"ph.i16", 2, 8}, {"m.u8", 1, 8}, {"see.u8", 1, 8}};
         if (BLUR || PART > 0 || WAY > 0) return "is of a real scan, which has nothing for --blurred, --part or --way";
@@ -2010,6 +2016,7 @@ static int cmd_middle(int argc, char **argv)
     int vn = 0;
     netconf(argv[2]);
     const char *at = nullptr;
+    JUDGED = 1;
     for (int i = 5; i + 1 < argc;) {
         const char **o = !strcmp(argv[i], "--fine") ? &FINE : !strcmp(argv[i], "--at") ? &at : nullptr;
         if (!o) { i += 2; continue; }
