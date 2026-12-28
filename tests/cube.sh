@@ -206,7 +206,7 @@ out/cube middle $F/netf/net.nwc $F/lr $F/m3 --side 64 --real 1 --forbidden $F/ru
 "$P" -c "import numpy as np; np.fromfile('$T/b/ct.u8', 'u1').reshape(128, 128, 128)[32:96, 32:96, 32:96].tofile('$F/b.u8')"; out/cube tiles $F/netf/net.nwc $F/b.u8 64 64 64 $F/t --side 64 --overlap 0 --minfg 0 > /dev/null
 "$P" -c "
 import numpy as np
-a, b = (np.fromfile(f, '<i2', 32 ** 3) / 2048. for f in ('$F/t/t0000000.bin', '$F/m/t0000001.bin')); d = a - b; d -= np.median(d); print('tiles and middle, enlarged alike:', abs(d).max().round(3)); raise SystemExit(int(abs(d).max() > .2))" || fail "cube tiles of a net with a 2.4 um view"
+a, b = (np.fromfile(f, '<i2', 32 ** 3) / 2048. for f in ('$F/t/t0000000.bin', '$F/m/t0000001.bin')); d = a - b; d -= np.median(d); q = np.percentile(abs(d), 99); print('tiles and middle, enlarged alike, 99 % within', q.round(3)); raise SystemExit(int(q > .1))" || fail "cube tiles of a net with a 2.4 um view"
 # 6. --centre: the way out from the scroll's middle, on a box whose rings go round a known point, is its sheets' own direction, however the window is turned; from a file for a box of a real scan as well; a net starts as without it, and learns with it
 C=$T/cen; mkdir -p $C; box cen/a 128 -2000 60 5; echo "axis -2000 60 -2000 60" >> $C/a/box.txt; echo $C/a > $C/l
 for k in "0 0" "2 1"; do set -- $k; out/cube dump $C/l $C/d$1 24 --side 64 --hard 0 --perm $1 --flip $2 --centre - > /dev/null; done; out/cube dump $C/l $C/dn 1 --side 64 > /dev/null; [ ! -e $C/dn/w00.cen.f32 ] || fail "told without --centre"
