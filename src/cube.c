@@ -80,7 +80,7 @@ static double NEAR;   /* the share of windows of which only a part is shown */
 static double WARP;   /* the spread of the windows' stretch across their sheets, as a logarithm */
 static double PART, SAME = 1;   /* --part, --same */
 static int QROOT;
-static const double *PLACE;   /* a window's place in its box, not a random one */
+static _Thread_local const double *PLACE;   /* a window's place in its box, not a random one */
 static int BLUR;   /* over 0: so many smoothed copies of each training box's CT */
 static int64_t SELF;   /* --self N: no labels are learnt. The net's windows are N a side then, two of them out of each window drawn (see views()) */
 static int KINDS = 4096;
@@ -1003,7 +1003,7 @@ static int make(win *w, int q, uint64_t seed, int aug, double conv)
     const int wp = aug && WARP > 0;
     int line = (int)(rn(&r) % (uint64_t)NB[q]);   /* (LINE: drawn, but not used) */
     if (NKIND && !q) { double s = 0, u; int k = 0; for (int i = 0; i < NKIND; i++) s += KIND[i].p; u = ru(&r) * s; while (k + 1 < NKIND && (u -= KIND[k].p) >= 0) k++; line = KIND[k].from + (int)(rn(&r) % (uint64_t)KIND[k].n); }
-    if (LINE >= 0 && !q) line = LINE;
+    if (LINE >= 0) line = LINE;
     const boxf *b = &BL[q][line];
     boxf tmp;
     int held = -1;
@@ -2090,16 +2090,28 @@ static int cmd_judge(int argc, char **argv)
     row(nullptr, 0, truth ? "truth" : "stored", s, d), row(nullptr, 0, "distance", d, nullptr);
     return 0;
 }
-/* a net's phase on the middle of every box of a list, as cube tiles writes it (its first array alone), read from the box itself: with --fine from its 2.4 um view, which cube tiles does not know */
+/* a net's phase on the middle of every box of a list, as cube tiles writes it (its first array alone), read from the box itself: with --fine from its 2.4 um view, which cube tiles does not know.
+   Threads make the windows, two more than there are threads (.45 GB each with --fine); the card takes them in their order */
+enum { MMOST = 34 };
+static struct { int *k, *bad; double (*o)[3]; win w[MMOST]; int n, r; atomic_int next, taken, made[MMOST]; } MD;
+static void *mworker(void *u)
+{
+    (void)u;
+    for (int i; (i = atomic_fetch_add(&MD.next, 1)) < MD.n;) {
+        while (i >= atomic_load(&MD.taken) + MD.r) usleep(500);
+        LINE = MD.k[i], PLACE = MD.o[i], MD.bad[i] = make(&MD.w[i % MD.r], 1, 1, 0, 0), atomic_store(&MD.made[i % MD.r], i + 1);
+    }
+    return nullptr;
+}
 static int cmd_middle(int argc, char **argv)
 {
-    if (argc < 5) return fprintf(stderr, "usage: cube middle CKPT LIST OUTDIR [--fine DIR] [--at FILE] [options as check]\n"), 2;
+    if (argc < 5) return fprintf(stderr, "usage: cube middle CKPT LIST OUTDIR [--fine DIR] [--at FILE] [--threads 4] [options as check]\n"), 2;
     int vn = 0;
     netconf(argv[2]);
-    const char *at = nullptr;
-    JUDGED = 1;
+    const char *at = nullptr, *th = "4";
+    JUDGED = 1, FKEEP = 3;   /* (a box of 384^3 has a view of 3.6 GB; the windows come box by box) */
     for (int i = 5; i + 1 < argc;) {
-        const char **o = !strcmp(argv[i], "--fine") ? &FINE : !strcmp(argv[i], "--at") ? &at : nullptr;
+        const char **o = !strcmp(argv[i], "--fine") ? &FINE : !strcmp(argv[i], "--at") ? &at : !strcmp(argv[i], "--threads") ? &th : nullptr;
         if (!o) { i += 2; continue; }
         *o = argv[i + 1];
         for (int j = i; j + 2 < argc; j++) argv[j] = argv[j + 2];
@@ -2107,28 +2119,40 @@ static int cmd_middle(int argc, char **argv)
     }
     opts(argc, argv, 5, &vn), load_list(argv[3], 1), mkdir(argv[4], 0755), HARD = 0, SLO = SHI = 1;
     if (FINE) noisetab();
-    ready(argv[2]);
-    const int nb = NB[1];
+    const int nb = NB[1], T = atoi(th) < 1 ? 1 : atoi(th) > MMOST - 2 ? MMOST - 2 : atoi(th);
     const boxf *all = BL[1];
-    win w = walloc(1);
-    float *ph = xm(4 * (size_t)H3);
-    int16_t *q = xm(2 * (size_t)H3);
-    nt fg;
     FILE *fa = at ? fopen(at, "r") : nullptr;
     if (at && !fa) die("no such file:", at);
-    int i = 0, k = 0;
-    for (;; i++, k++) {   /* k: the box; i: the window, one a box, or with --at a line `box z y x` each: the box's number in LIST from 0 and the window's first voxel in it */
-        double o[3], m = 0;
-        char p[1300];
+    for (int i = 0, k = 0;; i++, k++) {   /* k: the box; i: the window, one a box, or with --at a line `box z y x` each: the box's number in LIST from 0 and the window's first voxel in it */
+        double o[3];
         if (fa) { if (fscanf(fa, "%d %lf %lf %lf", &k, o, o + 1, o + 2) != 4) break; if (k < 0 || k >= nb) die("--at: no such box", nullptr); }
         else if (k >= nb) break;
         else for (int a = 0; a < 3; a++) o[a] = (double)((all[k].n[a] - S) / 4 * 2);
         for (int a = 0; a < 3; a++) if (o[a] < 0 || o[a] + (double)S > (double)all[k].n[a]) die("--at: a window that leaves its box:", all[k].path);
-        BL[1] = (boxf *)&all[k], NB[1] = 1;
-        PLACE = o;
-        const int bad = make(&w, 1, 1, 0, 0);
-        if (bad) printf("no turns in it: %s\n", all[k].path), memset(ph, 0, 4 * (size_t)H3);
-        else nt_step_begin(), nt_out(net(w.u, w.v, w.ms, w.cen, 1, &fg).ph, ph), nt_step_end();
+        if (!(i & (i - 1)) || !i) {
+            const size_t c = i ? 2 * (size_t)i : 1;
+            MD.k = realloc(MD.k, c * sizeof *MD.k), MD.bad = realloc(MD.bad, c * sizeof *MD.bad), MD.o = realloc(MD.o, c * sizeof *MD.o);
+            if (!MD.k || !MD.bad || !MD.o) die("out of memory", nullptr);
+        }
+        MD.k[i] = k, memcpy(MD.o[i], o, sizeof o), MD.n = i + 1;
+    }
+    if (fa) fclose(fa);
+    ready(argv[2]);
+    MD.r = T + 2;
+    for (int i = 0; i < MD.r; i++) MD.w[i] = walloc(1);
+    float *ph = xm(4 * (size_t)H3);
+    int16_t *q = xm(2 * (size_t)H3);
+    pthread_t t[MMOST];
+    for (int i = 0; i < T; i++) if (pthread_create(&t[i], nullptr, mworker, nullptr)) die("no thread", nullptr);
+    nt fg;
+    for (int i = 0; i < MD.n; i++) {
+        const win *w = &MD.w[i % MD.r];
+        double m = 0;
+        char p[1300];
+        while (atomic_load(&MD.made[i % MD.r]) != i + 1) usleep(200);
+        if (MD.bad[i]) printf("no turns in it: %s\n", all[MD.k[i]].path), memset(ph, 0, 4 * (size_t)H3);
+        else nt_step_begin(), nt_out(net(w->u, w->v, w->ms, w->cen, 1, &fg).ph, ph), nt_step_end();
+        atomic_store(&MD.taken, i + 1);
         for (int64_t j = 0; j < H3; j++) m += ph[j];
         m = rint(m / (double)H3);
         for (int64_t j = 0; j < H3; j++) q[j] = (int16_t)lrintf(fminf(fmaxf(ph[j] - (float)m, -15.9f), 15.9f) * 2048);
@@ -2136,8 +2160,8 @@ static int cmd_middle(int argc, char **argv)
         FILE *f = fopen(p, "wb");
         if (!f || fwrite(q, 2, (size_t)H3, f) != (size_t)H3 || fclose(f)) die("cannot write", p);
     }
-    if (fa) fclose(fa);
-    printf("cube middle: %d %s, %lld with a fine view of their own\n", i, fa ? "windows" : "boxes", (long long)atomic_load(&NFINE));
+    for (int i = 0; i < T; i++) pthread_join(t[i], nullptr);
+    printf("cube middle: %d %s, %lld with a fine view of their own\n", MD.n, at ? "windows" : "boxes", (long long)atomic_load(&NFINE));
     return 0;
 }
 static int cmd_part(int argc, char **argv)
