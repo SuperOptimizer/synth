@@ -6,7 +6,7 @@ def box(name, long, cloud):
     L = []
     for i in range(3):   # three looks, one box each: sheets across y, fibres along x, all turned by 25 degrees in the slice
         a = G(r.standard_normal((M, M, M)), (1.2 * long ** .5, 1.2, 1.2 * long)); a = rotate(a, 25, axes=(1, 2), reshape=False, order=1, mode="wrap"); c = (M - N) // 2; a = a[c:c+N, c:c+N, c:c+N]; a /= a.std(); s = G(r.standard_normal((N, N, N)), 9); s /= s.std()
-        g = 170 + 9 * a + cloud * 9 * s; g[:4] = 40; d = f"{D}/{name}{i}_s1_1"; os.makedirs(d, exist_ok=True); np.clip(g, 1, 255).astype("u1").tofile(d + "/ct.u8"); open(d + "/box.txt", "w").write(f"um 9.6\nn {N} {N} {N}\n"); L.append(d)
+        g = 170 + 9 * a + cloud * 9 * s; g[:4] = 40; d = f"{D}/{name}{i}_s1_1"; os.makedirs(d, exist_ok=True); np.clip(g, 1, 255).astype("u1").tofile(d + "/ct.u8"); open(d + "/box.txt", "w").write(f"um 9.6\nn {N} {N} {N}\nscroll made\n"); L.append(d)
     open(f"{D}/{name}.list", "w").write("\n".join(L) + "\n"); return f"{name}={D}/{name}.list"
 A = [box("even", 1, 0), box("stripes", 4, 0), box("clouds", 1, 1)]
 o = subprocess.run([sys.executable, "-W", "ignore", T] + A, capture_output=True, text=True, env={**os.environ, "NP": "3"}); print(o.stdout); assert o.returncode == 0, o.stderr[-800:]

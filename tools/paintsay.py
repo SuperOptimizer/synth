@@ -87,7 +87,7 @@ def selftest():
     for s, bad in (("draw", 0), ("same", 0), ("extra", 1)):
         os.makedirs(f"{d}/{s}/t/net"); l = []
         for i in range(3):
-            b = f"{d}/{s}/A_s20{i}_1"; os.makedirs(b); T.tofile(b + "/ph.f32"); f = np.stack(np.meshgrid(*[np.arange(N)] * 3, indexing="ij")); p = np.hypot(f[1] + 300, f[2] + 200) / 14 + .1 * np.sin(f[0] / 30); np.clip(100 + 40 * np.cos(2 * np.pi * p), 1, 255).astype("u1").tofile(b + "/ct.u8"); open(b + "/box.txt", "w").write("um 9.6\nn 192 192 192\n"); l.append(b)
+            b = f"{d}/{s}/A_s20{i}_1"; os.makedirs(b); T.tofile(b + "/ph.f32"); f = np.stack(np.meshgrid(*[np.arange(N)] * 3, indexing="ij")); p = np.hypot(f[1] + 300, f[2] + 200) / 14 + .1 * np.sin(f[0] / 30); np.clip(100 + 40 * np.cos(2 * np.pi * p), 1, 255).astype("u1").tofile(b + "/ct.u8"); open(b + "/box.txt", "w").write("um 9.6\nn 192 192 192\nscroll made\n"); l.append(b)
             q = -T + 3 * i + (1 / (1 + np.exp(-(g[0] - 96) / 6)) if bad else 0); np.concatenate([np.rint((q - q.mean()) * 2048).astype("<i2").ravel().view("u1"), np.ones(2 * H ** 3, "u1")]).tofile(f"{d}/{s}/t/net/t{i:07d}.bin")
         open(f"{d}/{s}/list.txt", "w").write("\n".join(l)); L.append(f"{d}/{s}")
     global NETS; NETS[:] = ["net"]; F = [ways(x) for x in open(L[0] + "/list.txt").read().split()]; np.savez(d + "/w.npz", pts=np.concatenate(F), box=np.repeat(np.arange(3), [len(x) for x in F]), names=np.array(open(L[0] + "/list.txt").read().split())); R = say(d + "/w.npz", L); w = np.concatenate(F)

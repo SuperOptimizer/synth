@@ -7,8 +7,8 @@ def no(what, d, say, use=None):
     try: boxes.head(d, use)
     except boxes.Refused as e: assert say in str(e), (what, str(e)); return
     raise SystemExit(f"FAILED: opened all the same: {what}")
-drawn, free, bar, dumb = box("drawn"), box("free", "real S1/1-9.6um level 0", "at 0 0 0"), box("bar", "real S1/1-9.6um level 0", "at 900 0 0"), box("dumb", "real S1/1-9.6um level 0"); judge, new = box("judge", "real S2/2-9.6um level 1", "at 0 0 0"), box("new", "real S1/7-9.6um level 0", "at 0 0 0")
-assert boxes.head(drawn)["n"] == ["64"] * 3; no("no FORBID", free, "FORBID"); os.environ["FORBID"] = T + "/none.py"; no("FORBID is not there", free, "not there")
+drawn, cut, free, bar, dumb = box("drawn", "scroll made"), box("cut"), box("free", "real S1/1-9.6um level 0", "at 0 0 0"), box("bar", "real S1/1-9.6um level 0", "at 900 0 0"), box("dumb", "real S1/1-9.6um level 0"); judge, new = box("judge", "real S2/2-9.6um level 1", "at 0 0 0"), box("new", "real S1/7-9.6um level 0", "at 0 0 0")
+assert boxes.head(drawn)["n"] == ["64"] * 3; no("a cut that does not say of what", cut, "cut from"); no("no FORBID", free, "FORBID"); os.environ["FORBID"] = T + "/none.py"; no("FORBID is not there", free, "not there")
 open(T + "/forbid.py", "w").write('''import numpy as np
 def place(t): B = {l.split()[0]: l.split()[1:] for l in t.splitlines()}; s, v = B["real"][0].split("/"); a = np.array(B["at"], float); return s, v.split("-")[0], a, a + 64
 class Table:

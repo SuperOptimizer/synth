@@ -8,7 +8,7 @@ def box(name, long):
         g = np.ones((N,) * 3, "f4"); g[:8] = 0; c = [(z, y, x) for z in range(24, N - 12, 20) for y in range(16, N - 12, 20) for x in range(16, N - 12, 20)]
         for p in c:
             q = r.normal(size=3); q /= np.linalg.norm(q); s = tuple(slice(k - 9, k + 10) for k in p); d = (np.stack(np.mgrid[-9:10, -9:10, -9:10], -1) + r.random(3) - .5) * UM; a = d @ q; b2 = (d ** 2).sum(-1) - a ** 2; t = R / long ** (1 / 3); g[s] = np.where((a / long) ** 2 + b2 < t * t, 2.4, g[s])
-        v = 50 + 80 * G(g, .5) + r.normal(0, 1.5, g.shape); d = f"{D}/{name}{i}_s1_1"; os.makedirs(d, exist_ok=True); np.clip(v, 1, 255).astype("u1").tofile(d + "/ct.u8"); open(d + "/box.txt", "w").write(f"um {UM}\nn {N} {N} {N}\n"); L.append(d)
+        v = 50 + 80 * G(g, .5) + r.normal(0, 1.5, g.shape); d = f"{D}/{name}{i}_s1_1"; os.makedirs(d, exist_ok=True); np.clip(v, 1, 255).astype("u1").tofile(d + "/ct.u8"); open(d + "/box.txt", "w").write(f"um {UM}\nn {N} {N} {N}\nscroll made\n"); L.append(d)
     open(f"{D}/{name}.list", "w").write("\n".join(L) + "\n"); return f"{name}={D}/{name}.list", len(c) / (N * N * (N - 8) * (UM / 1e3) ** 3)
 A, n = box("balls", 1); B, _ = box("spindles", 2)
 o = subprocess.run([sys.executable, "-W", "ignore", T, A, B], capture_output=True, text=True, env={**os.environ, "NP": "1"}); print(o.stdout); assert o.returncode == 0, o.stderr[-800:]

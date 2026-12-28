@@ -8,7 +8,7 @@ def box(name, dip, pack):
         z, y, x = np.mgrid[:N, :N, :N].astype("f4") * UM; a = np.radians(25); s = np.cos(a) * y + np.sin(a) * x + 90 * i; far = 280.
         if pack: t = s % 1400; g = np.where(t < 700, 1 + 0 * t, 0)   # packs 700 um thick with as much air between
         else: t = s % far; w = t / 115; g = np.where(w < 1, 1.05 - dip * ((w > .3) & (w < .7)), 0)   # sheets of 115 um, .16 mm of air between them
-        v = 50 + 110 * G(g, .6) + r.normal(0, 2, g.shape); d = f"{D}/{name}{i}_s1_1"; os.makedirs(d, exist_ok=True); np.clip(v, 1, 255).astype("u1").tofile(d + "/ct.u8"); open(d + "/box.txt", "w").write(f"um {UM}\nn {N} {N} {N}\n"); L.append(d)
+        v = 50 + 110 * G(g, .6) + r.normal(0, 2, g.shape); d = f"{D}/{name}{i}_s1_1"; os.makedirs(d, exist_ok=True); np.clip(v, 1, 255).astype("u1").tofile(d + "/ct.u8"); open(d + "/box.txt", "w").write(f"um {UM}\nn {N} {N} {N}\nscroll made\n"); L.append(d)
     open(f"{D}/{name}.list", "w").write("\n".join(L) + "\n"); return f"{name}={D}/{name}.list"
 A = [box("hollow", .3, 0), box("even", 0, 0), box("pack", 0, 1)]
 o = subprocess.run([sys.executable, "-W", "ignore", T] + A, capture_output=True, text=True, env={**os.environ, "NP": "1", "POINTS": "8000"}); print(o.stdout); assert o.returncode == 0, o.stderr[-800:]

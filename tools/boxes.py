@@ -1,5 +1,6 @@
 """boxes.py: the one place where a program that measures opens a box's box.txt, and so the box. A box of a real scan (a line `real`) is asked about first, every time, however old the list it stands in:
-FORBID names forbid.py, which keeps the places that are not to be looked at, learnt from or judged by (max, docs/forbidden.md); without it no real box is opened. Drawn boxes need nothing.
+FORBID names forbid.py, which keeps the places that are not to be looked at, learnt from or judged by (max, docs/forbidden.md); without it no real box is opened. A drawn box says of which roll it was drawn (a line `scroll`) and needs nothing.
+A box.txt with neither line is refused: whoever cuts a piece out of a box writes box.txt anew, and a piece of a real scan that only gives its size went past forbid.py unseen (28 December 2026).
 What for: `look` (an aim or a figure for the drawing), unless the program says boxes.USE = "paint" or the caller REAL_FOR=run (a net is judged there; nothing drawn is fitted to it).
     boxes.lines(d)   the lines of d/box.txt        boxes.head(d)   the same, first word -> the others
 Refused: boxes.Refused, an error like any other, so that a pool of workers passes it on. tests/measure.sh holds every tool to this (tests/boxes_check.py)"""
@@ -16,7 +17,8 @@ def _table():
         except SystemExit as e: raise Refused(str(e))
     return _t[f]
 def why(text, use=None):   # why a box with this text may not be opened; None: it may
-    if not any(l.split()[:1] == ["real"] for l in text.splitlines()): return None
+    k = {l.split()[0] for l in text.splitlines() if l.strip()}
+    if "real" not in k: return None if "scroll" in k else "it does not say what it was cut from: neither `real` nor `scroll` in its box.txt"
     m, T = _table()
     try: scroll, scan, lo, hi = m.place(text)
     except Exception: return "it does not say where in its scan it lies"

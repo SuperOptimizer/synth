@@ -42,7 +42,7 @@ um = 19.2; N = 900; y, x = (np.mgrid[:N, :N].astype(np.float32) - N / 2) * um / 
 for k, d, L in (("round", r, 7), ("three", np.log(np.exp(e * 2.2).sum(0)) / 2.2, 4.5)):
     p = (d / .2 % 1 < .8) & (d < L) & (d > .4)
     if k == "round": p &= ~((abs(r - 5) < .2) & (abs(np.arctan2(y, x)) < .6))
-    v = np.stack([np.clip(np.where(p, 120, 60) + g.normal(0, 8, p.shape).astype(np.float32), 1, 255).astype(np.uint8) for _ in range(16)]); o = f"{sys.argv[1]}/sect/{k}"; os.makedirs(o, exist_ok=True); v.tofile(o + "/ct.u8"); open(o + "/box.txt", "w").write(f"um {um}\norg 0 0 0\nn 16 {N} {N}\n")
+    v = np.stack([np.clip(np.where(p, 120, 60) + g.normal(0, 8, p.shape).astype(np.float32), 1, 255).astype(np.uint8) for _ in range(16)]); o = f"{sys.argv[1]}/sect/{k}"; os.makedirs(o, exist_ok=True); v.tofile(o + "/ct.u8"); open(o + "/box.txt", "w").write(f"um {um}\norg 0 0 0\nn 16 {N} {N}\nscroll made\n")
 X
 $PY tools/sections.py made "$T/ground.tsv" round="$T/sect/round" three="$T/sect/three" --procs 1 > "$T/ground.log"
 awk -F'\t' '{ v[$1, $2, $3] = $5 } END { print "round: flanks", v["round", "flanks", "number"], "bend times radius", v["round", "round", "0.6"], "gap, mm", v["round", "along", 50], " three-cornered: flanks", v["three", "flanks", "number"]
@@ -50,7 +50,7 @@ awk -F'\t' '{ v[$1, $2, $3] = $5 } END { print "round: flanks", v["round", "flan
 $PY - "$T" <<'X'
 import sys, os, numpy as np   # flat sheets of 14 voxels, aslant, a dark line at each seam, and their labels
 o = sys.argv[1] + "/sheet"; n = 192; g = np.random.default_rng(1); z, y, x = np.mgrid[:n, :n, :n].astype("f4"); m = np.array([.2, .9, .39]); m /= np.linalg.norm(m); p = (z * m[0] + y * m[1] + x * m[2]) / 14
-os.makedirs(o + "/b", exist_ok=True); os.makedirs(o + "/l", exist_ok=True); np.clip(130 - 60 * (abs(p % 1 - .5) < .1) + g.normal(0, 5, p.shape), 1, 255).astype("u1").tofile(o + "/b/ct.u8"); open(o + "/b/box.txt", "w").write("um 9.6\norg 0 0 0\nn 192 192 192\n")
+os.makedirs(o + "/b", exist_ok=True); os.makedirs(o + "/l", exist_ok=True); np.clip(130 - 60 * (abs(p % 1 - .5) < .1) + g.normal(0, 5, p.shape), 1, 255).astype("u1").tofile(o + "/b/ct.u8"); open(o + "/b/box.txt", "w").write("um 9.6\norg 0 0 0\nn 192 192 192\nscroll made\n")
 p.reshape(96, 2, 96, 2, 96, 2).mean((1, 3, 5)).astype("<f4").tofile(o + "/l/ph.f32"); np.broadcast_to((m * 127).round().astype("i1"), (96, 96, 96, 3)).tofile(o + "/l/n.i8")
 open(o + "/list", "w").write(f"1\t0\tflat\t{o}/b\n"); open(o + "/pieces", "w").write(f"{o}/b\t0,0,0\t{o}/l\n")
 X
@@ -66,7 +66,7 @@ for w in ("none", "line"):
     for i in range(4):
         o = f"{sys.argv[1]}/ask/{w}{i}"; os.makedirs(o, exist_ok=True); p = (y + 5 * i) / 14.5; e = g.normal(0, 1, (2, n, n, n)); f = np.where((p * 2 % 2 < 1)[:, None], nd.gaussian_filter(e[0], (4, 0, .6)), nd.gaussian_filter(e[1], (.6, 0, 4)))
         v = 130 + 60 * f - (25 * (abs(p % 1 - .5) < .07) if w == "line" else 0)[:, None] if w == "line" else 130 + 60 * f; np.clip(v, 1, 255).astype("u1").tofile(o + "/ct.u8")
-        np.broadcast_to(p.reshape(48, 2).mean(1)[:, None], (48, 48, 48)).astype("<f4").tofile(o + "/ph.f32"); open(o + "/box.txt", "w").write("um 9.6\norg 0 0 0\nn 96 96 96\ngrey 60 130\n"); L.append(f"1\t{i % 2}\t{w}{i}\t{o}\n")
+        np.broadcast_to(p.reshape(48, 2).mean(1)[:, None], (48, 48, 48)).astype("<f4").tofile(o + "/ph.f32"); open(o + "/box.txt", "w").write("um 9.6\norg 0 0 0\nn 96 96 96\nscroll made\ngrey 60 130\n"); L.append(f"1\t{i % 2}\t{w}{i}\t{o}\n")
     open(f"{sys.argv[1]}/ask/{w}.list", "w").writelines(L)
 X
 a=$(run ask-line "$T/ask/line.list" --ask seam); say "$a" .9 1 "seam or joint, a faint line at the seam:"; a=$(run ask-none "$T/ask/none.list" --ask seam); say "$a" .4 .6 "nothing there:"; ok "asked for seams, it finds a mark at them, and nothing where there is none"
@@ -81,7 +81,7 @@ T, g, n, L = sys.argv[1] + "/cov", np.random.default_rng(5), 96, []; z, y, x = n
 for i in range(16):
     k, s = i % 2, "ABCD"[i // 4]; q = (y + .2 * z + 7 * i) / 32 % 1; pap = q > .25; h = np.zeros((n, n, n), "f4"); P = np.argwhere(pap & (q > .45) & (q < .8)); P = P[g.integers(0, len(P), 260)]; h[tuple(P.T)] = 1; ball = nd.distance_transform_edt(h == 0) < 2.4
     v = 60 + 70 * nd.gaussian_filter((pap & ~(ball & (k == 1))).astype("f4"), .7) + 6 * nd.gaussian_filter(g.normal(0, 1, (n, n, n)), .8) / .3; o = f"{T}/b/{s}_r{i}" if not k else f"{T}/b/{s}_s7_{i}"; os.makedirs(o, exist_ok=True); u = np.clip(v, 1, 255).astype("u1"); u[:, :, :12] = 0; u.tofile(o + "/ct.u8")
-    open(o + "/box.txt", "w").write(f"um 9.6\norg {i} 0 0\nn {n} {n} {n}\n"); L.append(f"{k}\t{i // 4 % 2}\t{s}_x\t{o}\n")
+    open(o + "/box.txt", "w").write(f"um 9.6\norg {i} 0 0\nn {n} {n} {n}\nscroll made\n"); L.append(f"{k}\t{i // 4 % 2}\t{s}_x\t{o}\n")
 open(T + "/list", "w").writelines(L)
 u = np.fromfile(o + "/ct.u8", "u1").reshape(n, n, n); p = c.parts(u, 9.6, 60, 130); q = {k: c.cover(k, p, u > 0) for k in ["none"] + c.NAMES if k != "greys"}; deep = (p["deep"] > 4) & (u > 0); far = lambda k, m: float(abs(q[k] - p["x"])[m].max()); left = c.parts(np.clip(q["pores"] * 70 + 60, 1, 255), 9.6, 60, 130)["pore"].sum()
 print("hollow voxels %d, after `pores` %d; gap moves papyrus by %.3f, flat moves air by %.3f, spread inside papyrus %.3f, flat %.3f" % (p["pore"].sum(), left, far("gap", ~p["air"]), far("flat", p["air"]), q["none"][deep].std(), q["flat"][deep].std()))

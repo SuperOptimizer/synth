@@ -2,7 +2,7 @@
 import os, sys, numpy as np
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools")); import turnjoin as J
 d = sys.argv[1]; os.makedirs(d + "/v3", exist_ok=True); N, m, g = 96, 48, np.random.default_rng(1); z, y, x = np.mgrid[:N, :N, :N] * 2. + .5; ph = np.hypot(y + 700, x + 500) / 16.4 + .4 * np.sin(z / 40)   # at half resolution; whole on a sheet's middle, outwards
-open(d + "/box.txt", "w").write("um 9.6\norg 0 0 0\nn 192 192 192\n"); np.clip(110 + 60 * np.cos(2 * np.pi * ph), 1, 255).astype("u1").repeat(2, 0).repeat(2, 1).repeat(2, 2).tofile(d + "/ct.u8"); L = ["# idx gz gy gx oz oy ox"]
+open(d + "/box.txt", "w").write("um 9.6\norg 0 0 0\nn 192 192 192\nscroll made\n"); np.clip(110 + 60 * np.cos(2 * np.pi * ph), 1, 255).astype("u1").repeat(2, 0).repeat(2, 1).repeat(2, 2).tofile(d + "/ct.u8"); L = ["# idx gz gy gx oz oy ox"]
 for i, c in enumerate(np.ndindex(3, 3, 3)):
     o = [24 * k for k in c]; s = tuple(slice(k, k + m) for k in o); T = -(ph[s] + .13) + int(g.integers(-5, 6)) - np.round(-ph[s].mean()) + g.normal(0, .03, (m,) * 3); T = -T if i in (3, 20) else T   # v3: inwards, whole .13 of a turn inwards of the middle; two cubes the other way round
     if i == 11: T = g.normal(0, 3, (m,) * 3)

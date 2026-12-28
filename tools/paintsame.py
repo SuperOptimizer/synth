@@ -32,7 +32,7 @@ def say(R, sets):
     return bad
 def selftest():
     t = tempfile.mkdtemp(); n = (96, 128, 128); z, y, x = np.indices(n); u = (y + .1 * x) / 30; f = np.abs(u - np.rint(u)); sheet = np.clip((.17 - f) * 30 / 2 + .5, 0, 1); rng = np.random.default_rng(1); near = (z - 48) ** 2 + (y - 64) ** 2 + (x - 64) ** 2 < 45 ** 2; w = np.rint(u[48, 64, 64])
-    def put(k, s, a, p): d = f"{t}/{k}/X_s1_0"; os.makedirs(d); np.clip(a + (p - a) * s + rng.normal(0, 9, n), 1, 255).astype("u1").tofile(d + "/ct.u8"); open(d + "/box.txt", "w").write(f"um 9.6\norg 0 0 0\nn {n[0]} {n[1]} {n[2]}\ngrey 45 145\n"); open(f"{t}/{k}/list.txt", "w").write(d + "\n")
+    def put(k, s, a, p): d = f"{t}/{k}/X_s1_0"; os.makedirs(d); np.clip(a + (p - a) * s + rng.normal(0, 9, n), 1, 255).astype("u1").tofile(d + "/ct.u8"); open(d + "/box.txt", "w").write(f"um 9.6\norg 0 0 0\nn {n[0]} {n[1]} {n[2]}\nscroll made\ngrey 45 145\n"); open(f"{t}/{k}/list.txt", "w").write(d + "\n")
     put("r", sheet, 45, 126); put("as", sheet, 60, 110); put("more", np.where(near & (np.abs(u - w - .5) < .15), 1, sheet), 60, 110); put("less", np.where(near & (np.abs(u - w) < .5), 0, sheet), 60, 110); R = open(t + "/r/list.txt").read().split()
     r = [say(R, [f"{t}/{k}"]) for k in ("as", "more", "less")]; print("paintsame selftest", "ok" if r == [0, 1, 1] else "FAILED"); sys.exit(r != [0, 1, 1])
 if __name__ == "__main__":
