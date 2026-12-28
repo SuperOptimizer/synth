@@ -670,3 +670,40 @@ No net was trained for this. The six critics that tell the drawing of 27 Decembe
 *Bright lines were asked about without a net too.* The brightest 2.5 % of real papyrus lies next to gaps 1.18 times as often as papyrus does (ours 1.19), on layer faces .50 (.67), beside fine dark spots .23 (.19): it sits on none of them more than ours does. So no lines were drawn on faces or walls.
 
 *One cause found.* Ours has 1.67 times as many closed hollows as real papyrus (153 and 91 a mm3; 3.5 errors), 1.8 times their volume (8.6 errors), 12 % too short and 9 % too thick. They are not its slits: they are the dark ends of three soft shades (`press_deep`, `muddle`, `cloud`).
+
+### The refiner (rule written 28 December 2026, 14:01 UTC, before a step of it)
+
+The painter draws a box anew; the refiner (`paint refine`, src/refine.h) is given our drawing and only adds to it. Why, and why once more with a critic as the teacher: three drawings changed by hand each mended one property and broke another (docs/style-measured.md), and what our unrolling nets lose real sheets by lies between 40 and 160 um (docs/next.md, "what in the look?"), which is what a small change can reach.
+
+**What it is.** The painter's U-Net at half the width (6.7 M weights), from random weights: drawing, turn, noise and look in, one pass, out comes r. The refined picture is the drawing + r - r blurred by 3 voxels, |r| under .7 of the way from air to papyrus. The blur lets half of a wave of .15 mm through, so what is wider stays by construction; a net wild on purpose changes a box by 20 greys and by .12 after a blur of 8 voxels (tests/refine.sh). Locks 1 to 3 as for the painter.
+- *Two critics,* both from random weights, each .43 mm wide, with the guards and the store of part B, two steps to one of the refiner's (three were planned: 1.0 s a step of the refiner on the laptop's RTX 5080, two .68; changed for the time alone, after 100 steps). One sees the pictures as they are. The other sees both kinds only after a blur that leaves half of a wave of 80 um, a third of 65 um and a tenth of 45 um: it can only be pleased by what is coarse.
+- *Real boxes:* ranks 6 to 9 of 13 looks (41 boxes). *Drawn ones:* 79 boxes of 256^3 on rolls 201, 204, 207, 210, 213, 214, 220 and 221, in the same looks. The judges read other rolls (202, 205, 206, 208, 209, 211, 212, 215, 219, 225) and other real boxes (ranks 1 to 5) of the same scans.
+- *One strength:* the critics' pull counts 1, the change's mean square 1, the locks 1, 10 and 100; 10,000 steps of 3 + 3 patches of 96^3, the critics alone for the first 300.
+
+**The judges, in this order; the first that says no ends it.**
+
+1. *Do our nets lose their sheets on it?* `blurm-1` and `proof-1`, by `tools/paintsay.py`: ways of 120 voxels in one sheet on the 52 boxes of Y2, solid places, wrong over half a turn, equal turns. No net is trained for it.
+   *The base, read before the rule was written* (466 solid ways of 10 rolls; wrong, %):
+
+   | | Y2 | real |
+   |---|---|---|
+   | `blurm-1` | 15.9 +- 3.1 | 25.7 (40 boxes) |
+   | `proof-1` | 17.0 +- 3.8 | 25.6 (120 cubes) |
+   | WSM v3 | 1.3 +- .6 | 1.5 |
+
+   The 4.6 % of docs/next.md belongs to the drawing of 27 December laid on real sheets; Y2 is already harder for our nets. **It passes** if the mean of the two nets rises by 5 points or more, half the way to real, and by over two paired errors, while v3 is wrong on at most 3 points more than on Y2 and counts at least .95 of the turns (now .99). Loose ways stand beside it and decide nothing. If not: no critic is trained, no second run.
+2. *`paintsame.py`:* no box over .002 mm3 filled or emptied.
+3. *Fresh critics,* 7,000 steps, two starts, three parts, on Y2's boxes anew and on the refined ones: solid places lower by .05 and by two paired errors, all places lower by one, no group of looks easier by two.
+4. *In the end* an unrolling net trained on refined boxes against one trained on Y2's.
+
+**What it may do instead of getting better, and what would show it:**
+
+| | shown by |
+|---|---|
+| a pattern too fine to see | the store is in 8 bits; critics asked again after a blur of half a voxel; power under 2.4 voxels against real |
+| gaps dug in solid ground, sheets dimmed or doubled | share of papyrus, refined and drawn; judge 2; v3 |
+| curls without direction | how alike waves of 40 to 80 and of 80 to 160 um are further along the fibres, 72 um on: real .334 and .492, Y2 .251 and .410 (13 looks, 6 and 5 errors); the eye |
+| one texture for all | two seeds and two looks on one box: they must differ by at least .9 of what they do in the drawing |
+| only the finest waves change | the same figures for waves of 80 to 160 um, beside every score; their strength is right in Y2 already (.079, real .078) |
+
+*Beside it, a rival:* the second painter (step 76,000) on the same boxes at blurs of 2 and 3 voxels, read by judge 1 and by the critics that had learned Y2 from real. Those never saw paint and the painter learned from ranks 1 to 9, so they err in its favour: no better there means no rival; better means only that a fresh critic has to be asked.

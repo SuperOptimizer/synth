@@ -1,9 +1,10 @@
 /* paint.c: the look of real CT on a simple render, without moving a sheet (docs/painter.md).
 
-     paint train --list data/painter.tsv --data DIR --out DIR [--ranks 9 --um LO,HI --codec 16 --steps N --batch B --patch P --width W --lr X --save N --threads N --warm N --stop MIN --until STEP
+     paint train --list data/painter.tsv --data DIR --out DIR [--ranks 9, or 6-9 --um LO,HI --codec 16 --steps N --batch B --patch P --width W --lr X --save N --threads N --warm N --stop MIN --until STEP
                  --smin 1.2 --smax 10 --noR .125 --noT .25 --grain G: every fourth patch at noises about G, 1.2 for waves of 2.5 to 7 voxels --skip SCROLL,..: no patch of these any more; they keep their numbers, so that a training can go on]
      paint SIMPLEDIR OUTDIR --net FILE --style STYLE [--seed N: else the scroll's own] [--steps 16 --order 2|1 --tile P --batch B --whole 1 --grey AIR,PAP --rs S --rk K --rn N --turn 0|1 --gt G --labels 0|1]
      paint many JOBS.txt --net FILE ..        a line a box: SIMPLEDIR OUTDIR STYLE SEED (one start for all of them)
+     paint refine ..                          a net that changes a drawing a little, taught by two critics: src/refine.h; used like a painter
      paint box ZARR OUTDIR [--um U --org Z,Y,X --n NZ,NY,NX --name NAME]   a piece of real CT as a box; it gets no `scroll` line, so that the unrolling nets' loader refuses it
      paint coarse BOXDIR OUT.f32 [--grey AIR,PAP --rs S --rk K --rn N]     R of a box, as the net gets it
      paint turn BOXDIR OUT.f32                the sheets' turn as the net gets it: cos, sin, known, at every voxel
@@ -150,7 +151,7 @@ static inline float x_of(float a) { return (a - .7f) / .45f; }
 static inline float a_of(float x) { return x * .45f + .7f; }
 
 /* ---- the net ---- */
-static struct { nt p[512]; char nm[512][24]; int n, k, W, T; int64_t count; uint64_t seed; } NP;   /* T: 1: the net is told the sheets' turn (nets of before 27 December 2026: 0) */
+static struct { nt p[512]; char nm[512][24]; int n, k, W, T; int64_t count; uint64_t seed; double bound, hp; } NP;   /* bound, hp: a refiner (src/refine.h), else 0. T: 1: the net is told the sheets' turn (nets of before 27 December 2026: 0) */
 static nt par(const char *what, int rank, const int64_t *sh, double std)   /* made at the first build, the same ones after */
 {
     if (NP.k < NP.n) return NP.p[NP.k++];
@@ -241,6 +242,7 @@ static void net_save(const char *path, const nt *p, int64_t step)
     FILE *f = fopen(tmp, "wb");
     if (!f) die("cannot write", tmp);
     fprintf(f, "painter 1\nwidth %d\nturn %d\nstep %lld\n", NP.W, NP.T, (long long)step);
+    if (NP.bound > 0) fprintf(f, "refine %g %g\n", NP.bound, NP.hp);
     for (int i = 0; i < ST.ns; i++) fprintf(f, "scroll %s\n", ST.s[i].nm);
     for (int i = 0; i < ST.nc; i++) fprintf(f, "scanner %s\n", ST.c[i].nm);
     for (int i = 0; i < ST.nk; i++) fprintf(f, "style %d %d %.1f %.1f %s\n", ST.k[i].s, ST.k[i].c, ST.k[i].air, ST.k[i].pap, ST.k[i].nm);
@@ -273,6 +275,7 @@ static FILE *net_head(const char *path)
         int s, c; double x, y;
         if (sscanf(l, "width %d", &v) == 1) NP.W = v;
         else if (sscanf(l, "turn %d", &v) == 1) NP.T = v;
+        else if (sscanf(l, "refine %lf %lf", &x, &y) == 2) NP.bound = x, NP.hp = y;
         else if (sscanf(l, "scroll %63s", a) == 1) intern(ST.s, &ST.ns, a);
         else if (sscanf(l, "scanner %63s", a) == 1) intern(ST.c, &ST.nc, a);
         else if (sscanf(l, "style %d %d %lf %lf %63s", &s, &c, &x, &y, a) == 5 && ST.nk < 256) strcpy(ST.k[ST.nk].nm, a), ST.k[ST.nk].s = s, ST.k[ST.nk].c = c, ST.k[ST.nk].air = x, ST.k[ST.nk++].pap = y;
@@ -616,7 +619,8 @@ static void list_load(const char *path, const char *data)   /* data/painter.tsv:
     int c[6], cz = -1, cs = -1, head = 0;
     double um[2] = {8, 10.5};
     const char *us = opt("--um", nullptr);
-    const int ranks = (int)optd("--ranks", 9);   /* boxes 10 to 12 of a scan are for judging, never for training */
+    int least = 1, ranks = 9;   /* boxes 10 to 12 of a scan are for judging, never for training */
+    if (sscanf(opt("--ranks", "9"), "%d-%d", &least, &ranks) == 1) ranks = least, least = 1;
     if (us) sscanf(us, "%lf,%lf", um, um + 1);
     if (!f) die("no list", path);
     int64_t (*hist)[256] = calloc(256, sizeof *hist);
@@ -634,7 +638,7 @@ static void list_load(const char *path, const char *data)   /* data/painter.tsv:
             continue;
         }
         for (int j = 0; j < 6; j++) if (c[j] >= n) die("short line in", path);
-        if (atoi(col[c[0]]) > ranks || atof(col[c[4]]) < um[0] || atof(col[c[4]]) > um[1]) continue;
+        if (atoi(col[c[0]]) > ranks || atoi(col[c[0]]) < least || atof(col[c[4]]) < um[0] || atof(col[c[4]]) > um[1]) continue;
         {
             const char *why = barred(col[c[1]], col[c[2]], cz >= 0 && cs >= 0 && cz < n && cs < n ? (atoll(col[cz]) + atoll(col[cs])) << atoi(col[c[3]]) : -1);
             if (why) die(why, col[c[1]]);
@@ -799,8 +803,10 @@ static void tile_in(void *cx, int64_t i)   /* plane i of a batch of tiles: its n
     }
 }
 static struct { double steps, tiles, vox, net, all; } TM;
+static uint8_t *refine_box(const box *b, const char *style, uint64_t seed);
 static uint8_t *paint_box(const box *b, const char *style, uint64_t seed)
 {
+    if (NP.bound > 0) return refine_box(b, style, seed);
     const double T0 = now();
     const int whole = optd("--whole", 0) != 0;
     const int64_t P1 = (int64_t)optd("--tile", 128), B = whole ? 1 : (int64_t)optd("--batch", 1), H = (int64_t)optd("--halo", 8), M = (int64_t)optd("--ramp", 16), S = P1 - 2 * H - M,
@@ -935,6 +941,7 @@ static void told(void)
     printf("device memory %.2f GB\n", (double)(mi.arena + mi.params) / 1e9);
 }
 #include "tune.h"
+#include "refine.h"
 
 int main(int argc, char **argv)
 {
@@ -944,6 +951,7 @@ int main(int argc, char **argv)
     setenv("NWC_TUNE", "0", 0), setenv("NWC_SEARCH", "0", 0), setenv("NWC_GEMM", "bf16", 0), setenv("NWC_PREC", "off", 0);
     if (!strcmp(argv[1], "train")) return cmd_train();
     if (!strcmp(argv[1], "tune")) return cmd_tune();
+    if (!strcmp(argv[1], "refine")) return cmd_refine();
     if (!strcmp(argv[1], "styles")) {
         fclose(net_head(argv[2]));
         for (int i = 0; i < ST.nk; i++) printf("%s\t%s:%s\tair %.0f papyrus %.0f\n", ST.k[i].nm, ST.s[ST.k[i].s].nm, ST.c[ST.k[i].c].nm, ST.k[i].air, ST.k[i].pap);

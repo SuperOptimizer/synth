@@ -70,14 +70,16 @@ static nt lock_gap(nt ap, nt gap)   /* gap: 1 where the drawing has air and noth
 static const double LOCKW[LOCKS] = {1, 10, 100};
 
 /* ---- the critic: critic.c's net at three levels, and its guards ---- */
-static struct { nt p[128]; char nm[128][24]; int n, k; } CN;
+static struct { nt p[128]; char nm[128][24]; int n, k; } CNS[2];   /* a second one: src/refine.h */
+static int CK;   /* which of them is meant */
+#define CN CNS[CK]
 static nt cpar(const char *what, int rank, const int64_t *sh, double std)
 {
     if (CN.k < CN.n) return CN.p[CN.k++];
     if (CN.n == 128) die("too many parameters", nullptr);
-    snprintf(CN.nm[CN.n], 24, "critic.%s%d", what, CN.n);
+    snprintf(CN.nm[CN.n], 24, "%s.%s%d", CK ? "coarse" : "critic", what, CN.n);
     nt p = nt_param(CN.nm[CN.n], rank, sh);
-    if (std > 0) nt_init_normal(p, std, TR.seed * 1000 + 500 + (uint64_t)CN.n);
+    if (std > 0) nt_init_normal(p, std, TR.seed * 1000 + 500 + 200 * (uint64_t)CK + (uint64_t)CN.n);
     CN.k++;
     return CN.p[CN.n++] = p;
 }
@@ -186,7 +188,7 @@ static void gaps(float **a, float **t, int M, const uint8_t *bad, float *gap)
 }
 
 /* ---- a step's data ---- */
-typedef struct { batch r; float *z, *c, *c0, *ad, *tn, *gap, *n, *g, *rp, *ss, *sc, *ok, *sh, *off; int64_t step; rpar R; } tbatch;   /* off: how much more or less papyrus the real patch has than ours */
+typedef struct { batch r; float *z, *c, *c0, *ad, *tn, *gap, *n, *g, *rp, *ss, *sc, *ok, *sh, *off; int64_t step; rpar R; int *who; } tbatch;   /* who, if there: which drawn box each of ours is cut from; off: how much more or less papyrus the real patch has than ours */
 /* the real boxes' share of papyrus in every patch laid on a lattice of 16 voxels. Real papyrus is seldom solid (3 % of the places at random), our drawings often: patches taken blindly would hardly ever show the critic solid real
    ground, and the painter would hear nothing of its own. So each of ours meets a real patch of its look with about as much papyrus */
 static struct { float *sh; int64_t m[3]; } *RS;
@@ -270,6 +272,7 @@ static void tsample(void *cx, int64_t i)   /* sample i: a real patch, and ours i
     const int64_t PP = (int64_t)P * P * P, QQ = (int64_t)Q * Q * Q, C3 = (int64_t)C * C * C, B = TR.B, nq[3] = {Q, Q, Q};
     rng r = {mix(TR.seed * 31 + 17 ^ mix((uint64_t)b->step * 1000003u + (uint64_t)i + 1))};
     const dvol *v = &TD.v[(int)(ru(&r) * TD.n)];
+    if (b->who) b->who[i] = (int)(v - TD.v);
     int64_t o[3];
     for (int d = 0; d < 3; d++) o[d] = (int64_t)(ru(&r) * (double)(v->n[d] - P + 1));
     const int f[4] = {ru(&r) < .5, ru(&r) < .5, ru(&r) < .5, ru(&r) < .5};
@@ -370,8 +373,10 @@ static void store_get(void *cx, int64_t i)
 static nt critic_loss(nt y, nt n, nt W, double brake, nt *crit)
 {
     const int64_t B = nt_dim(y, 0) / 2;
-    nt D1 = critic_net(y), D2 = critic_net(nt_add(y, nt_muls(nt_flip(n, 28), .1)));
+    nt D1 = critic_net(y);
     *crit = nt_muls(nt_add(nt_sum_all(nt_mul(part(W, 0, B), softplus(nt_neg(part(D1, 0, B))))), nt_sum_all(nt_mul(part(W, B, B), softplus(part(D1, B, B))))), .5);
+    if (brake <= 0) return *crit;
+    nt D2 = critic_net(nt_add(y, nt_muls(nt_flip(n, 28), .1)));
     return nt_add(*crit, nt_muls(nt_sum_all(nt_mul(W, nt_square(nt_muls(nt_sub(D2, D1), 10)))), brake * .5));
 }
 static nt critic_step(nt lossc, nt_opt *oc, nt *gc)
