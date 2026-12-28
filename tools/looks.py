@@ -1,12 +1,12 @@
 """looks.py LIST.txt OUTDIR [--seed N] [--um 9.6] [--mix .5] [--styles styles]: gives each box of a render list a look of its own
 LIST: render's, a line each: DIR Z,Y,X NZ,NY,NX (a fourth word, a style, is left behind). Writes OUTDIR/list.txt, the same boxes under OUTDIR/NAME, with a style file each (OUTDIR/styles/), and OUTDIR/looks.tsv: box, whose papyrus, whose scanner.
 Every scroll is as likely as any other, whatever number of scans it has, and so is every scan within it. --mix: the share of boxes whose papyrus is of one scan and whose scanner of another (greys of air and papyrus, blur, fringe, noise, rings, drift).
-Only styles measured near --um. Never those of the ladder's scrolls, of the sealed one, of those that nets are judged on or of PHerc0332 (data/real.tsv, `use`). Then tools/presslist.py, if the boxes are to be pressed: it keeps these styles and writes its lines under them."""
+Only styles measured near --um. Never those of the ladder's scrolls, of the sealed one, of those that nets are judged on or of PHerc0332, nor a look that no solid ground could be found to fit (`nolook`; data/real.tsv, `use`). Then tools/presslist.py, if the boxes are to be pressed: it keeps these styles and writes its lines under them."""
 import argparse, glob, os, sys, zlib, numpy as np
 H = os.path.dirname(os.path.abspath(__file__)); A = argparse.ArgumentParser(); A.add_argument("list"); A.add_argument("out"); A.add_argument("--seed", type=int, default=1); A.add_argument("--um", type=float, default=9.6); A.add_argument("--mix", type=float, default=.5); A.add_argument("--styles", default=H + "/../styles"); a = A.parse_args()
 SCAN = ("um", "air", "sheet", "blur", "fringe", "fringe_wide", "noise", "noise_sheet", "noise_wide", "noise_fine", "noise_fine_wide", "ring", "drift", "drift_mm")
 R = [l.rstrip("\n").split("\t") for l in open(H + "/../data/real.tsv", encoding="utf-8") if l.strip() and l[0] != "#"]; use = {}; [use.setdefault(r[0], set()).update(r[5].split(",")) for r in R[1:]]
-BARRED = {"ladder", "out", "sealed", "judge"}; sys.path.insert(0, H); import boxes
+BARRED = {"ladder", "out", "sealed", "judge", "nolook"}; sys.path.insert(0, H); import boxes
 lost = [k for k in sorted(use) if not use[k] & BARRED and boxes.scroll(k)]   # FORBID, where it is given, must know no scroll that is not marked here
 if lost: raise SystemExit("barred for looks in the file of forbidden places and not marked in data/real.tsv: " + ", ".join(lost))
 S = {}

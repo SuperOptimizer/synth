@@ -1,5 +1,5 @@
 # the scans looked at (names, sizes at level 0 z y x, use), all in SCROLL/volumes under dl.ash2txt.org/community-uploads/forrest/volcomp. Use: paint: the painter trains on boxes of it (data/painter.tsv); fit: a style is fitted to it;
-# ladder: a development scroll, boxes in data/ladder.tsv, never painted from; out: kept out of all fitting; sealed: holds the sealed box (docs/ladder.md), used for nothing else; judge: nets are judged on it, or it is only looked at: no drawn box wears its look and no aim is taken from it (tools/looks.py, tools/boxes.py); none: not used. Not here, so refused: PHerc0332 (the test scroll), the other DLS scans, PHerc1203's 2.4 um scan (reserved)
+# ladder: a development scroll, boxes in data/ladder.tsv, never painted from; out: kept out of all fitting; sealed: holds the sealed box (docs/ladder.md), used for nothing else; judge: nets are judged on it, or it is only looked at: no drawn box wears its look and no aim is taken from it (tools/looks.py, tools/boxes.py); nolook: no drawn box wears its look, for the rest as marked; none: not used. Not here, so refused: PHerc0332 (the test scroll), the other DLS scans, PHerc1203's 2.4 um scan (reserved)
 scroll	volume	nz	ny	nx	use	note
 PHerc0009B	20250521125136-8.640um-1.2m-116keV-masked.zarr	9598	7837	7837	ladder,out	
 PHerc0009B	20261223152530-8.640um-1.2m-116keV-vctomo-pag1000-masked.zarr	9597	7837	7837	ladder,out	new of 20250521125136: the same scan built anew with vctomo, q 2
@@ -85,4 +85,4 @@ PHercMANBp	20260427100434-1.129um-0.2m-59keV-masked.zarr	35024	22137	20286	none	
 PHercParis3	20260427095331-2.400um-0.2m-78keV-masked.zarr	68417	42403	42403	paint	
 PHercParis4	20260323153942-2.400um-0.2m-137keV-masked.zarr	6625	8431	8431	paint	
 PHercParis4	20260411134726-2.400um-0.2m-78keV-masked.zarr	75784	32693	32693	paint	
-cass94snumero	20261205154307-8.139um-1.65m-99keV-masked.zarr	11131	5445	5445	paint	wrapped: boxes inside only
+cass94snumero	20261205154307-8.139um-1.65m-99keV-masked.zarr	11131	5445	5445	paint,nolook	wrapped: boxes inside only; its boxes hold no ground solid enough to say whether its look is right
