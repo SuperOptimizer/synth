@@ -1663,7 +1663,7 @@ static void piece(const int o[3], const int n[3], out H, const int at[2], const 
             const int ln = boxed.n[d] / cl + 2 * lp, l0 = boxed.o[d] / cl - lp;
             lo[d] = 1e30, hi[d] = -1e30;
             if (opt.ct) lo[d] = (boxed.o[d] - pad) * s, hi[d] = (boxed.o[d] + boxed.n[d] + pad) * s;
-            if (opt.labels) lo[d] = fmin(lo[d], l0 * L.s), hi[d] = fmax(hi[d], (l0 + ln) * L.s);
+            lo[d] = fmin(lo[d], l0 * L.s), hi[d] = fmax(hi[d], (l0 + ln) * L.s);   /* with labels or without: how a layer parts depends on the sheets that are gathered, so the picture has to have the same ones either way */
         }
         const double r_near = opt.reach + tmax + .06 + (bn.on > 0 ? bend_reach(&bn) : 0);
         gather(&Q, lo, hi, r_near, r_near + 6 * S.h.step + opt.reach + tmax);

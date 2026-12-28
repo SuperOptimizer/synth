@@ -678,7 +678,8 @@ The painter draws a box anew; the refiner (`paint refine`, src/refine.h) is give
 **What it is.** The painter's U-Net at half the width (6.7 M weights), from random weights: drawing, turn, noise and look in, one pass, out comes r. The refined picture is the drawing + r - r blurred by 3 voxels, |r| under .7 of the way from air to papyrus. The blur lets half of a wave of .15 mm through, so what is wider stays by construction; a net wild on purpose changes a box by 20 greys and by .12 after a blur of 8 voxels (tests/refine.sh). Locks 1 to 3 as for the painter.
 - *Two critics,* both from random weights, each .43 mm wide, with the guards and the store of part B, two steps to one of the refiner's (three were planned: 1.0 s a step of the refiner on the laptop's RTX 5080, two .68; changed for the time alone, after 100 steps). One sees the pictures as they are. The other sees both kinds only after a blur that leaves half of a wave of 80 um, a third of 65 um and a tenth of 45 um: it can only be pleased by what is coarse.
 - *Real boxes:* ranks 6 to 9 of 13 looks (41 boxes). *Drawn ones:* 79 boxes of 256^3 on rolls 201, 204, 207, 210, 213, 214, 220 and 221, in the same looks. The judges read other rolls (202, 205, 206, 208, 209, 211, 212, 215, 219, 225) and other real boxes (ranks 1 to 5) of the same scans.
-- *One strength:* the critics' pull counts 1, the change's mean square 1, the locks 1, 10 and 100; 10,000 steps of 3 + 3 patches of 96^3, the critics alone for the first 300.
+- *One strength:* the critics' pull counts 1, the change's mean square 1, the locks 1, 10 and 100; 10,000 steps of 3 + 3 patches of 96^3, the critics' rate 5e-4.
+- *The critics learn first (changed 14:54 UTC; nothing refined was read before).* At first they had 300 steps alone, 3 + 3 patches at a time. That start was stopped at step 967 and thrown away: they scored .57 and .51 and taught nothing, while the refiner had begun to change the picture. A second one at twice the rate gave the same answer for every place (.52 after 500 steps); the judges' own critics know that trap as well. So both are first taught as the judges' are, on 16 + 16 patches of 64^3 a step (`--teach 2500 --clr 1e-3`, the drawing as it is against real, no refiner); if the best score of the first is under .56 after 750 steps, the next seed is taken. Then come the 10,000 steps, the refiner at rest for the first 200.
 
 **The judges, in this order; the first that says no ends it.**
 
@@ -691,7 +692,21 @@ The painter draws a box anew; the refiner (`paint refine`, src/refine.h) is give
    | `proof-1` | 17.0 +- 3.8 | 25.6 (120 cubes) |
    | WSM v3 | 1.3 +- .6 | 1.5 |
 
-   The 4.6 % of docs/next.md belongs to the drawing of 27 December laid on real sheets; Y2 is already harder for our nets. **It passes** if the mean of the two nets rises by 5 points or more, half the way to real, and by over two paired errors, while v3 is wrong on at most 3 points more than on Y2 and counts at least .95 of the turns (now .99). Loose ways stand beside it and decide nothing. If not: no critic is trained, no second run.
+   The 4.6 % of docs/next.md belongs to the drawing of 27 December laid on real sheets; Y2 is already harder for our nets. **It passes** if the mean of the two nets rises by 5 points or more, half the way to real, and by over two paired errors, while v3 is wrong on at most 1.5 points more than on Y2 and counts at least .95 of the turns (now .99). (First written as 3 points; made 1.5 at 14:18 UTC, before anything refined was read: real CT costs v3 1.5 % and Y2 1.3, and at 4.3 the refiner would be moving or closing sheets, not dressing them.) Loose ways stand beside it and decide nothing.
+   *A rise alone is not likeness* (added before anything refined was read): a net gets worse on any strange texture. So it is asked where it goes wrong. `blurm-1`, equal turns; real: 14 boxes of 7 scrolls, those that forbid.py leaves open for aims, wrong by two traced fibres the same way:
+
+   | | real: share of the ways, % | wrong, % | share of the errors, % | Y2: ways | wrong | errors |
+   |---|---|---|---|---|---|---|
+   | touching (seam over .47) | | 29.0 +- 7.5 | | | 15.9 +- 3.0 | |
+   | - layers lead off the sheet | 35 | 51.1 +- 4.5 | 62 +- 9 | 13 | 22.6 +- 4.9 | 19 +- 5 |
+   | - layers keep to it | 65 | 17.0 +- 5.4 | 38 +- 9 | 87 | 14.9 +- 3.4 | 81 +- 5 |
+   | loose | | 25.7 +- 9.2 | | | 18.9 +- 3.4 | |
+   | - layers lead off | 26 | 60.0 +- 17.7 | 61 +- 21 | 16 | 52.2 +- 5.6 | 45 +- 5 |
+   | - layers keep | 74 | 13.5 +- 3.1 | 39 +- 21 | 84 | 12.5 +- 2.1 | 55 +- 5 |
+
+   (A first table was made over 38 boxes; 24 of them lie in scrolls that judge the winding nets and may set no aim for the drawing, so it is gone: this one is of the open boxes alone. It says the same.)
+
+   **What is missing in touching places is where the layers lead off the sheet:** Y2 has a third as many such ways, and they fool the net less than half as often. Where the layers keep to the sheet, ours are as hard as real ones, within the error. So a rise counts as likeness only if the lead-off ways' share of the errors rises by two paired errors above Y2's, and the ways where the layers keep stay under 28 % wrong (real and two errors). Else it does not count, whatever its size, and the fresh critics decide. If not: no critic is trained, no second run.
 2. *`paintsame.py`:* no box over .002 mm3 filled or emptied.
 3. *Fresh critics,* 7,000 steps, two starts, three parts, on Y2's boxes anew and on the refined ones: solid places lower by .05 and by two paired errors, all places lower by one, no group of looks easier by two.
 4. *In the end* an unrolling net trained on refined boxes against one trained on Y2's.
