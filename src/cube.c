@@ -7,6 +7,7 @@
         [--scale .8,1.25] [--hard .5] [--touch 2] [--gap .2] [--circ .2] [--perm 1] [--flip 1] [--grey 1] [--val-n 16] [--val-every 1000] [--save 1000] [--workers 4] [--seed 1] [--fixed N: the same N windows for ever]
         [--fine DIR: the net reads each window from the scan at 2.4 um too, [(4 side)^3], from DIR/NAME.fine; a box without one is enlarged] [--sheets 0: a loss on which cells lie on one sheet and which do not, no turns asked for] [--turns 1: the weight of the loss on turns]
         [--phase 0: a second answer, how far from one sheet's middle to the next each cell lies]
+        [--opt adamw|muon: the matrices by Muon at --lr (.01, say: its step has one length whatever the gradient's), the norms, offsets and answers' last layers by AdamW at --alr 2e-4]
         [--centre FILE: the net is told where the scroll's middle lies. FILE: lines `SCROLL/VOLUME.zarr UM Z Y X`, places on that middle in voxels of level 0; `-`: only what a drawn box says of itself (`axis` in box.txt)]
         --perm 1 --flip 1: windows are turned and mirrored in all 48 ways; --perm 2: in the 16 that leave the box's first axis (the scroll's) where it is; --perm 0 --flip 0: not at all
         LIST: a box folder a line; or "scr FILE.scr [um [render's options]]": boxes of that scroll at random places, drawn by render (CUBE_RENDER, default out/render) while training:
@@ -1804,20 +1805,33 @@ static const char *level(const char *nm)
     for (size_t i = 0; i < sizeof L / sizeof *L; i++) if (!strncmp(nm, L[i].p, strlen(L[i].p))) return L[i].l;
     return nm[0] == 't' ? "attention" : "out";
 }
-static void dead(const nt_opt *o, const char *(*lev)(const char *), int64_t step)
+/* --opt muon: which arrays AdamW keeps: gains, offsets, and the layers that make an answer (they have a scale to learn, and Muon turns every row of a matrix by the same amount) */
+static int adams(int i)
+{
+    static const char *const H[] = {"out.w", "p4.w", "p3.w", "way.w", "which.w", "phase.w", "self.k"};
+    int h = nt_rank(REG[i].p) < 2;
+    for (size_t k = 0; k < sizeof H / sizeof *H; k++) h |= !strcmp(REG[i].nm, H[k]);
+    return h;
+}
+/* o: the optimisers, one or two; who: which one an array is in, and where */
+static void dead(const nt_opt *o, int (*who)[2], const char *(*lev)(const char *), int64_t step)
 {
     const char *nm[64];
-    double all[64] = {0}, low[64] = {0}, c = 1 - pow(o->beta2, (double)o->t);
+    double all[64] = {0}, low[64] = {0};
     int k = 0;
     if (o->bits == 8) return;
-    for (int i = 0; i < o->n; i++) {
+    for (int i = 0; i < NR; i++) {
+        const nt_opt *q0 = &o[who[i][0]];
+        const nt s = q0->kind == NT_MUON ? q0->m[who[i][1]] : q0->v[who[i][1]];   /* (Muon has no squares; its momentum is some twenty gradients) */
+        const double c = q0->kind == NT_MUON ? 1 : 1 - pow(q0->beta2, (double)q0->t);
         const char *l = lev(REG[i].nm);
-        const int64_t m = nt_numel(o->v[i]);
+        const int64_t m = nt_numel(s);
         float *v = xm(4 * (size_t)m);
         int j = 0;
         while (j < k && strcmp(nm[j], l)) j++;
         if (j == k) { if (k == 64) { free(v); continue; } nm[k++] = l; }
-        nt_param_get(o->v[i], v), all[j] += (double)m;
+        nt_param_get(s, v), all[j] += (double)m;
+        if (q0->kind == NT_MUON) for (int64_t q = 0; q < m; q++) v[q] *= v[q] * .0025f;
         for (int64_t q = 0; q < m; q++) low[j] += (double)v[q] < 1e-14 * c;
         free(v);
     }
@@ -1831,18 +1845,19 @@ static int cmd_train(int argc, char **argv)
     if (argc < 4) return fprintf(stderr, "usage: the head of src/cube.c\n"), 2;
     const char *out = argv[3], *vl = nullptr, *from = nullptr;
     int64_t warm = 200, save = 1000, ve = 1000, sd = 192;
-    int nw = 4, keep = 0, ahead = 0;
-    double lr = 4e-4, mins = 0, wd = .01, ema = .999, eps = 1e-8;
+    int nw = 4, keep = 0, ahead = 0, muon = 0;
+    double lr = 4e-4, alr = 2e-4, mins = 0, wd = .01, ema = .999, eps = 1e-8;
     VN = 16;
     for (int i = 4; i < argc; i += 2) {
         const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : nullptr;
         if (!v) die("no value for", a);
         const struct { const char *n; double *d; int64_t *l; int *i; } O[] = {{"--steps", .l = &STEPS}, {"--lr", .d = &lr}, {"--batch", .l = &BATCH}, {"--side", .l = &sd}, {"--w", .i = &WID}, {"--att", .i = &ATT}, {"--cell", .i = &CELL}, {"--bridge", .i = &BRIDGE}, {"--eps", .d = &eps}, {"--way", .d = &WAY}, {"--near", .d = &NEAR}, {"--warp", .d = &WARP}, {"--blurred", .i = &BLUR}, {"--same", .d = &SAME}, {"--qroot", .i = &QROOT}, {"--part", .d = &PART}, {"--real", .i = &RSCAN}, {"--minutes", .d = &mins},
-            {"--warmup", .l = &warm}, {"--hard", .d = &HARD}, {"--touch", .d = &TOUCH}, {"--gap", .d = &GAP}, {"--circ", .d = &CIRC}, {"--whole", .d = &WHOLE}, {"--sheets", .d = &SHEETS}, {"--turns", .d = &TURNS}, {"--phase", .d = &PHASE}, {"--perm", .i = &PERM}, {"--flip", .i = &FLIP}, {"--grey", .i = &GREY}, {"--val-n", .i = &VN}, {"--val-every", .l = &ve},
+            {"--warmup", .l = &warm}, {"--hard", .d = &HARD}, {"--touch", .d = &TOUCH}, {"--gap", .d = &GAP}, {"--circ", .d = &CIRC}, {"--whole", .d = &WHOLE}, {"--sheets", .d = &SHEETS}, {"--turns", .d = &TURNS}, {"--phase", .d = &PHASE}, {"--alr", .d = &alr}, {"--perm", .i = &PERM}, {"--flip", .i = &FLIP}, {"--grey", .i = &GREY}, {"--val-n", .i = &VN}, {"--val-every", .l = &ve},
             {"--save", .l = &save}, {"--workers", .i = &nw}, {"--fixed", .i = &FIXED}, {"--pool", .i = &NPOOL}, {"--fresh", .i = &FRESH}, {"--round", .i = &ROUND}, {"--wd", .d = &wd}, {"--ema", .d = &ema}, {"--keep", .i = &keep}, {"--cache", .d = &CACHE}, {"--fine-keep", .i = &FKEEP}, {"--ahead", .i = &ahead}, {"--self", .l = &SELF}, {"--kinds", .i = &KINDS}, {"--hide", .d = &HIDE}};
         size_t k = 0;
         for (; k < sizeof O / sizeof *O && strcmp(a, O[k].n); k++) ;
         if (k < sizeof O / sizeof *O) { if (O[k].d) *O[k].d = atof(v); if (O[k].l) *O[k].l = atoll(v); if (O[k].i) *O[k].i = atoi(v); }
+        else if (!strcmp(a, "--opt")) { if (!(muon = !strcmp(v, "muon")) && strcmp(v, "adamw")) die("--opt: adamw or muon, not", v); }
         else if (!strcmp(a, "--val")) vl = v;
         else if (!strcmp(a, "--from")) from = v;
         else if (!strcmp(a, "--fine")) FINE = v;
@@ -1868,6 +1883,7 @@ static int cmd_train(int argc, char **argv)
     if (CENTRE) fprintf(f, "centre 1\n");
     fprintf(f, "w %d\natt %d\ncell %d\nbridge %d\nway %g\nnear %g\nwarp %g\nblurred %d\nsame %g\nqroot %d\npart %g\nside %lld\nsteps %lld\ntrained on %d %s: %s\n", WID, ATT, CELL, BRIDGE, WAY, NEAR, WARP, BLUR, SAME, QROOT, PART, (long long)S, (long long)STEPS, NB[0], RSCAN ? "boxes, real scans among them" : "synthetic boxes or scrolls", argv[2]);
     if (PHASE > 0) fprintf(f, "phase %g\n", PHASE);
+    if (muon) fprintf(f, "optimiser: muon at %g, adamw at %g\n", lr, alr);
     if (SELF) fprintf(f, "self %lld\nkinds %d\nhide %g\n", (long long)SELF, KINDS, HIDE);
     fclose(f);
     snprintf(p, sizeof p, "%s/last.nwc", out), snprintf(nn, sizeof nn, "%s/net.nwc", out);
@@ -1906,12 +1922,21 @@ static int cmd_train(int argc, char **argv)
         if (!took) die("nothing in it is this net's:", from);
         printf("cube: %d of the net's %d arrays are taken from %s, the rest start at random\n", took, n, from);
     }
-    nt_opt opt;
-    nt_opt_init(&opt, NT_ADAMW, n, P), opt.wd = wd, opt.beta2 = .99, opt.eps = eps;
+    nt_opt ob[2] = {0};   /* one for all; with --opt muon the second one is Muon's */
+    int (*who)[2] = xm(sizeof *who * (size_t)n), k2[2] = {0};
+    const int no2 = muon ? 2 : 1;
+    nt *P2[2] = {xm(sizeof(nt) * (size_t)n), xm(sizeof(nt) * (size_t)n)}, *g2[2] = {xm(sizeof(nt) * (size_t)n), xm(sizeof(nt) * (size_t)n)};
+    for (int i = 0; i < n; i++) { const int k = muon && !adams(i); who[i][0] = k, who[i][1] = k2[k], P2[k][k2[k]++] = P[i]; }
+    for (int k = 0; k < no2; k++) nt_opt_init(&ob[k], k ? NT_MUON : NT_ADAMW, k2[k], P2[k]), ob[k].wd = wd, ob[k].beta2 = .99, ob[k].eps = eps;
+    if (muon) printf("cube: %d arrays by Muon at %g, %d by AdamW at %g\n", k2[1], lr, k2[0], alr);
     float **hv = xm(sizeof(float *) * (size_t)n);
     for (int i = 0; i < n; i++) hv[i] = xm(4 * (size_t)nt_numel(P[i]));
     int64_t s0 = 0;
-    if (go) { if (nt_load_opt(p, &opt)) die("cannot load", p); s0 = opt.t, opt.eps = eps; }
+    if (go) {   /* (the arrays come back by name, the count of steps with the first optimiser's settings) */
+        const double mo = ob[1].momentum;
+        if (nt_load_opt(p, &ob[0])) die("cannot load", p);
+        s0 = ob[0].t, ob[0].eps = eps, ob[1].t = s0, ob[1].momentum = mo;
+    }
     else for (int i = 0; i < n; i++) nt_param_get(P[i], hv[i]), nt_param_set(A[i], hv[i]);
     printf("cube: %d boxes or scrolls (%d to check on), net of %.2f M parameters, side %lld, batch %lld; from step %lld of %lld%s%s\n", NB[0], NB[1], (double)np / 1e6, (long long)S, (long long)BATCH, (long long)s0, (long long)STEPS, from ? ", begun on the weights of " : "", from ? from : ""), fflush(stdout);
     atomic_store(&NEXT, s0 * BATCH), atomic_store(&DONE, s0), OPENED = s0 * BATCH;
@@ -1935,7 +1960,7 @@ static int cmd_train(int argc, char **argv)
         const double t0 = now();
         while (!atomic_load(&WQ[s % NQA].full)) usleep(200);
         tw += now() - t0;
-        opt.lr = lr * (s < warm ? (double)(s + 1) / (double)warm : .02 + .98 * .5 * (1 + cos(M_PI * (double)(s - warm) / (double)(STEPS > warm ? STEPS - warm : 1))));
+        const double rate = (s < warm ? (double)(s + 1) / (double)warm : .02 + .98 * .5 * (1 + cos(M_PI * (double)(s - warm) / (double)(STEPS > warm ? STEPS - warm : 1))));
         const float cw[2] = {(float)(CIRC * fmin(fmax((double)s / (double)STEPS / .15 - 1, 0), 1)), (float)(WHOLE * fmin((double)s / (double)STEPS / .1, 1))};   /* (the loss modulo a turn comes when the turns are roughly there) */
         const float ek = (float)(1 - fmin(ema, ((double)s + 1) / ((double)s + 10)));
         float *l = ls[s & 1];
@@ -1946,8 +1971,9 @@ static int cmd_train(int argc, char **argv)
         nt s2 = nt_const(0);
         for (int i = 0; i < n; i++) s2 = nt_add(s2, nt_sum_all(nt_square(g[i])));
         nt sc = nt_min(nt_const(1), nt_rsqrt(nt_adds(s2, 1e-12)));   /* the gradient's norm held to 1 */
-        for (int i = 0; i < n; i++) g[i] = nt_mul(g[i], sc);
-        nt_opt_step(&opt, g);
+        for (int i = 0; i < n; i++) g2[who[i][0]][who[i][1]] = nt_mul(g[i], sc);
+        ob[0].lr = (muon ? alr : lr) * rate, ob[1].lr = lr * rate;
+        for (int k = 0; k < no2; k++) nt_opt_step(&ob[k], g2[k]);
         nt ke = nt_input(NT_F32, 0, nullptr, &ek);   /* (an input: a constant that changes would be a new program every step) */
         for (int i = 0; i < n; i++) nt_assign(A[i], nt_add(A[i], nt_mul(nt_sub(P[i], A[i]), ke)));
         nt_out(L.all, l), nt_out(L.turn, l + 1), nt_out(L.band, l + 2), nt_out(L.sheet, l + 3), nt_out(L.q, l + 4), nt_out(L.sure, l + 5), nt_out(s2, l + 7);
@@ -1978,14 +2004,14 @@ static int cmd_train(int argc, char **argv)
             fflush(stdout);
             memset(av, 0, sizeof av), na = 0, tw = 0, tl = now();
         }
-        if (s + 1 == 200 && save > 200 && !end) dead(&opt, level, s + 1);   /* early: four arms ran to their end with a bridge that had stopped learning */
+        if (s + 1 == 200 && save > 200 && !end) dead(ob, who, level, s + 1);   /* early: four arms ran to their end with a bridge that had stopped learning */
         if ((s + 1) % save == 0 || end || check) {
             const double a = now();
             snprintf(tmp, sizeof tmp, "%s.tmp", p);
-            if (nt_save_opt(tmp, &opt)) die("cannot write", tmp);
+            if (nt_save_opt(tmp, &ob[0])) die("cannot write", tmp);
             remove(p);   /* (Windows' rename does not replace) */
             if (rename(tmp, p)) die("cannot write", p);
-            dead(&opt, level, s + 1);
+            dead(ob, who, level, s + 1);
             for (int i = 0; i < n; i++) nt_param_get(P[i], hv[i]);
             for (int i = 0; i < n; i++) { float *v = xm(4 * (size_t)nt_numel(P[i])); nt_param_get(A[i], v), nt_param_set(P[i], v), free(v); }
             if (nt_save(nn)) die("cannot write", nn);
