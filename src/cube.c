@@ -5,6 +5,7 @@
         [--minutes M: stop and save after so long; the same command goes on] [--keep 0|1: the running mean at every --save stays, net-STEP.nwc] [--warmup 200] [--from CKPT: the first step begins on this net's weights (same sizes) and a new optimiser, not on random ones]
         [--same 1: pairs 32 and 80 voxels apart in one sheet count so many times as much] [--qroot 0|1: the normals' error by its root] [--part 0: the share of windows drawn where the picture's grain leaves the sheet]
         [--scale .8,1.25] [--hard .5] [--touch 2] [--gap .2] [--circ .2] [--perm 1] [--flip 1] [--grey 1] [--val-n 16] [--val-every 1000] [--save 1000] [--workers 4] [--seed 1] [--fixed N: the same N windows for ever]
+        [--fine DIR: the net reads each window from the scan at 2.4 um too, [(4 side)^3], from DIR/NAME.fine; a box without one is enlarged] [--sheets 0: a loss on which cells lie on one sheet and which do not, no turns asked for] [--turns 1: the weight of the loss on turns]
         --perm 1 --flip 1: windows are turned and mirrored in all 48 ways; --perm 2: in the 16 that leave the box's first axis (the scroll's) where it is; --perm 0 --flip 0: not at all
         LIST: a box folder a line; or "scr FILE.scr [um [render's options]]": boxes of that scroll at random places, drawn by render (CUBE_RENDER, default out/render) while training:
         [--pool 64] boxes are kept (in CUBE_TMP, 90 MB each), and a new one drawn for every [--fresh 24] windows taken, [--round 8] in one run of render: the first step and the end wait for such a round
@@ -13,6 +14,8 @@
         OUT/net.nwc: the weights' running mean, for everything below; last.nwc: to go on from; net.txt: the net's sizes; train.tsv, val.tsv
      cube check CKPT LIST [--val-n 16] [--out DIR] the figures of a net, beside plain distance; DIR: the windows' truth and the net's answers go there
      cube judge LIST DIR [--side 192]             the same figures, no card, of stored answers: DIR/t0000000.bin on is what `cube tiles` or `wsm tiles` wrote for the middle of LIST's first box, and so on. DIR `truth`: the true turns
+     cube middle CKPT LIST OUTDIR [--fine DIR]    a net's phase on the middle of every box, as cube tiles writes it
+     cube fine LIST DIR WINDOWS                   the 2.4 um views of --fine DIR against the boxes' own pictures: how well they lie on them
      cube part LIST                               writes each box's part.u8, for --part: where the picture's grain leaves the sheet
      cube field CKPT LIST [--val-n 4] [--blank 1] how far it sees: what changes in the middle when all beyond a distance is another box's (blank: nothing), and what the next sheet costs then
      cube dump LIST OUT [N]                       windows as training sees them
@@ -220,16 +223,18 @@ static void rdbox(const boxf *b, const char *nm, int k, const int64_t n[3], cons
 /* ---- windows ---- */
 /* u the CT [S^3], ms its mean and 1 / deviation; on H^3: t the turn less its mean, w what a cell's turn counts, tb the band wanted, ts papyrus or not, wb whether those count, q n n' (zz yy xx zy zx yx), wq;
    pen: a price on each sign while the net has not settled on one. pap, tch, n: for the scores. f, wf (with --way): as q and wq, of the way the fibres run */
-typedef struct { uint8_t *u, *pap, *tch; int8_t *n; float *ms, *t, *w, *tb, *ts, *wb, *q, *wq, *pen, *f, *wf; int8_t *g; uint8_t *tu, *su, *hid; int32_t *ti; float *tms, *sms, *wh, *wv; } win;   /* g: the grain, to the side n points to; for the scores alone. With --self, of the net's side: tu what the teacher sees, su the student, standardised by tms, sms; and on the student's cells of 8 voxels: hid the hidden ones, ti the same place's cell among the teacher's, wh and wv the hidden and the shown ones that count */
+typedef struct { uint8_t *u, *pap, *tch; int8_t *n; float *ms, *t, *w, *tb, *ts, *wb, *q, *wq, *pen, *f, *wf; int8_t *g; uint8_t *tu, *su, *hid; int32_t *ti; float *tms, *sms, *wh, *wv; uint8_t *v; } win;   /* g: the grain, to the side n points to; for the scores alone. v: with --fine, the same window from the scan at four times the resolution, [(4 S)^3]. With --self, of the net's side: tu what the teacher sees, su the student, standardised by tms, sms; and on the student's cells of 8 voxels: hid the hidden ones, ti the same place's cell among the teacher's, wh and wv the hidden and the shown ones that count */
 static double SLO = .8, SHI = 1.25, HARD = .5, TOUCH = 2, GAP = .2;
 static int PERM = 1, FLIP = 1, GREY = 1;
 static uint64_t SEED = 1;
 static const int PM[6][3] = {{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}};
+static const char *FINE;   /* --fine DIR: see fineview() */
 static win walloc(int64_t B)
 {
     const size_t h = (size_t)(B * H3), v = (size_t)(B * S3);
     const size_t sv = (size_t)(B * SELF * SELF * SELF), sc = sv / 512;
     win w = {nt_host_alloc(v), xm(h), xm(h), xm(3 * h), xm(8 * (size_t)B), xm(4 * h), xm(4 * h), xm(4 * h), xm(4 * h), xm(4 * h), xm(24 * h), xm(4 * h), calloc((size_t)B, 8), WAY > 0 ? xm(24 * h) : nullptr, WAY > 0 ? xm(4 * h) : nullptr, nullptr};
+    if (FINE) w.v = nt_host_alloc(64 * v);
     if (SELF) w.tu = nt_host_alloc(sv), w.su = nt_host_alloc(sv), w.hid = calloc(sc, 1), w.ti = calloc(sc, 4), w.tms = calloc((size_t)B, 8), w.sms = calloc((size_t)B, 8), w.wh = calloc(sc, 4), w.wv = calloc(sc, 4), memset(w.tu, 0, sv), memset(w.su, 0, sv);
     return w;
 }
@@ -237,6 +242,7 @@ static win at(const win *w, int64_t b)   /* the batch's b-th window */
 {
     const int64_t h = b * H3, v = b * SELF * SELF * SELF, c = v / 512;
     win r = {w->u + b * S3, w->pap + h, w->tch + h, w->n + 3 * h, w->ms + 2 * b, w->t + h, w->w + h, w->tb + h, w->ts + h, w->wb + h, w->q + 6 * h, w->wq + h, w->pen + 2 * b, WAY > 0 ? w->f + 6 * h : nullptr, WAY > 0 ? w->wf + h : nullptr, nullptr};
+    if (w->v) r.v = w->v + 64 * b * S3;
     if (SELF) r.tu = w->tu + v, r.su = w->su + v, r.hid = w->hid + c, r.ti = w->ti + c, r.tms = w->tms + 2 * b, r.sms = w->sms + 2 * b, r.wh = w->wh + c, r.wv = w->wv + c;
     return r;
 }
@@ -682,12 +688,128 @@ static void rdreal(const boxf *b, const int64_t n[3], const int64_t o[3], const 
     free(near), free(u);
     free(k), free(sl);
 }
+/* ---- the window at 2.4 um (--fine DIR) ----
+   DIR/NAME.fine: the scan of box NAME at four times its resolution, in volcomp chunks of 128^3 (`boxpack fine` writes them; the container of src/boxpack.h with one array, `fine`, and in its text `off Z Y X`: the box's first corner in it).
+   A box without one is enlarged: scans of 8 to 9 um have no more, and the net has to read those too. The labels are the same either way */
+static _Atomic int64_t NFINE, NCOARSE;
+static const char *finename(const boxf *b, char *p, size_t n)
+{
+    const char *s = strrchr(b->path, '/');
+    s = s ? s + 1 : b->path;
+    const size_t l = strlen(s);
+    return snprintf(p, n, "%s/%.*s.fine", FINE, (int)(l > 4 && !strcmp(s + l - 4, ".syn") ? l - 4 : l), s), p;
+}
+static int8_t NTAB[(1 << 16) + 1024];   /* noise of spread 32, read from a place of its own for every row */
+static void noisetab(void) { uint64_t r = 0x6e6f697365ull; for (size_t i = 0; i < sizeof NTAB; i++) NTAB[i] = (int8_t)lrint(fmin(fmax(32 * sqrt(-2 * log(1 - ru(&r) * .9998)) * cos(2 * M_PI * ru(&r)), -127), 127)); }
+static void mixrow(const uint8_t *a, const uint8_t *b, double f, int64_t n, uint8_t *o)   /* reads and writes up to 31 past n */
+{
+    const int k = (int)lrint(f * 127);
+    const __m256i w = _mm256_set1_epi16((int16_t)(k << 8 | (128 - k))), h = _mm256_set1_epi16(64);   /* (128 - k and k by turns, of 128) */
+    for (int64_t i = 0; i < n; i += 32) {
+        const __m256i x = _mm256_loadu_si256((const __m256i *)(a + i)), y = _mm256_loadu_si256((const __m256i *)(b + i));
+        const __m256i lo = _mm256_maddubs_epi16(_mm256_unpacklo_epi8(x, y), w), hi = _mm256_maddubs_epi16(_mm256_unpackhi_epi8(x, y), w);
+        _mm256_storeu_si256((__m256i *)(o + i), _mm256_packus_epi16(_mm256_srli_epi16(_mm256_add_epi16(lo, h), 7), _mm256_srli_epi16(_mm256_add_epi16(hi, h), 7)));
+    }
+}
+/* src [e]; window axis a runs along its axis pm[a], from p0[a] in steps of st[a], both in its voxels; the first axes are the same. out [N^3], N a multiple of 32 */
+static void fineview(const uint8_t *src, const int64_t e[3], const int *pm, const double p0[3], const double st[3], const uint8_t lut[256], double noise, uint64_t seed, int64_t N, uint8_t *out)
+{
+    if (pm[0]) die("--fine: --perm 0 or 2", nullptr);
+    const int tr = pm[1] == 2, wr = tr ? 2 : 1, wc = tr ? 1 : 2;   /* rows run along the box's last axis; if that is the window's y, a plane is turned at the end */
+    uint8_t *pl = calloc((size_t)(e[1] * e[2]) + 64, 1), *row = xm((size_t)e[2] + 64), *q = xm((size_t)(N * N) + 64);
+    int32_t *ix = xm(4 * (size_t)N + 32), *fx = xm(4 * (size_t)N + 32);
+    for (int64_t i = 0; i < N; i++) { const double p = fmin(fmax(p0[wc] + st[wc] * (double)i, 0), (double)e[2] - 1.001); ix[i] = (int32_t)p, fx[i] = (int32_t)lrint((p - floor(p)) * 256); }
+    int lt[256];
+    for (int i = 0; i < 256; i++) lt[i] = lut[i];
+    const __m256i am = _mm256_set1_epi32((int)lrint(noise * 8));   /* of 256: the table's spread is 32 */
+    uint64_t r = seed ^ 0x66696e65ull;
+    const double w0 = fmin(p0[wr], p0[wr] + st[wr] * (double)(N - 1)), w1 = fmax(p0[wr], p0[wr] + st[wr] * (double)(N - 1));   /* the rows and columns the window reaches */
+    const int64_t r0 = (int64_t)fmax(w0 - 1, 0), r1 = (int64_t)fmin(w1 + 3, (double)e[1]), c0 = ix[0] < ix[N - 1] ? ix[0] : ix[N - 1], c1 = (ix[0] < ix[N - 1] ? ix[N - 1] : ix[0]) + 2;
+    const __m256i m8 = _mm256_set1_epi32(255), k256 = _mm256_set1_epi32(256), h = _mm256_set1_epi32(128);
+    for (int64_t z = 0; z < N; z++) {
+        const double pz = fmin(fmax(p0[0] + st[0] * (double)z, 0), (double)e[0] - 1.001);
+        const uint8_t *a = src + (int64_t)pz * e[1] * e[2];
+        for (int64_t y = r0; y < r1; y++) mixrow(a + y * e[2] + c0, a + (y + e[1]) * e[2] + c0, pz - floor(pz), c1 - c0, pl + y * e[2] + c0);
+        uint8_t *o = tr ? q : out + z * N * N;
+        for (int64_t y = 0; y < N; y++) {
+            const double py = fmin(fmax(p0[wr] + st[wr] * (double)y, 0), (double)e[1] - 1.001);
+            const uint8_t *b = pl + (int64_t)py * e[2];
+            mixrow(b, b + e[2], py - floor(py), e[2], row);
+            uint8_t *d = o + y * N;
+            const int8_t *g = NTAB + (rn(&r) & 0xffc0);
+            for (int64_t x = 0; x < N; x += 8) {
+                const __m256i v = _mm256_i32gather_epi32((const int *)row, _mm256_loadu_si256((const __m256i *)(ix + x)), 1), f = _mm256_loadu_si256((const __m256i *)(fx + x));
+                const __m256i u = _mm256_srli_epi32(_mm256_add_epi32(_mm256_add_epi32(_mm256_mullo_epi32(_mm256_and_si256(v, m8), _mm256_sub_epi32(k256, f)), _mm256_mullo_epi32(_mm256_and_si256(_mm256_srli_epi32(v, 8), m8), f)), h), 8);
+                const __m256i c = _mm256_i32gather_epi32(lt, u, 4), n = _mm256_srai_epi32(_mm256_add_epi32(_mm256_mullo_epi32(am, _mm256_cvtepi8_epi32(_mm_loadl_epi64((const __m128i *)(g + x)))), h), 8);
+                const __m256i o8 = _mm256_andnot_si256(_mm256_cmpeq_epi32(c, _mm256_setzero_si256()), _mm256_min_epi32(_mm256_max_epi32(_mm256_add_epi32(c, n), _mm256_set1_epi32(1)), m8));   /* (0 is not papyrus and stays so) */
+                _mm_storel_epi64((__m128i *)(d + x), _mm_packus_epi16(_mm_packus_epi32(_mm256_castsi256_si128(o8), _mm256_extracti128_si256(o8, 1)), _mm_setzero_si128()));
+            }
+        }
+        if (tr) for (int64_t y0 = 0; y0 < N; y0 += 32) for (int64_t x0 = 0; x0 < N; x0 += 32) for (int64_t y = y0; y < y0 + 32; y++) for (int64_t x = x0; x < x0 + 32; x++) out[(z * N + y) * N + x] = q[x * N + y];
+    }
+    free(pl), free(row), free(q), free(ix), free(fx);
+}
+/* Boxes' fine views stay in memory: to open one is 2 s of a core, a window from it half a second. The training takes its windows from FPOOL boxes at a time, every one FUSE times over, in other places, turned and lit otherwise (workers' LINE); then come others */
+enum { FPOOL = 40, FUSE = 4, FKEEP = 22 };
+static struct { char p[1300]; uint8_t *v; int64_t n[3]; double off[3]; int refs, ready; int64_t used; } FV[FKEEP];
+static pthread_mutex_t FMU = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t FCV = PTHREAD_COND_INITIALIZER;
+static int64_t FTICK;
+static int fopenbox(const char *p)   /* its place in FV, held until fdone(); -1: there is no such file */
+{
+    struct stat sb;
+    if (stat(p, &sb)) return -1;
+    pthread_mutex_lock(&FMU);
+    for (;;) {
+        int at = -1, old = -1;
+        for (int i = 0; i < FKEEP; i++) if (!strcmp(FV[i].p, p)) at = i; else if (!FV[i].refs && (old < 0 || FV[i].used < FV[old].used)) old = i;
+        if (at >= 0) {
+            FV[at].refs++, FV[at].used = ++FTICK;
+            while (!FV[at].ready) pthread_cond_wait(&FCV, &FMU);
+            pthread_mutex_unlock(&FMU);
+            return at;
+        }
+        if (old < 0) { pthread_cond_wait(&FCV, &FMU); continue; }
+        FV[old].refs = 1, FV[old].used = ++FTICK, FV[old].ready = 0, snprintf(FV[old].p, sizeof FV->p, "%s", p), free(FV[old].v), FV[old].v = nullptr;
+        pthread_mutex_unlock(&FMU);
+        pk_box q;
+        const pk_arr *a = pk_open(&q, p) ? nullptr : pk_find(&q, "fine");
+        if (!a || sscanf(q.txt, "off %lf %lf %lf", FV[old].off, FV[old].off + 1, FV[old].off + 2) != 3) die("not a fine view:", p);
+        memcpy(FV[old].n, a->n, 24);
+        uint8_t *v = xm((size_t)(a->n[0] * a->n[1] * a->n[2]) + 64);
+        if (pk_read(&q, "fine", (int64_t[3]){0}, a->n, v)) die("cannot read", p);
+        free(q.txt), pthread_mutex_lock(&FMU), FV[old].v = v, FV[old].ready = 1, pthread_cond_broadcast(&FCV), pthread_mutex_unlock(&FMU);
+        return old;
+    }
+}
+static void fdone(int i) { pthread_mutex_lock(&FMU), FV[i].refs--, pthread_cond_broadcast(&FCV), pthread_mutex_unlock(&FMU); }
+static _Thread_local int LINE = -1;   /* the box the window is to come from; -1: drawn by lot */
+/* the window's fine view: o, st, fl, pm as make() has them, in the box's voxels; ct [ec] at lo: the box's own picture, which is enlarged where there is no finer one, or coarse says so */
+static void fine(const boxf *b, const double o[3], double st, int fl, const int *pm, const uint8_t *ct, const int64_t lo[3], const int64_t ec[3], double gm, double noise, uint64_t seed, int coarse, uint8_t *out)
+{
+    char p[1300];
+    uint8_t lut[256];
+    for (int i = 0; i < 256; i++) lut[i] = (uint8_t)(i ? fmax(1, rint(255 * pow(i / 255., gm))) : 0);
+    double off[3] = {0}, k = 1, p0[3], s1[3];
+    int64_t e[3], l[3] = {0};
+    uint8_t *own = nullptr;
+    const int at = coarse ? -1 : fopenbox(finename(b, p, sizeof p));
+    if (at >= 0) k = 4, memcpy(e, FV[at].n, 24), memcpy(off, FV[at].off, 24), atomic_fetch_add(&NFINE, 1);
+    else memcpy(l, lo, 24), memcpy(e, ec, 24), own = xm((size_t)(e[0] * e[1] * e[2]) + 64), memcpy(own, ct, (size_t)(e[0] * e[1] * e[2])), atomic_fetch_add(&NCOARSE, 1);
+    for (int a = 0; a < 3; a++) {   /* the fine voxel i lies (i + .5) / 4 of a window voxel from the window's edge, at o + that x st - .5 in the box's voxels (from the other edge if turned), and a place p there is (p + .5) k - .5 + off here */
+        const int d = pm[a];
+        p0[a] = (o[d] + (fl >> a & 1 ? (double)S - .125 : .125) * st) * k - .5 + off[d] - (double)l[d], s1[a] = (fl >> a & 1 ? -.25 : .25) * st * k;
+    }
+    fineview(at >= 0 ? FV[at].v : own, e, pm, p0, s1, lut, noise, seed, 4 * S, out), free(own);
+    if (at >= 0) fdone(at);
+}
 static int make(win *w, int q, uint64_t seed, int aug, double conv)
 {
     uint64_t r = seed;
     const int wp = aug && WARP > 0;
-    int line = (int)(rn(&r) % (uint64_t)NB[q]);
+    int line = (int)(rn(&r) % (uint64_t)NB[q]);   /* (LINE: drawn, but not used) */
     if (NKIND && !q) { double s = 0, u; int k = 0; for (int i = 0; i < NKIND; i++) s += KIND[i].p; u = ru(&r) * s; while (k + 1 < NKIND && (u -= KIND[k].p) >= 0) k++; line = KIND[k].from + (int)(rn(&r) % (uint64_t)KIND[k].n); }
+    if (LINE >= 0 && !q) line = LINE;
     const boxf *b = &BL[q][line];
     boxf tmp;
     int held = -1;
@@ -813,6 +935,11 @@ static int make(win *w, int q, uint64_t seed, int aug, double conv)
         }
         for (int a = 0; a < 3; a++) free(ix[a]), free(fx[a]);
         free(row);
+        if (FINE) {   /* (numbers of its own: the rest of the window is as without it) */
+            uint64_t rf = seed ^ 0x32756dull;
+            if (wp) die("--fine and --warp do not go together", nullptr);
+            fine(b, o, st, fl, pm, ct, lo, ec, gm, ns * 1.5, seed, aug && ru(&rf) < .15, w->v);
+        }
         if (bare) {   /* papyrus or no papyrus: half of the window scanned ground */
             int64_t v = 0;
             for (int64_t i = 0; i < S3; i++) v += w->u[i] > 0;
@@ -1030,8 +1157,19 @@ static nt far(nt d, const char *in, const char *ou, float unit)
     for (int k = 0; k < ATT; k++) t = attn(t, k, pos);
     return nt_add(d, conv(nt_reshape(nt_transpose(t, 1, 2), 5, (int64_t[]){B, C, D, D, D}), ou, c, 1, 1, 1, .7));
 }
-typedef struct { nt ph, band, sheet, sure, q, way, c; } outs;   /* [B][1 or 6][H^3]; band, sheet, sure: logits; way: only with --way. With --self c alone: the maps at cells of 8 voxels on the way up */
-static outs netx(const uint8_t *u, const float *ms, int64_t B, nt *fg, const uint8_t *hid)   /* hid, or none: cells of 8 voxels that are blotted out: the mean grey, where papyrus was scanned */
+typedef struct { nt ph, band, sheet, sure, q, way, c, e; } outs;   /* [B][1 or 6][H^3]; band, sheet, sure: logits; way: only with --way. e: with --sheets, [B][16][H^3], a direction for every cell. With --self c alone: the maps at cells of 8 voxels on the way up */
+static double SHEETS, TURNS = 1;
+/* --fine: from 2.4 to 9.6 um in two strided steps, [B][16][S^3], beside the picture at 9.6 um. v null: that picture enlarged */
+static nt fined(const uint8_t *v, nt u, nt m, int64_t B)
+{
+    const int two[3] = {2, 2, 2};
+    const int64_t N = 4 * S, n4[3] = {N, N, N};
+    nt x = v ? nt_cast(nt_pixel_unshuffle(nt_input_ref(NT_U8, 5, (int64_t[]){B, 1, N, N, N}, v), two), NT_F32) : nt_pixel_unshuffle(nt_upsample_linear(u, n4, 0), two);
+    x = nt_mul(nt_mul(nt_sub(x, cut(m, 1, 0, 1)), cut(m, 1, 1, 2)), nt_cast(nt_gt(x, nt_const(0)), NT_F32));
+    x = nt_silu(gn(conv(x, "fine1", 8, 3, 1, 0, 1), "fine1n"));
+    return nt_silu(gn(conv(x, "fine2", 16, 2, 2, 0, 1), "fine2n"));
+}
+static outs netx(const uint8_t *u, const uint8_t *fv, const float *ms, int64_t B, nt *fg, const uint8_t *hid)   /* hid, or none: cells of 8 voxels that are blotted out: the mean grey, where papyrus was scanned */
 {
     const int64_t N = SELF ? SELF : S;
     nt m = nt_reshape(nt_input(NT_F32, 2, (int64_t[]){B, 2}, ms), 5, (int64_t[]){B, 2, 1, 1, 1}), v = nt_cast(nt_input_ref(NT_U8, 5, (int64_t[]){B, 1, N, N, N}, u), NT_F32);
@@ -1041,6 +1179,7 @@ static outs netx(const uint8_t *u, const float *ms, int64_t B, nt *fg, const uin
     nt seen = *fg;
     if (hid) { nt k = nt_upsample_nearest(nt_cast(nt_input_ref(NT_U8, 5, (int64_t[]){B, 1, N / 8, N / 8, N / 8}, hid), NT_F32), (int[]){8, 8, 8}); x = nt_mul(x, nt_sub(nt_const(1), k)), seen = nt_max(seen, k); }
     x = nt_concat(2, (nt[]){nt_pixel_unshuffle(x, two), nt_pixel_unshuffle(seen, two)}, 1);
+    if (FINE) x = nt_concat(2, (nt[]){x, nt_silu(gn(conv(fined(fv, v, m, B), "fine3", WID, 2, 2, 0, 1), "fine3n"))}, 1);
     const int64_t w = WID;
     nt a = res(nt_silu(gn(conv(x, "in", w, 3, 1, 0, 1), "inn")), "e1", w);
     nt b = res(res(conv(a, "d2", 2 * w, 2, 2, 0, 1), "e2", 2 * w), "e2b", 2 * w);
@@ -1059,9 +1198,10 @@ static outs netx(const uint8_t *u, const float *ms, int64_t B, nt *fg, const uin
     outs r;
     r.ph = nt_add(cut(o, 1, 0, 1), nt_add(nt_upsample_linear(p4, hh, 0), nt_upsample_linear(p3, hh, 0)));
     r.band = cut(o, 1, 1, 2), r.sheet = cut(o, 1, 2, 3), r.sure = cut(o, 1, 3, 4), r.q = cut(o, 1, 4, 10), r.way = WAY > 0 ? conv(h, "way", 6, 1, 1, 1, .3) : r.q;   /* (made last: all other weights start as without it) */
+    r.e = SHEETS > 0 ? conv(h, "which", 16, 1, 1, 1, 1) : r.q;
     return r;
 }
-static outs net(const uint8_t *u, const float *ms, int64_t B, nt *fg) { return netx(u, ms, B, fg, nullptr); }
+static outs net(const uint8_t *u, const uint8_t *fv, const float *ms, int64_t B, nt *fg) { return netx(u, fv, ms, B, fg, nullptr); }
 
 /* ---- the losses ---- */
 static nt sm(nt x) { return nt_sum(x, 30u, 1); }   /* a sample's sum: [B][1][1][1][1] */
@@ -1096,7 +1236,29 @@ static nt whole(nt r, nt t, nt m)
     }
     return nt_mean_all(nt_div(n, nt_adds(d, .1)));
 }
-typedef struct { nt all, turn, band, sheet, q, sure, way, whole; } losses;
+/* --sheets W: which cells lie on one sheet and which do not. Two cells on sheets' middles up to 1.3 mm apart, along the axes and across: their directions e are to agree if the labels count under .3 of a turn between them, and to part (cosine under .4) if they count over .7.
+   No number is asked for, no order and no hand: only same or other. Both kinds count the same at each distance */
+static nt sheets(nt e, nt t, nt m)
+{
+    static const int D[5] = {3, 6, 14, 30, 64}, W[9][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {1, 1, 0}, {1, -1, 0}, {1, 0, 1}, {1, 0, -1}, {0, 1, 1}, {0, 1, -1}};
+    e = nt_mul(e, nt_rsqrt(nt_adds(nt_sum(nt_square(e), 2u, 1), 1e-4)));
+    nt l = nt_const(0);
+    int k = 0;
+    for (int i = 0; i < 5; i++) if (D[i] < H * 3 / 4) for (int j = 0; j < 9; j++, k++) {
+        const int d = j < 3 ? D[i] : (int)lrint(D[i] * .7071);
+        nt a[3] = {e, t, m}, b[3] = {e, t, m};
+        for (int q = 0; q < 3; q++) for (int x = 0; x < 3; x++) if (W[j][x]) {
+            nt lo = cut(a[q], 2 + x, 0, H - d), hi = cut(b[q], 2 + x, d, H);
+            if (W[j][x] < 0) lo = cut(a[q], 2 + x, d, H), hi = cut(b[q], 2 + x, 0, H - d);
+            a[q] = lo, b[q] = hi;
+        }
+        nt dt = nt_abs(nt_sub(a[1], b[1])), w = nt_mul(a[2], b[2]), z = nt_muls(nt_adds(nt_sum(nt_mul(a[0], b[0]), 2u, 1), -.4), 10);
+        nt one = nt_mul(w, nt_cast(nt_lt(dt, nt_const(.3)), NT_F32)), two = nt_mul(w, nt_cast(nt_gt(dt, nt_const(.7)), NT_F32));
+        l = nt_add(l, nt_add(nt_div(sm(nt_mul(bce(z, nt_const(1)), one)), nt_adds(sm(one), 10)), nt_div(sm(nt_mul(bce(z, nt_const(0)), two)), nt_adds(sm(two), 10))));
+    }
+    return nt_muls(nt_mean_all(l), .5 / k);
+}
+typedef struct { nt all, turn, band, sheet, q, sure, way, whole, which; } losses;
 static double CIRC = .2, WHOLE;
 /* --self: which of KINDS kinds, learnt too, each cell is. The teacher (the running mean A of the weights) says it for the ground it sees whole, its answers shared out evenly among the kinds (three rounds of Sinkhorn's), the student has to say the same of
    that ground where it is hidden from it, and at .3 of the weight where it is only shown in another look. That is iBOT (Zhou et al. 2021) on one pair of windows, as in DINOVOL, without the one answer for a whole window, small windows and anything from
@@ -1114,9 +1276,9 @@ static nt kinds(nt z) { return nt_matmul_f32(z, nt_transpose(unit(par(2, (int64_
 static losses selfloss(const win *w, int64_t B, nt *A)
 {
     const int64_t D = SELF / 8, M = B * D * D * D;
-    nt fg, z = vec(netx(w->su, w->sms, B, &fg, w->hid).c), l = nt_log_softmax(nt_muls(kinds(z), 1 / .1), 1);
+    nt fg, z = vec(netx(w->su, nullptr, w->sms, B, &fg, w->hid).c), l = nt_log_softmax(nt_muls(kinds(z), 1 / .1), 1);
     TEACH = A;
-    nt t = nt_detach(vec(netx(w->tu, w->tms, B, &fg, nullptr).c));
+    nt t = nt_detach(vec(netx(w->tu, nullptr, w->tms, B, &fg, nullptr).c));
     const int64_t Z = nt_dim(t, 1);
     nt ix = nt_add(nt_mul(nt_reshape(nt_input_ref(NT_I32, 1, &M, w->ti), 2, (int64_t[]){M, 1}), nt_cast(nt_const((double)Z), NT_I32)), nt_reshape(nt_arange(Z), 2, (int64_t[]){1, Z}));
     t = nt_detach(kinds(nt_gather(t, ix)));
@@ -1157,9 +1319,11 @@ static losses loss(const outs *o, const win *w, int64_t B, const float *circ)   
         e = nt_add(e, nt_muls(nt_mean_all(nt_div(sm(nt_mul(bce(cut(o->sure, x, 0, H - 6), g), m)), nt_adds(sm(m), 1))), 1. / 3));
     }
     l.sure = e;
-    l.all = nt_add(nt_add(l.turn, nt_muls(l.band, .5)), nt_add(nt_add(nt_muls(l.sheet, .3), nt_muls(l.q, .5)), nt_muls(l.sure, .1)));
+    l.all = nt_add(nt_add(TURNS == 1 ? l.turn : nt_muls(l.turn, TURNS), nt_muls(l.band, .5)), nt_add(nt_add(nt_muls(l.sheet, .3), nt_muls(l.q, .5)), nt_muls(l.sure, .1)));
     l.way = nt_const(0);
     if (WAY > 0) { nt wf = IN(wf); l.way = nt_mean_all(nt_div(sm(nt_mul(nt_square(nt_sub(o->way, nt_input_ref(NT_F32, 5, h6, w->f))), wf)), nt_adds(sm(wf), 1))), l.all = nt_add(l.all, nt_muls(l.way, WAY)); }
+    l.which = nt_const(0);
+    if (SHEETS > 0) l.which = sheets(o->e, t, nt_mul(nt_mul(IN(tb), wb), nt_cast(nt_gt(ww, nt_const(.12)), NT_F32))), l.all = nt_add(l.all, nt_muls(l.which, SHEETS));
     l.whole = nt_const(0);
     if (WHOLE > 0) l.whole = whole(nt_sub(o->ph, nt_mul(t, hand)), t, nt_mul(IN(tb), wb)), l.all = nt_add(l.all, nt_mul(l.whole, nt_input(NT_F32, 0, nullptr, circ + 1)));
     return l;
@@ -1284,7 +1448,7 @@ static double validate(int64_t step, FILE *f)
         win *w = &VW[v];
         nt fg;
         nt_step_begin();
-        const outs o = net(w->u, w->ms, 1, &fg);
+        const outs o = net(w->u, w->v, w->ms, 1, &fg);
         const losses L = loss(&o, w, 1, cw);
         nt_out(o.ph, ph), nt_out(o.sheet, sh), nt_out(o.q, q), nt_out(o.sure, su), nt_out(L.turn, &l), nt_out(L.q, &lq);
         if (WAY > 0) nt_out(o.way, wy);
@@ -1340,8 +1504,10 @@ static void netconf(const char *ckpt)   /* the sizes beside the weights */
     snprintf(s ? s + 1 : p, 16, "net.txt");
     FILE *f = fopen(p, "r");
     if (!f) die("no sizes of the net:", p);
-    while (fgets(l, sizeof l, f)) sscanf(l, "w %d", &WID), sscanf(l, "att %d", &ATT), sscanf(l, "cell %d", &CELL), sscanf(l, "bridge %d", &BRIDGE), sscanf(l, "way %lf", &WAY);
+    int fi = 0;
+    while (fgets(l, sizeof l, f)) sscanf(l, "fine %d", &fi), sscanf(l, "w %d", &WID), sscanf(l, "att %d", &ATT), sscanf(l, "cell %d", &CELL), sscanf(l, "bridge %d", &BRIDGE), sscanf(l, "way %lf", &WAY);
     fclose(f);
+    if (fi && !FINE) FINE = "";   /* (the picture enlarged, where no finer one is given) */
 }
 static void netload(const char *ckpt)   /* inside a step, after net() */
 {
@@ -1355,6 +1521,7 @@ static void netload(const char *ckpt)   /* inside a step, after net() */
 /* ---- training ---- */
 enum { NQ = 16 };   /* steps drawn ahead: a window depends on its number alone, so this changes no training, only the waiting (at 4, .018 of .083 s a step on a 5090) */
 static struct { win w; _Atomic int left; _Atomic int full; } WQ[NQ];
+static int NQA = NQ;   /* of them in use: with --fine a window is .45 GB */
 static int64_t BATCH = 1, STEPS = 20000;
 static _Atomic int64_t NEXT, DONE;   /* samples handed out, steps done */
 static int FIXED;
@@ -1363,12 +1530,20 @@ static void *worker(void *)
 {
     for (;;) {
         const int64_t i = atomic_fetch_add(&NEXT, 1), s = i / BATCH;
-        while (s >= atomic_load(&DONE) + NQ) { if (atomic_load(&STOP)) return nullptr; usleep(500); }
+        while (s >= atomic_load(&DONE) + NQA) { if (atomic_load(&STOP)) return nullptr; usleep(500); }
         uint64_t r = SEED * 1000003 + (uint64_t)(FIXED ? i % FIXED : i) * 7919;
-        win w = at(&WQ[s % NQ].w, i % BATCH);
-        for (int k = 0; make(&w, 0, rn(&r), 1, settle(s)); k++) if (atomic_load(&STOP)) return nullptr; else if (k > 200) die("no windows with papyrus", nullptr);
+        win w = at(&WQ[s % NQA].w, i % BATCH);
+        if (FINE) {   /* the box: by its place among the FPOOL that are in use together */
+            uint64_t q = SEED * 7368787 + (uint64_t)(i / (FPOOL * FUSE)) * 104729 + (uint64_t)(i % FPOOL) * 1299709;
+            double sh = 0, u = ru(&q);
+            int k = 0;
+            for (int j = 0; j < NKIND; j++) sh += KIND[j].p;
+            for (u *= sh; k + 1 < NKIND && (u -= KIND[k].p) >= 0; k++) ;
+            LINE = NKIND ? KIND[k].from + (int)(rn(&q) % (uint64_t)KIND[k].n) : (int)(rn(&q) % (uint64_t)NB[0]);
+        }
+        for (int k = 0; make(&w, 0, rn(&r), 1, settle(s)); k++) if (k == 20) LINE = -1; else if (atomic_load(&STOP)) return nullptr; else if (k > 200) die("no windows with papyrus", nullptr);
         if (SELF) views(&w, i % BATCH, r);
-        if (atomic_fetch_sub(&WQ[s % NQ].left, 1) == 1) atomic_store(&WQ[s % NQ].full, 1);
+        if (atomic_fetch_sub(&WQ[s % NQA].left, 1) == 1) atomic_store(&WQ[s % NQA].full, 1);
     }
 }
 /* which part of a net has stopped learning: by level, the share of weights whose gradient (root of Adam's second moment) is under 1e-7. lev: a parameter's level by its name, given in the order they are to be printed */
@@ -1413,13 +1588,14 @@ static int cmd_train(int argc, char **argv)
         const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : nullptr;
         if (!v) die("no value for", a);
         const struct { const char *n; double *d; int64_t *l; int *i; } O[] = {{"--steps", .l = &STEPS}, {"--lr", .d = &lr}, {"--batch", .l = &BATCH}, {"--side", .l = &sd}, {"--w", .i = &WID}, {"--att", .i = &ATT}, {"--cell", .i = &CELL}, {"--bridge", .i = &BRIDGE}, {"--eps", .d = &eps}, {"--way", .d = &WAY}, {"--near", .d = &NEAR}, {"--warp", .d = &WARP}, {"--blurred", .i = &BLUR}, {"--same", .d = &SAME}, {"--qroot", .i = &QROOT}, {"--part", .d = &PART}, {"--real", .i = &RSCAN}, {"--minutes", .d = &mins},
-            {"--warmup", .l = &warm}, {"--hard", .d = &HARD}, {"--touch", .d = &TOUCH}, {"--gap", .d = &GAP}, {"--circ", .d = &CIRC}, {"--whole", .d = &WHOLE}, {"--perm", .i = &PERM}, {"--flip", .i = &FLIP}, {"--grey", .i = &GREY}, {"--val-n", .i = &VN}, {"--val-every", .l = &ve},
+            {"--warmup", .l = &warm}, {"--hard", .d = &HARD}, {"--touch", .d = &TOUCH}, {"--gap", .d = &GAP}, {"--circ", .d = &CIRC}, {"--whole", .d = &WHOLE}, {"--sheets", .d = &SHEETS}, {"--turns", .d = &TURNS}, {"--perm", .i = &PERM}, {"--flip", .i = &FLIP}, {"--grey", .i = &GREY}, {"--val-n", .i = &VN}, {"--val-every", .l = &ve},
             {"--save", .l = &save}, {"--workers", .i = &nw}, {"--fixed", .i = &FIXED}, {"--pool", .i = &NPOOL}, {"--fresh", .i = &FRESH}, {"--round", .i = &ROUND}, {"--wd", .d = &wd}, {"--ema", .d = &ema}, {"--keep", .i = &keep}, {"--self", .l = &SELF}, {"--kinds", .i = &KINDS}, {"--hide", .d = &HIDE}};
         size_t k = 0;
         for (; k < sizeof O / sizeof *O && strcmp(a, O[k].n); k++) ;
         if (k < sizeof O / sizeof *O) { if (O[k].d) *O[k].d = atof(v); if (O[k].l) *O[k].l = atoll(v); if (O[k].i) *O[k].i = atoi(v); }
         else if (!strcmp(a, "--val")) vl = v;
         else if (!strcmp(a, "--from")) from = v;
+        else if (!strcmp(a, "--fine")) FINE = v;
         else if (!strcmp(a, "--forbidden")) FORBIDDEN = v;
         else if (!strcmp(a, "--seed")) SEED = strtoull(v, nullptr, 10);
         else if (strcmp(a, "--scale") || sscanf(v, "%lf,%lf", &SLO, &SHI) != 2 || SLO <= 0 || SHI < SLO) die("option", a);
@@ -1430,24 +1606,29 @@ static int cmd_train(int argc, char **argv)
     const double t00 = now();
     asks(), load_list(argv[2], 0);
     if (CELL != 16 && CELL != 8) die("--cell: 16 or 8", nullptr);
+    if ((WHOLE > 0 || SELF) && SHEETS > 0) die("--sheets does not go with --whole or --self", nullptr);
+    if (FINE && SELF) die("--self has no 2.4 um view yet", nullptr);
     if (vl) load_list(vl, 1); else VN = 0;
     mkdir(out, 0755);
     char p[1200], tmp[1210], nn[1200];
     snprintf(p, sizeof p, "%s/net.txt", out);
     FILE *f = fopen(p, "w");
     if (!f) die("cannot write", p);
+    if (FINE) fprintf(f, "fine 1\n");
     fprintf(f, "w %d\natt %d\ncell %d\nbridge %d\nway %g\nnear %g\nwarp %g\nblurred %d\nsame %g\nqroot %d\npart %g\nside %lld\nsteps %lld\ntrained on %d %s: %s\n", WID, ATT, CELL, BRIDGE, WAY, NEAR, WARP, BLUR, SAME, QROOT, PART, (long long)S, (long long)STEPS, NB[0], RSCAN ? "boxes, real scans among them" : "synthetic boxes or scrolls", argv[2]);
     if (SELF) fprintf(f, "self %lld\nkinds %d\nhide %g\n", (long long)SELF, KINDS, HIDE);
     fclose(f);
     snprintf(p, sizeof p, "%s/last.nwc", out), snprintf(nn, sizeof nn, "%s/net.nwc", out);
-    for (int i = 0; i < NQ; i++) WQ[i].w = walloc(BATCH), atomic_store(&WQ[i].left, (int)BATCH);
+    if (FINE) NQA = BATCH > 1 ? 12 : 16, noisetab();   /* (enough for every worker to have a window at hand: they take from .3 to 3 s) */
+    for (int i = 0; i < NQA; i++) WQ[i].w = walloc(BATCH), atomic_store(&WQ[i].left, (int)BATCH);
     if (VN) valwins(1);
     /* the parameters: the net built once */
     win w0 = walloc(BATCH);
     memset(w0.u, 0, (size_t)(BATCH * S3));
+    if (w0.v) memset(w0.v, 0, (size_t)(64 * BATCH * S3));
     float *sink = xm(4 * (size_t)(BATCH * H3)), ls[2][9] = {{0}};   /* (the losses of a step and the one before; [7]: the gradient's norm, squared) */
     nt fg;
-    nt_step_begin(), nt_out(SELF ? selfloss(&w0, BATCH, nullptr).all : net(w0.u, w0.ms, BATCH, &fg).ph, sink), nt_step_end(), free(sink);
+    nt_step_begin(), nt_out(SELF ? selfloss(&w0, BATCH, nullptr).all : net(w0.u, w0.v, w0.ms, BATCH, &fg).ph, sink), nt_step_end(), free(sink);
     const int n = NR;
     int64_t np = 0;
     nt *P = xm(sizeof(nt) * (size_t)n), *g = xm(sizeof(nt) * (size_t)n), *A = xm(sizeof(nt) * (size_t)n);
@@ -1491,16 +1672,16 @@ static int cmd_train(int argc, char **argv)
     int na = 0;
     int64_t in = s0;   /* the steps whose losses are in */
     for (int64_t s = s0; s < STEPS; s++) {
-        win *w = &WQ[s % NQ].w;
+        win *w = &WQ[s % NQA].w;
         const double t0 = now();
-        while (!atomic_load(&WQ[s % NQ].full)) usleep(200);
+        while (!atomic_load(&WQ[s % NQA].full)) usleep(200);
         tw += now() - t0;
         opt.lr = lr * (s < warm ? (double)(s + 1) / (double)warm : .02 + .98 * .5 * (1 + cos(M_PI * (double)(s - warm) / (double)(STEPS > warm ? STEPS - warm : 1))));
         const float cw[2] = {(float)(CIRC * fmin(fmax((double)s / (double)STEPS / .15 - 1, 0), 1)), (float)(WHOLE * fmin((double)s / (double)STEPS / .1, 1))};   /* (the loss modulo a turn comes when the turns are roughly there) */
         const float ek = (float)(1 - fmin(ema, ((double)s + 1) / ((double)s + 10)));
         float *l = ls[s & 1];
         nt_step_begin();
-        const outs o = SELF ? (outs){0} : net(w->u, w->ms, BATCH, &fg);
+        const outs o = SELF ? (outs){0} : net(w->u, w->v, w->ms, BATCH, &fg);
         const losses L = SELF ? selfloss(w, BATCH, A) : loss(&o, w, BATCH, cw);
         nt_grad(L.all, n, P, g);
         nt s2 = nt_const(0);
@@ -1512,7 +1693,7 @@ static int cmd_train(int argc, char **argv)
         for (int i = 0; i < n; i++) nt_assign(A[i], nt_add(A[i], nt_mul(nt_sub(P[i], A[i]), ke)));
         nt_out(L.all, l), nt_out(L.turn, l + 1), nt_out(L.band, l + 2), nt_out(L.sheet, l + 3), nt_out(L.q, l + 4), nt_out(L.sure, l + 5), nt_out(s2, l + 7);
         if (WAY > 0) nt_out(L.way, l + 6);
-        if (WHOLE > 0 || SELF) nt_out(L.whole, l + 8);
+        if (WHOLE > 0 || SELF || SHEETS > 0) nt_out(SHEETS > 0 ? L.which : L.whole, l + 8);
         /* the card starts on this step and the next one is built and its windows brought up meanwhile: waited for, that was .026 of .174 s on an RTX 5080 Laptop. So a step's losses are in when the next one starts, or here where they are needed */
         nt_step_end_async();
         const int end = s + 1 == STEPS || (mins > 0 && now() - t00 > 60 * mins), check = VN && ((s + 1) % ve == 0 || s + 1 == STEPS);
@@ -1523,7 +1704,7 @@ static int cmd_train(int argc, char **argv)
             if (!isfinite(q[0] + q[7])) die("the loss is not a number", nullptr);
             fprintf(lf, "%lld\t%.5f\t%.5f\t%.5f\t%.5f\t%.5f\t%.5f\t%.3f\t%.3f\n", (long long)in + 1, (double)q[0], (double)q[1], (double)q[2], (double)q[3], (double)q[4], (double)q[5], sqrt((double)q[7]), now() - te), te = now();
             for (int i = 0; i < 9; i++) av[i] += q[i];
-            atomic_store(&WQ[in % NQ].full, 0), atomic_store(&WQ[in % NQ].left, (int)BATCH), atomic_fetch_add(&DONE, 1);
+            atomic_store(&WQ[in % NQA].full, 0), atomic_store(&WQ[in % NQA].left, (int)BATCH), atomic_fetch_add(&DONE, 1);
         }
         if (s == s0) {
             const nt_mem_info mi = nt_mem_last();
@@ -1532,7 +1713,7 @@ static int cmd_train(int argc, char **argv)
         if ((s + 1) % 50 == 0 || end) {
             fflush(lf), (SELF ? printf("step %lld loss %.4f: hidden %.4f shown %.4f teacher's entropy %.4f kinds in use %.1f spread %.4f known %.4f in its window %.4f | %.3f s a step (waits %.3f)\n", (long long)s + 1, av[0] / na, av[1] / na, av[2] / na, av[3] / na, av[4] / na, av[5] / na, log(av[4] / na) - av[1] / na, (av[8] - av[1]) / na, (now() - tl) / na, tw / na) : printf("step %lld loss %.4f: turns %.4f band %.4f sheet %.4f Q %.4f sure %.4f | %.3f s a step (waits %.3f)\n", (long long)s + 1, av[0] / na, av[1] / na, av[2] / na, av[3] / na, av[4] / na, av[5] / na, (now() - tl) / na, tw / na));
             if (WAY > 0) printf("way %.4f\n", av[6] / na);
-            if (WHOLE > 0) printf("whole steps %.4f\n", av[8] / na);
+            if (WHOLE > 0 || SHEETS > 0) printf("%s %.4f\n", WHOLE > 0 ? "whole steps" : "which sheet", av[8] / na);
             fflush(stdout);
             memset(av, 0, sizeof av), na = 0, tw = 0, tl = now();
         }
@@ -1572,9 +1753,48 @@ static void ready(const char *ckpt)   /* the net built and loaded */
 {
     win w = walloc(1);
     memset(w.u, 0, (size_t)S3);
+    if (w.v) memset(w.v, 0, (size_t)(64 * S3));
     float *sink = xm(4 * (size_t)H3);
     nt fg;
-    nt_step_begin(), nt_out(net(w.u, w.ms, 1, &fg).ph, sink), netload(ckpt), nt_step_end(), free(sink);
+    nt_step_begin(), nt_out(net(w.u, w.v, w.ms, 1, &fg).ph, sink), netload(ckpt), nt_step_end(), free(sink);
+}
+/* the fine views against the pictures at 9.6 um: windows as in training; the means of 4^3 fine voxels should be the picture, at no shift */
+static int cmd_fine(int argc, char **argv)
+{
+    if (argc < 5) return fprintf(stderr, "usage: cube fine LIST DIR WINDOWS [options as check]\n"), 2;
+    int n = atoi(argv[4]), vn = 0;
+    FINE = argv[3], GREY = 0, PERM = 2, HARD = 0, SLO = .85, SHI = 1.2, opts(argc, argv, 5, &vn), noisetab(), load_list(argv[2], 1);
+    win w = walloc(1);
+    uint64_t r = SEED;
+    float *m = xm(4 * (size_t)S3);
+    double tt = 0;
+    int bad = 0;
+    for (int i = 0; i < n; i++) {
+        const int64_t f0 = atomic_load(&NFINE);
+        const double t0 = now();
+        for (int k = 0; make(&w, 1, rn(&r), 1, 1); k++) if (k > 200) die("no windows with papyrus", nullptr);
+        tt += now() - t0;
+        const int64_t N = 4 * S;
+        memset(m, 0, 4 * (size_t)S3);
+        for (int64_t z = 0; z < N; z++) for (int64_t y = 0; y < N; y++) { float *q = m + (z / 4 * S + y / 4) * S; const uint8_t *v = w.v + (z * N + y) * N; for (int64_t x = 0; x < N; x++) q[x / 4] += v[x]; }
+        double best = -2, c0 = 0;
+        int at[3] = {0};
+        for (int d = 0; d < 27; d++) {
+            const int64_t a = d / 9 - 1, b = d / 3 % 3 - 1, c = d % 3 - 1;
+            double k = 0, sx = 0, sy = 0, xx = 0, yy = 0, xy = 0;
+            for (int64_t z = 2; z < S - 2; z++) for (int64_t y = 2; y < S - 2; y++) for (int64_t x = 2; x < S - 2; x++) {
+                const double p = w.u[(z * S + y) * S + x], q = m[((z + a) * S + y + b) * S + x + c] / 64;
+                k++, sx += p, sy += q, xx += p * p, yy += q * q, xy += p * q;
+            }
+            const double cc = (xy - sx * sy / k) / sqrt((xx - sx * sx / k) * (yy - sy * sy / k) + 1e-9);
+            if (d == 13) c0 = cc;
+            if (cc > best) best = cc, at[0] = (int)a, at[1] = (int)b, at[2] = (int)c;
+        }
+        bad += at[0] || at[1] || at[2];   /* (a mirror's own means of 8 voxels and its loss: r .86 to .98) */
+        printf("window %d: %s, r %.4f in place, best %.4f at %d %d %d\n", i, atomic_load(&NFINE) > f0 ? "fine" : "enlarged", c0, best, at[0], at[1], at[2]);
+    }
+    printf("cube fine: %d windows, %d out of place; %.2f s a window\n", n, bad, tt / n);
+    return bad > 0;
 }
 static int cmd_check(int argc, char **argv)
 {
@@ -1622,6 +1842,41 @@ static int cmd_judge(int argc, char **argv)
     row(nullptr, 0, truth ? "truth" : "stored", s, d), row(nullptr, 0, "distance", d, nullptr);
     return 0;
 }
+/* a net's phase on the middle of every box of a list, as cube tiles writes it (its first array alone), read from the box itself: with --fine from its 2.4 um view, which cube tiles does not know */
+static int cmd_middle(int argc, char **argv)
+{
+    if (argc < 5) return fprintf(stderr, "usage: cube middle CKPT LIST OUTDIR [--fine DIR] [options as check]\n"), 2;
+    int vn = 0;
+    netconf(argv[2]);
+    for (int i = 5; i + 1 < argc; i += 2) if (!strcmp(argv[i], "--fine")) { FINE = argv[i + 1]; for (int j = i; j + 2 < argc; j++) argv[j] = argv[j + 2]; argc -= 2; break; }
+    opts(argc, argv, 5, &vn), load_list(argv[3], 1), mkdir(argv[4], 0755), HARD = 0, SLO = SHI = 1;
+    if (FINE) noisetab();
+    ready(argv[2]);
+    const int nb = NB[1];
+    const boxf *all = BL[1];
+    win w = walloc(1);
+    float *ph = xm(4 * (size_t)H3);
+    int16_t *q = xm(2 * (size_t)H3);
+    nt fg;
+    for (int i = 0; i < nb; i++) {
+        double o[3], m = 0;
+        char p[1300];
+        BL[1] = (boxf *)&all[i], NB[1] = 1;
+        for (int a = 0; a < 3; a++) o[a] = (double)((all[i].n[a] - S) / 4 * 2);
+        PLACE = o;
+        const int bad = make(&w, 1, 1, 0, 0);
+        if (bad) printf("no turns in it: %s\n", all[i].path), memset(ph, 0, 4 * (size_t)H3);
+        else nt_step_begin(), nt_out(net(w.u, w.v, w.ms, 1, &fg).ph, ph), nt_step_end();
+        for (int64_t j = 0; j < H3; j++) m += ph[j];
+        m = rint(m / (double)H3);
+        for (int64_t j = 0; j < H3; j++) q[j] = (int16_t)lrintf(fminf(fmaxf(ph[j] - (float)m, -15.9f), 15.9f) * 2048);
+        snprintf(p, sizeof p, "%s/t%07d.bin", argv[4], i);
+        FILE *f = fopen(p, "wb");
+        if (!f || fwrite(q, 2, (size_t)H3, f) != (size_t)H3 || fclose(f)) die("cannot write", p);
+    }
+    printf("cube middle: %d boxes, %lld with a fine view of their own\n", nb, (long long)atomic_load(&NFINE));
+    return 0;
+}
 static int cmd_part(int argc, char **argv)
 {
     if (argc != 3) return fprintf(stderr, "usage: cube part LIST\n"), 2;
@@ -1658,7 +1913,7 @@ static int cmd_field(int argc, char **argv)
             const win *w = &VW[v], *x = &VW[(v + 1) % VN];
             nt fg;
             nt_step_begin();
-            outs o = net(w->u, w->ms, 1, &fg);
+            outs o = net(w->u, w->v, w->ms, 1, &fg);
             nt_out(o.ph, p0), nt_out(o.band, b0), nt_step_end();
             for (int64_t i = 0; i < S3; i++) {
                 const int64_t d[3] = {llabs(2 * (i / (S * S)) + 1 - S), llabs(2 * (i / S % S) + 1 - S), llabs(2 * (i % S) + 1 - S)};
@@ -1666,7 +1921,7 @@ static int cmd_field(int argc, char **argv)
                 const double f = fmin(fmax((double)(far - 2 * R) / (2. * (double)SOFT + 1e-9), 0), 1);   /* --soft: the other box comes in over so many voxels, not at an edge */
                 u[i] = (uint8_t)(w->u[i] + f * ((BLANK ? 0 : x->u[i]) - w->u[i]) + .5);
             }
-            nt_step_begin(), o = net(u, w->ms, 1, &fg), nt_out(o.ph, p1), nt_out(o.band, b1), nt_step_end();
+            nt_step_begin(), o = net(u, nullptr, w->ms, 1, &fg), nt_out(o.ph, p1), nt_out(o.band, b1), nt_step_end();
             double dot = 0, mb = 0, vb = 0;
             int64_t n = 0;
             for (int pass = 0; pass < 2; pass++) for (int64_t a = c - 4; a < c + 4; a++) for (int64_t b = c - 4; b < c + 4; b++) for (int64_t d = c - 4; d < c + 4; d++) {
@@ -1767,7 +2022,7 @@ RESAMPLE(resample_u8, uint8_t, .5f)
 RESAMPLE(resample_f, float, 0)
 enum { WRITERS = 4, SLOTS = 2 * WRITERS, MAXB = 16 };   /* (a writer has slots of its own: SLOTS a multiple of WRITERS) */
 typedef struct { int64_t o[3], g[3], idx; int k; } tile;
-typedef struct { int st, n; tile t[MAXB]; uint8_t *u, *bd, *fg; float ms[2 * MAXB], *ph; } slot;   /* st: 0 free, 1 read, 2 run; n tiles, 0: the end */
+typedef struct { int st, n; tile t[MAXB]; uint8_t *u, *bd, *fg, *v; float ms[2 * MAXB], *ph; } slot;   /* st: 0 free, 1 read, 2 run; n tiles, 0: the end */
 typedef struct {
     pthread_mutex_t mu;
     pthread_cond_t cv;
@@ -1836,6 +2091,13 @@ static int put_file(run *r, const tile *t, const int16_t *q, const uint8_t *b, c
     return rename(tmp, p) != 0;
 }
 static int put(run *r, const tile *t, const int16_t *q, const uint8_t *b, const uint8_t *f) { return put_file(r, t, q, b, f) ? 1 : (trow(r, t), 0); }   /* (bignet's too) */
+/* a net that has a 2.4 um view beside its picture gets the picture itself there, four times as large, as in training for a box without one */
+static void enlarge(const uint8_t *u, uint8_t *out)
+{
+    uint8_t lut[256], *own = xm((size_t)S3 + 64);
+    for (int i = 0; i < 256; i++) lut[i] = (uint8_t)i;
+    memcpy(own, u, (size_t)S3), fineview(own, (int64_t[]){S, S, S}, (int[]){0, 1, 2}, (double[]){-.375, -.375, -.375}, (double[]){.25, .25, .25}, lut, 0, 1, 4 * S, out), free(own);
+}
 static void *reader(void *v)
 {
     run *r = v;
@@ -1859,6 +2121,7 @@ static void *reader(void *v)
         }
         if (fgs <= r->minfg) { r->nskip++; continue; }
         orient_u8(raw, s->u + n * S3, S, t->k, 0);
+        if (FINE) enlarge(s->u + n * S3, s->v + n * 64 * S3);
         s->ms[2 * n] = ms[0], s->ms[2 * n + 1] = ms[1], s->t[n++] = *t, sent++;
         if (n == r->B) s->n = n, set_st(r, s, 1), k = (k + 1) % SLOTS, n = 0;
     }
@@ -1907,7 +2170,7 @@ static void launch(const run *r, slot *s)
     const int k2[3] = {2, 2, 2};
     nt fg;
     nt_step_begin();
-    const outs o = net(s->u, s->ms, r->B, &fg);
+    const outs o = net(s->u, s->v, s->ms, r->B, &fg);
     nt b = nt_sigmoid(o.band), f = nt_cast(nt_gt(nt_avg_pool(fg, k2, k2, nullptr), nt_const(0)), NT_F32);
     if (r->sure) b = nt_mul(b, nt_sigmoid(o.sure));
     nt_out(o.ph, s->ph), nt_out_u8(nt_cast(nt_adds(nt_muls(nt_mul(b, f), 255), .5), NT_U8), s->bd), nt_out_u8(nt_cast(f, NT_U8), s->fg);
@@ -2057,17 +2320,20 @@ static int cmd_tiles(int argc, char **argv)
         netconf(argv[2]);
         if (r.crop) for (int a = 0; a < 3; a++) r.n[a]++;
         {   /* (the net built and loaded at this batch) */
-            uint8_t *u = nt_host_alloc((size_t)(r.B * S3));
+            uint8_t *u = nt_host_alloc((size_t)(r.B * S3)), *fv = FINE ? nt_host_alloc((size_t)(r.B * 64 * S3)) : nullptr;
             float ms[2 * MAXB] = {0}, *sink = xm(4 * (size_t)(r.B * H3));
             nt fg;
             memset(u, 0, (size_t)(r.B * S3));
-            nt_step_begin(), nt_out(net(u, ms, r.B, &fg).ph, sink), netload(argv[2]), nt_step_end(), free(sink), nt_host_free(u);
+            if (fv) memset(fv, 0, (size_t)(r.B * 64 * S3)), noisetab();
+            nt_step_begin(), nt_out(net(u, fv, ms, r.B, &fg).ph, sink), netload(argv[2]), nt_step_end(), free(sink), nt_host_free(u);
+            if (fv) nt_host_free(fv);
         }
         pthread_mutex_init(&r.mu, nullptr), pthread_cond_init(&r.cv, nullptr);
         for (int k = 0; k < SLOTS; k++) {
             slot *s = &r.s[k];
             s->u = nt_host_alloc((size_t)(r.B * S3)), s->ph = nt_host_alloc(4 * (size_t)(r.B * H3)), s->bd = nt_host_alloc((size_t)(r.B * H3)), s->fg = nt_host_alloc((size_t)(r.B * H3));
             memset(s->u, 0, (size_t)(r.B * S3));
+            if (FINE) s->v = nt_host_alloc((size_t)(r.B * 64 * S3)), memset(s->v, 0, (size_t)(r.B * 64 * S3));
         }
         pthread_t rt, wt[WRITERS];
         wjob wj[WRITERS];
@@ -2109,7 +2375,7 @@ static int cmd_mean(int argc, char **argv)
     const float ms[2] = {0};
     float *sink = xm(4 * (size_t)H3);
     nt fg;
-    nt_step_begin(), nt_out(net(u, ms, 1, &fg).ph, sink), nt_step_end(), free(sink);
+    nt_step_begin(), nt_out(net(u, nullptr, ms, 1, &fg).ph, sink), nt_step_end(), free(sink);
     int64_t np = 0;
     double **m = xm(sizeof *m * (size_t)NR), sz = 0, *d = calloc((size_t)k, sizeof *d);
     float **v = xm(sizeof *v * (size_t)(NR * k));
@@ -2153,6 +2419,8 @@ int main(int argc, char **argv)
         if (strcmp(p ? p : "", "f32")) setenv("NWC_STORE_BF16", "5", 0);   /* (maps of 5 MB and more in bf16: 12 % of the step on an RTX 3090, 2.7 GB of maps instead of 4.6; docs/formats.md, the last rule. 0: all in f32 as before) */
         return cmd_train(argc, argv);
     }
+    if (!strcmp(c, "fine")) return cmd_fine(argc, argv);
+    if (!strcmp(c, "middle")) return cmd_middle(argc, argv);
     if (!strcmp(c, "check")) return cmd_check(argc, argv);
     if (!strcmp(c, "judge")) return cmd_judge(argc, argv);
     if (!strcmp(c, "part")) return cmd_part(argc, argv);

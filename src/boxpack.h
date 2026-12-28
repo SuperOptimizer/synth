@@ -44,7 +44,8 @@ static int pk_read(const pk_box *b, const char *nm, const int64_t o[3], const in
         const size_t l = (size_t)(ix[i + 1] - ix[i]);
         if (ix[i + 1] < ix[i] || l > 1 << 26) { bad = 1; break; }
         if (l > cap) { free(c), cap = l + l / 4; if (!(c = malloc(cap))) { bad = 1; break; } }
-        bad = fseeko(f, ix[i], SEEK_SET) || fread(c, 1, l, f) != l || volcomp_decode_typed(c, l, v, (size_t)(PKD * PKD * PKD) * (size_t)w, (volcomp_dtype)a->dt) != VOLCOMP_OK;
+        if (!l) memset(v, 0, (size_t)(PKD * PKD * PKD) * (size_t)w);   /* (a chunk the scan does not hold) */
+        else bad = fseeko(f, ix[i], SEEK_SET) || fread(c, 1, l, f) != l || volcomp_decode_typed(c, l, v, (size_t)(PKD * PKD * PKD) * (size_t)w, (volcomp_dtype)a->dt) != VOLCOMP_OK;
         int64_t lo[3], hi[3];
         for (int k = 0; k < 3; k++) lo[k] = q[k] > o[k] ? q[k] : o[k], hi[k] = q[k] + PKD < o[k] + e[k] ? q[k] + PKD : o[k] + e[k];
         for (int64_t zz = lo[0]; !bad && zz < hi[0]; zz++) for (int64_t yy = lo[1]; yy < hi[1]; yy++)

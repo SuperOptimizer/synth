@@ -191,4 +191,17 @@ if [ -n "${UW:-}" ]; then
   "$UW" join $T/Cj $T/Cn0 $T/Cn160 >> $T/uw.log 2>&1; "$UW" turns $T/umb.txt $T/Cturns $T/Cj0 $T/Cj1 --native 1 --min 0 >> $T/uw.log 2>&1; [ -s $T/Cturns/turns.tsv ] || fail "no surfaces"
   "$P" tools/score.py nodes $T/C $T/umb.txt $T/Cj0 $T/Cj1 | tee $T/nodes.txt; awk '/^whole turns right/ { ok = $4 > .999 } END { exit !ok }' $T/nodes.txt || fail "the true turns do not come back"
 fi
+# 5. --fine: a view four times as fine lies where the picture does, however the window is turned and scaled; one put 12 voxels off is found out; a box without one is enlarged; a net learns with it, and with --sheets
+F=$T/fine; mkdir -p $F/ok $F/off; "$P" -c "
+import numpy as np, sys
+c = np.fromfile('$T/a/ct.u8', 'u1').reshape(128, 128, 128); v = np.zeros((544, 560, 520), 'u1'); v[8:520, 20:532, 4:516] = c.repeat(4, 0).repeat(4, 1).repeat(4, 2); v.tofile('$F/v.u8')"
+out/boxpack fine $F/v.u8 544 560 520 8 20 4 $F/ok/a.fine > /dev/null; out/boxpack fine $F/v.u8 544 560 520 8 32 4 $F/off/a.fine > /dev/null; echo $T/a > $F/l; printf '%s\n%s\n' $T/a $T/b > $F/l2
+out/cube fine $F/l $F/ok 6 --side 64 | tee $F/ok.log | tail -1; grep -c ": fine" $F/ok.log | grep -qx 6 || fail "the fine view is not read"; out/cube fine $F/l $F/off 3 --side 64 > $F/off.log && fail "a view 12 voxels off passes"
+out/cube fine $F/l2 $F/ok 8 --side 64 --seed 3 | grep -q enlarged || fail "a box without a fine view"
+for k in "f --fine $F/ok" "s --sheets 1 --turns 0"; do set -- $k; D=$F/net$1; shift; out/cube train $F/l2 $D --steps 2 --side 64 --w 8 --att 1 --workers 2 --perm 2 --val-n 0 "$@" > $D.log 2>&1 || { tail -3 $D.log; fail "training with $*"; }; done
+grep "which sheet" $F/nets.log | awk '{ ok = $3 > .1 && $3 < 5 } END { exit !ok }' || fail "the loss of sheets"; out/cube middle $F/netf/net.nwc $F/l2 $F/m --fine $F/ok --side 64 | grep "2 boxes, 1 with" || fail "cube middle"
+"$P" -c "import numpy as np; np.fromfile('$T/b/ct.u8', 'u1').reshape(128, 128, 128)[32:96, 32:96, 32:96].tofile('$F/b.u8')"; out/cube tiles $F/netf/net.nwc $F/b.u8 64 64 64 $F/t --side 64 --overlap 0 --minfg 0 > /dev/null
+"$P" -c "
+import numpy as np
+a, b = (np.fromfile(f, '<i2', 32 ** 3) / 2048. for f in ('$F/t/t0000000.bin', '$F/m/t0000001.bin')); d = a - b; d -= np.median(d); print('tiles and middle, enlarged alike:', abs(d).max().round(3)); raise SystemExit(int(abs(d).max() > .2))" || fail "cube tiles of a net with a 2.4 um view"
 echo "tests/cube.sh: ok"

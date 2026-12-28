@@ -205,3 +205,21 @@ than the plain mix of kinds the net knows of a hidden cell; `in its window` the 
 - **It pays** only if A also beats a net from random weights that was given the whole card time of S and A together, on the same 400 boxes, by two errors at .61 mm. That run (NL) is made only if the start helps. v3 labels any box we like, so labels are not
   what we lack, card time is.
 - The saves at 2,500 and 5,000 are told beside it and decide nothing. A null here speaks for this net (12.6 M weights, 9.6 um) and this much teaching, not for a larger one.
+
+## The scan at 2.4 um beside the picture at 9.6 (`--fine`, 28 December 2026)
+
+`cube train .. --fine DIR` gives the net each window twice: at 9.6 um as before, 192^3, and the same ground from the scan itself at 2.4 um, 768^3 (1.84 mm a side). Two steps of 2 bring that down to 9.6 um, 8 and then 16 channels; from there on the net is the old one, and the
+labels are the old ones. DIR/NAME.fine is box NAME's view (`boxpack fine`); a scan of 8 to 9 um has none, its picture is enlarged, so that one net reads both. `cube fine` says how well the views lie on the pictures: 0 of 14 windows out of place on real boxes, r .87 to .99.
+
+- *Time, RTX 5070 Ti, two windows a step:* the small net (12.6 M weights) .07 s at 9.6 um alone, .13 to .19 with the view; a net of 72.9 M .515 s a window alone, .58 with it. So it is not the card that makes 2.4 um dear.
+- *Making the windows is the brake:* a box's view is 1 GB to open (2 s of a core), a window from it half a second. Boxes stay open, 40 in use together, four windows from each, and 24 windows wait ready: .37 s a step became .20 to .24 on 8 cores.
+- *The first run,* from random weights, 1,325 of its 3,112 real boxes with a view of their own, share of pairs over half a turn off at .61 mm on the 34 held-back boxes: 42.5 % after 5,000 windows, 34.4 after 10,000, 29.8 after 15,000. What the view itself gives is not to be seen yet: 34.4 with it, 34.8 with the picture enlarged in its place (9 of the 34 boxes have one).
+- `cube tiles` gives such a net the picture enlarged; it does not read a scan at 2.4 um yet.
+
+## Which cells lie on one sheet, first (`--sheets`, 28 December 2026)
+
+A net that learns turns has to say numbers from its first step on, and one that cannot tell sheet from sheet yet learns a spacing instead ("The nets lay turns down like a ruler"). `--sheets W` asks for less: every cell gets a direction in 16 numbers, and of two cells on sheets' middles, .06 to 1.2 mm apart, the
+directions are to agree if the labels put them on one sheet and to part if not. No number, no order, no hand. With `--turns 0` nothing else about the turns is asked.
+
+**The rule, written before any net of it was read:** W, 5,000 steps of that loss alone from random weights, on the same 400 boxes as the test above, seed 11; B1, B2, 10,000 steps on turns that begin on W, the same windows as N1 and N2 there. Read as there, and with the same thresholds: **it helps** if at 10,000 steps, at .61 mm, B is
+better than N by at least 3 points and by two errors, in both seeds, and at 1.23 mm not worse by more than one; not decided if the error is over 1.5 points and the gain under four of them. **It pays** if B after 5,000 + 5,000 steps beats N after 10,000 by two errors.

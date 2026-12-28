@@ -107,10 +107,59 @@ static int unpack(const char *file, const char *dir)
     }
     return free(n3), 0;
 }
+typedef struct { const char *nm; const void *v; int dt, bytes; const int64_t *n; double q; } arr_;
+static void write_(const char *out, const char *txt, size_t len, const arr_ *A, int na, int th)
+{
+    char tmp[1200];
+    snprintf(tmp, sizeof tmp, "%s.tmp", out);
+    FILE *f = fopen(tmp, "wb");
+    if (!f) die("cannot write", tmp);
+    const int64_t hd[2] = {(int64_t)len, na};
+    pk_arr P[12] = {0};
+    fwrite("synbox1", 1, 8, f), fwrite(hd, 8, 2, f), fwrite(txt, 1, len, f);
+    int64_t at = 24 + (int64_t)len + (int64_t)sizeof *P * na;
+    const double t0 = now();
+    if (fseeko(f, at, SEEK_SET)) die("cannot write", tmp);
+    for (int k = 0; k < na; k++) {
+        job j = {.v = A[k].v, .bytes = A[k].bytes, .dt = A[k].dt, .n = {A[k].n[0], A[k].n[1], A[k].n[2]}, .q = (float)A[k].q};
+        snprintf(P[k].nm, 8, "%s", A[k].nm), P[k].dt = j.dt, P[k].bytes = j.bytes, memcpy(P[k].n, j.n, 24);
+        const int64_t nc = pk_chunks(&P[k]);
+        j.c = xm(sizeof *j.c * (size_t)nc), j.l = xm(sizeof *j.l * (size_t)nc);
+        pthread_t t[64];
+        for (int i = 0; i < th; i++) pthread_create(&t[i], nullptr, enc, &j);
+        for (int i = 0; i < th; i++) pthread_join(t[i], nullptr);
+        if (atomic_load(&j.bad)) die("cannot pack", A[k].nm);
+        int64_t *ix = xm(8 * (size_t)(nc + 1)), sum = 0;
+        ix[0] = at + 8 * (nc + 1), P[k].index = at;
+        for (int64_t i = 0; i < nc; i++) ix[i + 1] = ix[i] + (int64_t)j.l[i], sum += (int64_t)j.l[i];
+        fwrite(ix, 8, (size_t)(nc + 1), f);
+        for (int64_t i = 0; i < nc; i++) fwrite(j.c[i], 1, j.l[i], f), free(j.c[i]);
+        at = ix[nc], printf("%-5s %8.2f MB, 1 : %.1f\n", A[k].nm, (double)sum / 1e6, (double)(j.n[0] * j.n[1] * j.n[2] * j.bytes) / (double)sum), free(ix), free(j.c), free(j.l);
+    }
+    if (fseeko(f, 24 + (int64_t)len, SEEK_SET) || fwrite(P, sizeof *P, (size_t)na, f) != (size_t)na || ferror(f) || fclose(f)) die("cannot write", tmp);
+    remove(out);
+    if (rename(tmp, out)) die("cannot write", out);
+    printf("%s: %.1f MB in %.1f s\n", out, (double)at / 1e6, now() - t0);
+}
+/* the scan of a box at four times its resolution (cube train --fine): a raw u8 crop of it, and where the box's first corner lies in that */
+static int finepack(char **a)
+{
+    int64_t n[3], o[3];
+    for (int i = 0; i < 3; i++) n[i] = atoll(a[1 + i]), o[i] = atoll(a[4 + i]);
+    const size_t c = (size_t)(n[0] * n[1] * n[2]);
+    uint8_t *v = xm(c);
+    FILE *f = fopen(a[0], "rb");
+    if (!f || fread(v, 1, c, f) != c || fclose(f)) die("cannot read all of", a[0]);
+    char t[200];
+    snprintf(t, sizeof t, "off %lld %lld %lld\n", (long long)o[0], (long long)o[1], (long long)o[2]);
+    write_(a[7], t, strlen(t), &(arr_){"fine", v, VOLCOMP_DTYPE_U8, 1, n, 1}, 1, 8);
+    return free(v), 0;
+}
 int main(int argc, char **argv)
 {
+    if (argc == 10 && !strcmp(argv[1], "fine")) return finepack(argv + 2);
     if (argc == 4 && !strcmp(argv[1], "open")) return unpack(argv[2], argv[3]);
-    if (argc < 3 || (!strcmp(argv[1], "test") && argc < 4)) return fprintf(stderr, "usage: boxpack BOX OUT.syn [--q 2] [--threads 8] | test BOX FILE.syn | open FILE.syn BOX\n"), 2;
+    if (argc < 3 || (!strcmp(argv[1], "test") && argc < 4)) return fprintf(stderr, "usage: boxpack BOX OUT.syn [--q 2] [--threads 8] | test BOX FILE.syn | open FILE.syn BOX | fine RAW NZ NY NX Z Y X OUT.fine\n"), 2;
     const int test = !strcmp(argv[1], "test");
     const char *dir = argv[1 + test], *out = argv[2 + test];
     double q = 2;
@@ -126,7 +175,7 @@ int main(int argc, char **argv)
     uint8_t *ct = readall(dir, "ct.u8", V), *m = readall(dir, "m.u8", C), *see = readall(dir, "see.u8", C), *n3 = real ? nullptr : readall(dir, "n.i8", 3 * C), *n[3] = {0}, *wd = h.wn ? readall(dir, "wide.u8", W) : nullptr;
     for (int a = 0; a < 3 && !real; a++) { n[a] = xm(C); for (size_t i = 0; i < C; i++) n[a][i] = n3[3 * i + (size_t)a] ^ 128; }
     const int64_t w3[3] = {h.wn, h.wn, h.wn};
-    struct { const char *nm; const void *v; int dt, bytes; const int64_t *n; double q; } A[] = {{"ct", ct, VOLCOMP_DTYPE_U8, 1, h.n, q}, {"ph", ph, VOLCOMP_DTYPE_I16, 2, h.c, 0}, {"m", m, VOLCOMP_DTYPE_U8, 1, h.c, 0}, {"see", see, VOLCOMP_DTYPE_U8, 1, h.c, 0},
+    const arr_ A[] = {{"ct", ct, VOLCOMP_DTYPE_U8, 1, h.n, q}, {"ph", ph, VOLCOMP_DTYPE_I16, 2, h.c, 0}, {"m", m, VOLCOMP_DTYPE_U8, 1, h.c, 0}, {"see", see, VOLCOMP_DTYPE_U8, 1, h.c, 0},
         {"n0", n[0], VOLCOMP_DTYPE_U8, 1, h.c, q == 0 ? 0 : 1}, {"n1", n[1], VOLCOMP_DTYPE_U8, 1, h.c, q == 0 ? 0 : 1}, {"n2", n[2], VOLCOMP_DTYPE_U8, 1, h.c, q == 0 ? 0 : 1}, {"wide", wd, VOLCOMP_DTYPE_U8, 1, w3, q}};
     const int na = real ? 4 : 7 + (wd != nullptr);
     if (test) {
@@ -155,35 +204,6 @@ int main(int argc, char **argv)
         }
         return 0;
     }
-    char tmp[1200];
-    snprintf(tmp, sizeof tmp, "%s.tmp", out);
-    FILE *f = fopen(tmp, "wb");
-    if (!f) die("cannot write", tmp);
-    const int64_t hd[2] = {(int64_t)h.len, na};
-    pk_arr P[12] = {0};
-    fwrite("synbox1", 1, 8, f), fwrite(hd, 8, 2, f), fwrite(h.txt, 1, h.len, f);
-    int64_t at = 24 + (int64_t)h.len + (int64_t)sizeof *P * na;
-    const double t0 = now();
-    if (fseeko(f, at, SEEK_SET)) die("cannot write", tmp);
-    for (int k = 0; k < na; k++) {
-        job j = {.v = A[k].v, .bytes = A[k].bytes, .dt = A[k].dt, .n = {A[k].n[0], A[k].n[1], A[k].n[2]}, .q = (float)A[k].q};
-        snprintf(P[k].nm, 8, "%s", A[k].nm), P[k].dt = j.dt, P[k].bytes = j.bytes, memcpy(P[k].n, j.n, 24);
-        const int64_t nc = pk_chunks(&P[k]);
-        j.c = xm(sizeof *j.c * (size_t)nc), j.l = xm(sizeof *j.l * (size_t)nc);
-        pthread_t t[64];
-        for (int i = 0; i < th; i++) pthread_create(&t[i], nullptr, enc, &j);
-        for (int i = 0; i < th; i++) pthread_join(t[i], nullptr);
-        if (atomic_load(&j.bad)) die("cannot pack", A[k].nm);
-        int64_t *ix = xm(8 * (size_t)(nc + 1)), sum = 0;
-        ix[0] = at + 8 * (nc + 1), P[k].index = at;
-        for (int64_t i = 0; i < nc; i++) ix[i + 1] = ix[i] + (int64_t)j.l[i], sum += (int64_t)j.l[i];
-        fwrite(ix, 8, (size_t)(nc + 1), f);
-        for (int64_t i = 0; i < nc; i++) fwrite(j.c[i], 1, j.l[i], f), free(j.c[i]);
-        at = ix[nc], printf("%-5s %8.2f MB, 1 : %.1f\n", A[k].nm, (double)sum / 1e6, (double)(j.n[0] * j.n[1] * j.n[2] * j.bytes) / (double)sum), free(ix), free(j.c), free(j.l);
-    }
-    if (fseeko(f, 24 + (int64_t)h.len, SEEK_SET) || fwrite(P, sizeof *P, (size_t)na, f) != (size_t)na || ferror(f) || fclose(f)) die("cannot write", tmp);
-    remove(out);
-    if (rename(tmp, out)) die("cannot write", out);
-    printf("%s: %.1f MB in %.1f s\n", out, (double)at / 1e6, now() - t0);
+    write_(out, h.txt, h.len, A, na, th);
     return 0;
 }
