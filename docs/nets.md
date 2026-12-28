@@ -266,3 +266,13 @@ net of the same card time. *The first stage once more:* W, `--sheets 1 --turns 0
 **An arm more, added 28 December, 09:50 UTC, before it or any of the others had been read at its end: M, `--opt muon`** (asked for by the user). Z0's net, list, seed, windows and schedule, the matrices by Muon at .01, norms, offsets and the answers' last layers by AdamW at 2e-4, Z0's rate. Muon takes a step of one length in every
 direction a matrix's gradient has, however weak it is; the settings are those the user's older 3D nets were trained with (github.com/SuperOptimizer/ufsm, DESIGN.md: .01 the best of three rates there from random weights, F1 .30 for AdamW's .20 after 6,000 steps, one seed each, another task). Nothing else is taken from there.
 Before it: the eight boxes once more, to see that it learns at all and what a step costs; .003 if .01 is not steady. M is read against Z0 by the rule above and runs before Z2; if it wins, Z2 and the arms of the first stage go by Muon too.
+
+*The eight boxes* (random weights, 5,000 windows, turned and scaled, one seed): 28.7 % over half a turn off at .61 mm by AdamW at 2e-4, 15.7 by Muon at .01, which ran steadily.
+
+*Two things more, written at 10:05 UTC, before M, Z0 or Z1 had been read at their ends:*
+
+- **Muon, or only the larger step?** AdamW's rate had never been compared on this net (4e-4 on drawn boxes, 2e-4 on real ones, never side by side). So the same eight boxes by AdamW at 6e-4 and at 1e-3. If one of them comes to 22.2 % or less, half of the way to Muon's 15.7, nothing is called a win of Muon's and AdamW's rate is
+  looked into first.
+- **At equal card time too:** a step's time is taken with the card to itself, and M has to win by the same rule at its saves nearest to the card time of Z0's 30, 35 and 40 thousand steps, as well as at equal windows. Z2 is held against the small net in the same way.
+
+The optimiser that wins trains Z2, the arms of the first stage and both nets of the comparison with the scroll's middle.
