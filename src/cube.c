@@ -725,10 +725,12 @@ static int make(win *w, int q, uint64_t seed, int aug, double conv)
     char cn[24] = "ct.u8";
     uint64_t rb = seed ^ 0x626c7572ull;   /* (numbers of its own: the rest of the window stays as it is without --blurred) */
     if (aug && BLUR > 0 && !b->scr && held < 0 && rn(&rb) & 1) snprintf(cn, sizeof cn, "ct.%d.u8", 1 + (int)(rn(&rb) % (uint64_t)BLUR));
-    rdbox(b, cn, 1, b->n, lo, ec, ct), rdbox(b, "m.u8", 1, nh, lh, eh, mk), rdbox(b, "see.u8", 1, nh, lh, eh, see);
-    if (b->real) rdreal(b, nh, lh, eh, ph, T, nv); else rdbox(b, "ph.f32", 4, nh, lh, eh, ph), rdbox(b, "T.f32", 4, nh, lh, eh, T), rdbox(b, "n.i8", 3, nh, lh, eh, nv);
+    const int bare = SELF && !wp && !(aug == 1 && NEAR > 0);   /* --self looks at no label, and they are most of the work */
+    rdbox(b, cn, 1, b->n, lo, ec, ct);
+    if (!bare) rdbox(b, "m.u8", 1, nh, lh, eh, mk), rdbox(b, "see.u8", 1, nh, lh, eh, see);
+    if (bare) ; else if (b->real) rdreal(b, nh, lh, eh, ph, T, nv); else rdbox(b, "ph.f32", 4, nh, lh, eh, ph), rdbox(b, "T.f32", 4, nh, lh, eh, T), rdbox(b, "n.i8", 3, nh, lh, eh, nv);
     pool_give(held);
-    int rc = runon(ph, T, eh);
+    int rc = bare ? 0 : runon(ph, T, eh);
     int64_t np = 0;
     if (!rc) {
         /* window cell i of its axis a -> the box's voxel along pm[a] */
@@ -811,6 +813,12 @@ static int make(win *w, int q, uint64_t seed, int aug, double conv)
         }
         for (int a = 0; a < 3; a++) free(ix[a]), free(fx[a]);
         free(row);
+        if (bare) {   /* papyrus or no papyrus: half of the window scanned ground */
+            int64_t v = 0;
+            for (int64_t i = 0; i < S3; i++) v += w->u[i] > 0;
+            memset(w->pap, 0, (size_t)H3), stats(w->u, S3, w->ms), np = v >= S3 / 2 ? H3 : 0;
+            goto drawn;
+        }
         part pt;
         const int some = aug == 1 && NEAR > 0 && choose(&pt, seed, q, conv);
         int64_t in = 0;
@@ -886,6 +894,7 @@ static int make(win *w, int q, uint64_t seed, int aug, double conv)
         stats(w->u, S3, w->ms);
         if (some) np = np * (H3 / 20 + 1) / (in / 20 + 1);
     }
+drawn:
     free(ct), free(mk), free(see), free(nv), free(ph), free(T), free(uv), free(dp);
     return rc || np < H3 / 20;   /* (the axis inside, or nearly empty: draw again) */
 }
