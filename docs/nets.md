@@ -235,6 +235,10 @@ labels are the old ones. DIR/NAME.fine is box NAME's view (`boxpack fine`); a sc
   read through it looked as if the 2.4 um scan hurt it (34.5 % wrong on boxes it had learnt from, 19.5 once mended). `cube fine` now looks at such a window too. Readings of whole boxes at 2.4 um made in those two hours are void.
 - `cube tiles` gives such a net the picture enlarged; it does not read a scan at 2.4 um yet.
 - *A net can begin at 9.6 um and get the view later:* `cube grow OUT.nwc CKPT` gives a net that has learnt without it the three new layers, joined by weights of 0. It answers as before to the last bit until it is taught on with `--from OUT.nwc --fine DIR`. A window at 9.6 um alone costs less than half as much.
+- *What the view costs* (a step's work on the card, two windows, a laptop's RTX 5080, each kernel's fastest run): 105 ms without it, 229 with it. Of the 124 ms more, 48 are the one 3^3 conv at 4.8 um, 384^3 cells of 8 numbers, forward and backward, and about as much the normalising and the activation of the maps at 4.8 and 9.6 um; joining it to the net is some 10.
+  Without normalising at 4.8 um it is 110 more, at 4.8 and 9.6 um 91. **`--fine-lean 1`** goes from 4^3 voxels to 16 numbers in one step, with no conv at 4.8 um and no normalising before 19.2 um: 36 more, a third.
+- **A pair to come, its rules written on 28 December, 15:35 UTC, before a step of it:** Z0's last save (below, 80,000 windows at 9.6 um), grown both ways, 10,000 steps more each, the rate from 2e-4 down to nothing; beside them the same net taught on without the view, the same windows. The lean view replaces the other unless it is worse by more than two paired errors at .61 mm on the
+  unseen boxes that have a view of their own (16 boxes of 4 scrolls: a weak judge) or on the judge at 2.4 um (40 boxes, all with one). The view is worth its time if the better of the two beats the net without it by two paired errors on either and is not worse on the other.
 
 ## The scroll's middle as a hint (`--centre`, 28 December 2026)
 

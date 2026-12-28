@@ -5,7 +5,7 @@
         [--minutes M: stop and save after so long; the same command goes on] [--keep 0|1: the running mean at every --save stays, net-STEP.nwc] [--cache 0: GB of packed boxes kept unpacked in memory; 25 MB a box of 256^3] [--fine-keep 22: 2.4 um views in memory at once, 1.1 GB each] [--ahead 16: steps whose windows are drawn beforehand; fewer take less memory and change nothing else] [--warmup 200] [--from CKPT: the first step begins on this net's weights (same sizes) and a new optimiser, not on random ones]
         [--same 1: pairs 32 and 80 voxels apart in one sheet count so many times as much] [--qroot 0|1: the normals' error by its root] [--part 0: the share of windows drawn where the picture's grain leaves the sheet]
         [--scale .8,1.25] [--hard .5] [--touch 2] [--gap .2] [--circ .2] [--perm 1] [--flip 1] [--grey 1] [--val-n 16] [--val-every 1000] [--save 1000] [--workers 4] [--seed 1] [--fixed N: the same N windows for ever]
-        [--fine DIR: the net reads each window from the scan at 2.4 um too, [(4 side)^3], from DIR/NAME.fine; a box without one is enlarged] [--sheets 0: a loss on which cells lie on one sheet and which do not, no turns asked for] [--turns 1: the weight of the loss on turns]
+        [--fine DIR: the net reads each window from the scan at 2.4 um too, [(4 side)^3], from DIR/NAME.fine; a box without one is enlarged] [--fine-lean 0: 1 takes that view to 9.6 um in one step, 4^3 voxels to 16 numbers, for a third of what it costs] [--sheets 0: a loss on which cells lie on one sheet and which do not, no turns asked for] [--turns 1: the weight of the loss on turns]
         [--phase 0: a second answer, how far from one sheet's middle to the next each cell lies]
         [--opt adamw|muon: the matrices by Muon at --lr (.01, say: its step has one length whatever the gradient's), the norms, offsets and answers' last layers by AdamW at --alr 2e-4]
         [--centre FILE: the net is told where the scroll's middle lies. FILE: lines `SCROLL/VOLUME.zarr UM Z Y X`, places on that middle in voxels of level 0; `-`: only what a drawn box says of itself (`axis` in box.txt)]
@@ -23,7 +23,7 @@
      cube field CKPT LIST [--val-n 4] [--blank 1] how far it sees: what changes in the middle when all beyond a distance is another box's (blank: nothing), and what the next sheet costs then
      cube dump LIST OUT [N]                       windows as training sees them
      cube leak LIST --side N --self N [--fine DIR] does a --self student see anything of what is hidden from it? Exit 0: not one bit
-     cube grow OUT.nwc CKPT                       a net of the 9.6 um picture alone gets the maps for --fine: they come in by weights of 0, so it answers as before until it is taught on (train --from OUT.nwc --fine DIR). net.txt is written beside it
+     cube grow OUT.nwc CKPT [--fine-lean 1]       a net of the 9.6 um picture alone gets the maps for --fine: they come in by weights of 0, so it answers as before until it is taught on (train --from OUT.nwc --fine DIR). net.txt is written beside it
      cube mean OUT.nwc CKPT CKPT ..               a net whose weights are the plain mean of the others' (saves of one run, same sizes; net.txt is written beside it), and how far each lies from it
      cube tiles CKPT SRC NZ NY NX OUTDIR [--org Z,Y,X] [--side 192] [--overlap 38] [--shift Z,Y,X] [--batch 1] [--tta LIST] [--minfg .001] [--zt A,B] [--only FILE] [--dry N] [--mag SIDE] [--sure 0|1] [--axis Y0,X0,Y1,X1]
         SRC: a u8 zarr's directory, or a raw u8 file that is the box; the options and the files are those of max's `wsm tiles` (the head of its src/wsm.c). --sure 1: the band times how sure the net is.
@@ -1370,6 +1370,7 @@ static nt far(nt d, const char *in, const char *ou, float unit)
 }
 typedef struct { nt ph, band, sheet, sure, q, way, c, e, cs; } outs;   /* [B][1 or 6][H^3]; band, sheet, sure: logits; way: only with --way. e: with --sheets, [B][16][H^3], a direction for every cell. With --self c alone: the maps at cells of 8 voxels on the way up */
 static double SHEETS, TURNS = 1, PHASE;
+static int FLEAN;   /* --fine-lean 1: the view goes from 2.4 to 9.6 um in one step, 4^3 voxels to 16 numbers, without the 3^3 conv at 4.8 um between */
 /* --fine: from 2.4 to 9.6 um in two strided steps, [B][16][S^3], beside the picture at 9.6 um. v null: that picture enlarged */
 static nt fined(const uint8_t *v, nt u, nt m, int64_t B, const uint8_t *hid)
 {
@@ -1378,6 +1379,7 @@ static nt fined(const uint8_t *v, nt u, nt m, int64_t B, const uint8_t *hid)
     nt x = v ? nt_cast(nt_pixel_unshuffle(nt_input_ref(NT_U8, 5, (int64_t[]){B, 1, N, N, N}, v), two), NT_F32) : nt_pixel_unshuffle(nt_upsample_linear(u, n4, 0), two);
     x = nt_mul(nt_mul(nt_sub(x, cut(m, 1, 0, 1)), cut(m, 1, 1, 2)), nt_cast(nt_gt(x, nt_const(0)), NT_F32));
     if (hid) x = nt_mul(x, nt_sub(nt_const(1), nt_upsample_nearest(nt_cast(nt_input_ref(NT_U8, 5, (int64_t[]){B, 1, c, c, c}, hid), NT_F32), (int[]){16, 16, 16})));   /* (what is hidden is hidden here too) */
+    if (FLEAN) return nt_silu(conv(x, "fine2", 16, 2, 2, 1, .7));   /* (not normalised: the picture comes in with mean 0 and spread 1 over its papyrus) */
     x = nt_silu(gn(conv(x, "fine1", 8, 3, 1, 0, 1), "fine1n"));
     return nt_silu(gn(conv(x, "fine2", 16, 2, 2, 0, 1), "fine2n"));
 }
@@ -1727,7 +1729,7 @@ static void netconf(const char *ckpt)   /* the sizes beside the weights */
     FILE *f = fopen(p, "r");
     if (!f) die("no sizes of the net:", p);
     int fi = 0, ce = 0;
-    while (fgets(l, sizeof l, f)) sscanf(l, "fine %d", &fi), sscanf(l, "centre %d", &ce), sscanf(l, "w %d", &WID), sscanf(l, "att %d", &ATT), sscanf(l, "cell %d", &CELL), sscanf(l, "bridge %d", &BRIDGE), sscanf(l, "way %lf", &WAY), sscanf(l, "phase %lf", &PHASE);
+    while (fgets(l, sizeof l, f)) sscanf(l, "fine %d", &fi), sscanf(l, "finelean %d", &FLEAN), sscanf(l, "centre %d", &ce), sscanf(l, "w %d", &WID), sscanf(l, "att %d", &ATT), sscanf(l, "cell %d", &CELL), sscanf(l, "bridge %d", &BRIDGE), sscanf(l, "way %lf", &WAY), sscanf(l, "phase %lf", &PHASE);
     fclose(f);
     if (ce && !CENTRE) CENTRE = "-";   /* (not told) */
     if (!ce) CENTRE = nullptr, NOCEN = 1;
@@ -1853,7 +1855,7 @@ static int cmd_train(int argc, char **argv)
         const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : nullptr;
         if (!v) die("no value for", a);
         const struct { const char *n; double *d; int64_t *l; int *i; } O[] = {{"--steps", .l = &STEPS}, {"--lr", .d = &lr}, {"--batch", .l = &BATCH}, {"--side", .l = &sd}, {"--w", .i = &WID}, {"--att", .i = &ATT}, {"--cell", .i = &CELL}, {"--bridge", .i = &BRIDGE}, {"--eps", .d = &eps}, {"--way", .d = &WAY}, {"--near", .d = &NEAR}, {"--warp", .d = &WARP}, {"--blurred", .i = &BLUR}, {"--same", .d = &SAME}, {"--qroot", .i = &QROOT}, {"--part", .d = &PART}, {"--real", .i = &RSCAN}, {"--minutes", .d = &mins},
-            {"--warmup", .l = &warm}, {"--hard", .d = &HARD}, {"--touch", .d = &TOUCH}, {"--gap", .d = &GAP}, {"--circ", .d = &CIRC}, {"--whole", .d = &WHOLE}, {"--sheets", .d = &SHEETS}, {"--turns", .d = &TURNS}, {"--phase", .d = &PHASE}, {"--alr", .d = &alr}, {"--perm", .i = &PERM}, {"--flip", .i = &FLIP}, {"--grey", .i = &GREY}, {"--val-n", .i = &VN}, {"--val-every", .l = &ve},
+            {"--warmup", .l = &warm}, {"--hard", .d = &HARD}, {"--touch", .d = &TOUCH}, {"--gap", .d = &GAP}, {"--circ", .d = &CIRC}, {"--whole", .d = &WHOLE}, {"--sheets", .d = &SHEETS}, {"--turns", .d = &TURNS}, {"--phase", .d = &PHASE}, {"--alr", .d = &alr}, {"--perm", .i = &PERM}, {"--fine-lean", .i = &FLEAN}, {"--flip", .i = &FLIP}, {"--grey", .i = &GREY}, {"--val-n", .i = &VN}, {"--val-every", .l = &ve},
             {"--save", .l = &save}, {"--workers", .i = &nw}, {"--fixed", .i = &FIXED}, {"--pool", .i = &NPOOL}, {"--fresh", .i = &FRESH}, {"--round", .i = &ROUND}, {"--wd", .d = &wd}, {"--ema", .d = &ema}, {"--keep", .i = &keep}, {"--cache", .d = &CACHE}, {"--fine-keep", .i = &FKEEP}, {"--ahead", .i = &ahead}, {"--self", .l = &SELF}, {"--kinds", .i = &KINDS}, {"--hide", .d = &HIDE}};
         size_t k = 0;
         for (; k < sizeof O / sizeof *O && strcmp(a, O[k].n); k++) ;
@@ -1881,6 +1883,7 @@ static int cmd_train(int argc, char **argv)
     FILE *f = fopen(p, "w");
     if (!f) die("cannot write", p);
     if (FINE) fprintf(f, "fine 1\n");
+    if (FINE && FLEAN) fprintf(f, "finelean 1\n");
     if (CENTRE) fprintf(f, "centre 1\n");
     fprintf(f, "w %d\natt %d\ncell %d\nbridge %d\nway %g\nnear %g\nwarp %g\nblurred %d\nsame %g\nqroot %d\npart %g\nside %lld\nsteps %lld\ntrained on %d %s: %s\n", WID, ATT, CELL, BRIDGE, WAY, NEAR, WARP, BLUR, SAME, QROOT, PART, (long long)S, (long long)STEPS, NB[0], RSCAN ? "boxes, real scans among them" : "synthetic boxes or scrolls", argv[2]);
     if (PHASE > 0) fprintf(f, "phase %g\n", PHASE);
@@ -2749,7 +2752,8 @@ static void once(void)   /* the net built, so that its parameters are there */
 }
 static int cmd_grow(int argc, char **argv)
 {
-    if (argc != 4) return fprintf(stderr, "usage: cube grow OUT.nwc CKPT\n"), 2;
+    const int lean = argc == 6 && !strcmp(argv[4], "--fine-lean") && !strcmp(argv[5], "1");
+    if (argc != 4 && !lean) return fprintf(stderr, "usage: cube grow OUT.nwc CKPT [--fine-lean 1]\n"), 2;
     const char *const in = argv[3];
     struct stat sb;
     netconf(in);
@@ -2763,7 +2767,7 @@ static int cmd_grow(int argc, char **argv)
         W[j].nm = REG[j].nm, W[j].n = nt_numel(REG[j].p), W[j].v = xm(4 * (size_t)W[j].n), nt_param_get(REG[j].p, W[j].v);
         for (int64_t q = 0; q < W[j].n; q++) if (!isfinite(W[j].v[q])) die("lacks weights:", in);
     }
-    nt_free_all(), NR = 0, FINE = "", once();
+    nt_free_all(), NR = 0, FINE = "", FLEAN = lean, once();
     int same = 0, wide = 0;
     for (int j = 0; j < NR; j++) {
         const nt p = REG[j].p;
@@ -2784,7 +2788,7 @@ static int cmd_grow(int argc, char **argv)
     FILE *f = fopen(q, "r");
     const size_t len = f ? fread(l, 1, sizeof l, f) : 0;
     if (f) fclose(f);
-    if (!(f = fopen(p, "w")) || fprintf(f, "fine 1\n") < 0 || fwrite(l, 1, len, f) != len || fclose(f)) die("cannot write", p);
+    if (!(f = fopen(p, "w")) || fprintf(f, "fine 1\n%s", lean ? "finelean 1\n" : "") < 0 || fwrite(l, 1, len, f) != len || fclose(f)) die("cannot write", p);
     return printf("%s: %d arrays of %s and %d new ones for the view at 2.4 um\n", argv[2], n, in, NR - n), 0;
 }
 
