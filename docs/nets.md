@@ -189,8 +189,8 @@ Side 192, batch 2 took 5.4 GB and .17 s a step on a laptop's RTX 5080 (300 steps
 
 `cube train LIST OUT --side 224 --self 192 --ema .996` learns no label. Out of each window drawn it cuts two of 192^3, each moved by whole cells of 77 um by itself. The teacher, the running mean of the weights, sees the first whole; the net sees the
 second in another look with 65 % of it hidden, in cubes of 154 to 307 um. For every hidden cell it has to name which of 4,096 learnt kinds the teacher makes of that ground (the head of `selfloss()` in src/cube.c). This is iBOT, the part of DINOVOL that
-hides patches, rebuilt here and begun on random weights; no weights of the team's are in it. The way down, the blocks and the first step up are taught; `--from` takes them, and the rest of the new net starts at random. The log's `known`, over 0, says
-how much more than the plain mix of kinds the net knows of a hidden cell. Test: tests/cubeself.sh.
+hides patches, rebuilt here and begun on random weights; no weights of the team's are in it. The way down, the blocks and the first step up are taught; `--from` takes them, and the rest of the new net starts at random. The log's `known`, over 0, says how much more
+than the plain mix of kinds the net knows of a hidden cell; `in its window` the same beyond its own window's mix, which a net that only tells scans apart does not have. Test: tests/cubeself.sh.
 
 **The question.** Does the cube net learn the turns better from such a start than from random weights?
 

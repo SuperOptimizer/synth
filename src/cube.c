@@ -1091,7 +1091,7 @@ typedef struct { nt all, turn, band, sheet, q, sure, way, whole; } losses;
 static double CIRC = .2, WHOLE;
 /* --self: which of KINDS kinds, learnt too, each cell is. The teacher (the running mean A of the weights) says it for the ground it sees whole, its answers shared out evenly among the kinds (three rounds of Sinkhorn's), the student has to say the same of
    that ground where it is hidden from it, and at .3 of the weight where it is only shown in another look. That is iBOT (Zhou et al. 2021) on one pair of windows, as in DINOVOL, without the one answer for a whole window, small windows and anything from
-   labels. turn: the loss at hidden cells, band: at shown ones, sheet: the entropy of the teacher's answers, so the loss there can be; q: how many kinds the student uses (e to the entropy of its mean answer); sure: 1 less the length of its mean vector, squared */
+   labels. turn: the loss at hidden cells, band: at shown ones, sheet: the entropy of the teacher's answers, so the loss there can be; q: how many kinds the student uses (e to the entropy of its mean answer); sure: 1 less the length of its mean vector, squared; whole: the entropy of a window's own mean answer. Less the loss at hidden cells, that is what the student knows of them beyond which kinds of ground its window holds: a net that only tells scans apart has 0 there */
 static nt unit(nt x) { return nt_mul(x, nt_rsqrt(nt_adds(nt_sum(nt_square(x), 2u, 1), 1e-8))); }
 static nt vec(nt c)   /* [B][C][D^3] -> a vector of length 1 a cell */
 {
@@ -1121,6 +1121,8 @@ static losses selfloss(const win *w, int64_t B, nt *A)
     r.turn = nt_div(nt_sum_all(nt_mul(ce, wh)), nh), r.band = nt_div(nt_sum_all(nt_mul(ce, wv)), nv), r.all = nt_add(r.turn, nt_muls(r.band, .3));
     r.sheet = nt_div(nt_neg(nt_sum_all(nt_mul(nt_mul(q, nt_log(nt_adds(q, 1e-12))), wh))), nh);
     r.q = nt_exp(nt_neg(nt_sum_all(nt_mul(pm, nt_log(nt_adds(pm, 1e-12)))))), r.sure = nt_sub(nt_const(1), nt_sum_all(nt_square(mz)));
+    nt w3 = nt_reshape(wh, 3, (int64_t[]){B, M / B, 1}), pw = nt_div(nt_sum(nt_mul(nt_reshape(nt_exp(l), 3, (int64_t[]){B, M / B, KINDS}), w3), 2u, 1), nt_adds(nt_sum(w3, 2u, 1), 1));   /* (a window's own mean answer) */
+    r.whole = nt_muls(nt_neg(nt_sum_all(nt_mul(pw, nt_log(nt_adds(pw, 1e-12))))), 1. / (double)B);
     return r;
 }
 static losses loss(const outs *o, const win *w, int64_t B, const float *circ)   /* circ: the weights of the turns modulo one, and of whole steps */
@@ -1501,7 +1503,7 @@ static int cmd_train(int argc, char **argv)
         for (int i = 0; i < n; i++) nt_assign(A[i], nt_add(A[i], nt_mul(nt_sub(P[i], A[i]), ke)));
         nt_out(L.all, l), nt_out(L.turn, l + 1), nt_out(L.band, l + 2), nt_out(L.sheet, l + 3), nt_out(L.q, l + 4), nt_out(L.sure, l + 5), nt_out(s2, l + 7);
         if (WAY > 0) nt_out(L.way, l + 6);
-        if (WHOLE > 0) nt_out(L.whole, l + 8);
+        if (WHOLE > 0 || SELF) nt_out(L.whole, l + 8);
         /* the card starts on this step and the next one is built and its windows brought up meanwhile: waited for, that was .026 of .174 s on an RTX 5080 Laptop. So a step's losses are in when the next one starts, or here where they are needed */
         nt_step_end_async();
         const int end = s + 1 == STEPS || (mins > 0 && now() - t00 > 60 * mins), check = VN && ((s + 1) % ve == 0 || s + 1 == STEPS);
@@ -1519,7 +1521,7 @@ static int cmd_train(int argc, char **argv)
             printf("cube: arena %.2f GB, parameters %.2f; %d recomputed, %d offloaded; the first step %.1f s, %.1f s since the start\n", (double)mi.arena / 1e9, (double)mi.params / 1e9, mi.recompute, mi.offload, now() - t0, now() - t00), fflush(stdout), tl = now(), tw = 0;
         }
         if ((s + 1) % 50 == 0 || end) {
-            fflush(lf), (SELF ? printf("step %lld loss %.4f: hidden %.4f shown %.4f teacher's entropy %.4f kinds in use %.1f spread %.4f known %.4f | %.3f s a step (waits %.3f)\n", (long long)s + 1, av[0] / na, av[1] / na, av[2] / na, av[3] / na, av[4] / na, av[5] / na, log(av[4] / na) - av[1] / na, (now() - tl) / na, tw / na) : printf("step %lld loss %.4f: turns %.4f band %.4f sheet %.4f Q %.4f sure %.4f | %.3f s a step (waits %.3f)\n", (long long)s + 1, av[0] / na, av[1] / na, av[2] / na, av[3] / na, av[4] / na, av[5] / na, (now() - tl) / na, tw / na));
+            fflush(lf), (SELF ? printf("step %lld loss %.4f: hidden %.4f shown %.4f teacher's entropy %.4f kinds in use %.1f spread %.4f known %.4f in its window %.4f | %.3f s a step (waits %.3f)\n", (long long)s + 1, av[0] / na, av[1] / na, av[2] / na, av[3] / na, av[4] / na, av[5] / na, log(av[4] / na) - av[1] / na, (av[8] - av[1]) / na, (now() - tl) / na, tw / na) : printf("step %lld loss %.4f: turns %.4f band %.4f sheet %.4f Q %.4f sure %.4f | %.3f s a step (waits %.3f)\n", (long long)s + 1, av[0] / na, av[1] / na, av[2] / na, av[3] / na, av[4] / na, av[5] / na, (now() - tl) / na, tw / na));
             if (WAY > 0) printf("way %.4f\n", av[6] / na);
             if (WHOLE > 0) printf("whole steps %.4f\n", av[8] / na);
             fflush(stdout);

@@ -27,7 +27,7 @@ P
 #    (Not the loss less the teacher's entropy: the teacher sharpens as it goes, so that grows in a sound run)
 Q="--side 64 --self 48 --w 8 --att 2 --bridge 1 --kinds 64 --batch 1 --lr 1e-3 --warmup 20 --ema .98 --workers 4 --save 100 --keep 1"
 out/cube train $T/l $T/n --steps 250 $Q > $T/n.log 2>&1 || { tail -3 $T/n.log; fail train; }
-awk '/^step/ { for (i = 1; i < NF; i++) { if ($i == "known") h[++n] = $(i + 1); if ($i == "use") k = $(i + 1); if ($i == "spread") s = $(i + 1) } } END { printf "known of a hidden cell: %.3f nats at step 50, %.3f at the end; %s of 64 kinds in use, spread %s\n", h[1], h[n], k, s; exit !(h[n] > .25 && h[n] > h[1] + .2 && k > 16 && s > .1) }' $T/n.log || { grep ^step $T/n.log; fail "it does not learn, or runs together"; }
+awk '/^step/ { for (i = 1; i < NF; i++) { if ($i == "known") h[++n] = $(i + 1); if ($i == "window") v = $(i + 1); if ($i == "use") k = $(i + 1); if ($i == "spread") s = $(i + 1) } } END { printf "known of a hidden cell: %.3f nats at step 50, %.3f at the end, %.3f of it beyond its own window'"'"'s mix; %s of 64 kinds in use, spread %s\n", h[1], h[n], v, k, s; exit !(h[n] > .25 && h[n] > h[1] + .2 && v > .15 && k > 16 && s > .1) }' $T/n.log || { grep ^step $T/n.log; fail "it does not learn, or runs together"; }
 ls $T/n | tr "\n" " "; [ -s $T/n/net-000100.nwc ] && [ -s $T/n/net-000200.nwc ] || fail "--keep"; echo
 # 3. a net that learns the turns begins on it: the taught part is taken, the rest its own start; a file with nothing of its own is refused
 M="--steps 2 --side 64 --att 2 --bridge 1 --val-n 0 --lr 1e-9"
