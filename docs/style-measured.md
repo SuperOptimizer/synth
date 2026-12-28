@@ -225,6 +225,32 @@ The strength of both is right. Along the fibres ours fades too soon because the 
 
 The round black dots are gone and two of the four places look nearer to real, but the wood is too even. Six dials were then tried on the five looks to give the fine detail its strength back: `fuzz` does, and takes the way along the fibres with it (.33 to .19 at 36 um); `streak`, `press_way`, `fibres`, `plies` and `press_bright` hardly change it. **So the strength of our fine detail comes from hollows real papyrus does not have; what gives real papyrus the same strength is not drawn yet.** No critic was trained on it, and the renderer on main does not have it.
 
+*Lines in solid wood, and how gaps end* (28 December 2026). 45 um and more from any air; 13 looks, 55 real boxes and 52 of ours. A line is a peak or trough of .06 of the step from air to papyrus. The unit is the spread between real scrolls (1.48 times the middle deviation). Off by over 1.5 of it and over 3 errors:
+
+| | real | ours | spreads | errors |
+|---|---|---|---|---|
+| dark lines followed along the fibres, round plies, um | 130 | 113 | 2.1 | 3.2 |
+| the same, upright plies | 140 | 113 | 1.6 | 4.8 |
+| strong bright lines side by side, upright plies, a mm | 5.0 | 4.4 | 2.0 | 3.7 |
+| depth of the valley 18 um past a gap's tip | .30 | .26 | 1.9 | 3.4 |
+| all in one way, round plies | .24 | .19 | 1.6 | 3.2 |
+| width of bright lines, round plies, um | 20.4 | 22.6 | 1.6 | 8.6 |
+
+Bright lines are followed for 173 and 183 um in real, 146 in ours (2.6 and 2.7 errors). Inside the spread: the lines' contrast and spacing (ours 10 % sparser), dark against bright, the number of thin gaps (17 and 21 a mm2 under 25 um), their length against their width (3.3 and 3.0), the unevenness of their rims (4.0 and 3.6 um). The ruler follows noise for some 120 um, so only what goes over that tells of length. Some 60 figures were read; one alone at 3 errors is weak.
+
+*Tried, not enough: hairline partings* (28 December 2026). On top of the floor and the longer lumps, wood leans to the bright and lacks strong dark lines. Thin cracks inside a ply were drawn, along its fibres, .25 to .4 mm long, 30 to 60 um wide, open 4 to 10 um, and slits that run on past their rim. No label changes by a byte. At the best number, .6 of the places, on the nine looks the number was taken from:
+
+| | real | floor and long lumps | with partings | allowed |
+|---|---|---|---|---|
+| lean in round plies, spreads off (in the layer; across) | | +4.4; +2.8 | +3.5; +2.6 | 1.5 |
+| strong dark lines, upright plies, spreads off | | -4.5; -2.6 | -3.8; -2.5 | 1.5 |
+| valley 36 um past a gap's tip, spreads off | | -1.9 | -.8 | 1.5 |
+| dark half of the fine detail, mean square x 1000 | 12.2 | 7.5 | 8.5 | 9.2 |
+
+A crack that thin is less than a voxel wide and hardly shows. No fresh place was drawn, no critic trained, and the renderer on main has neither. The likelier cause of the lean is the floor itself: it draws the dark half of the grain together, where real papyrus keeps dark grain that stops short of air.
+
+*What the fine detail lacks* (nine looks, mean square x 1000): real 33.4, ours on main 28.8, with floor and long lumps 19.2. Two thirds of what the latter lacks is on the bright side, and most of that is missing on main too. The critic hardly goes by it (docs/critic.md), so it is left.
+
 ### Report card: set U against real boxes (27 December 2026)
 
 `tools/measure.py REAL.json OURS.json --compare`: 256^3 of 9.6 um (real: 7.9 to 9.6), places by chance on both sides, two boxes a look, three of a few. Of 85 figures 80 have our middle inside the range of the real boxes; the others are `a4`, `g2_10`, `g3_10`, `bz_50`, `touch_len`.
