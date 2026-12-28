@@ -16,12 +16,13 @@ for q in "a one" "b two"; do k=${q% *} s=${q#* }; mkdir -p "$T/d/${s}_r6" "$T/d/
 printf 'rank\tscroll\tvolume\tlevel\tum\tstyle\n' > "$T/list.tsv"
 for r in 1 6; do printf "$r\tA\t1-9.362um-1.2m-113keV-masked.zarr\t0\t9.362\tone\n$r\tB\t2-8.640um-1.2m-116keV-masked.zarr\t0\t8.64\ttwo\n" >> "$T/list.tsv"; done
 printf '%s\n%s two\n' "$T/w/one_s1_0" "$T/w/two_s1_0" > "$T/drawn"
-rm -f "$T/r/state.nwc" "$T/r/painter.net" "$T/r/store.u8" "$T/r0/state.nwc" "$T/wild/state.nwc"
+rm -f "$T/r/critics.nwc" "$T/r/state.nwc" "$T/r/painter.net" "$T/r/store.u8" "$T/r0/state.nwc" "$T/wild/state.nwc"
 re="$P refine --drawn $T/drawn --list $T/list.tsv --data $T/d --ranks 6-9 --batch 1 --patch 64 --width 8 --alone 2 --extra 1 --store 4 --say 1 --gauge 2"
 $re --out "$T/r0" --steps 1 --alone 9 > "$T/r0.log"; "$P" "$T/w/one_s1_0" "$T/same" --net "$T/r0/painter.net" --style one > "$T/use0.log"
+e=0; $re --out "$T/r" --teach 3 --batch 2 --seconds 0 > "$T/teach.log" || e=$?; [ $e = 3 ]; $re --out "$T/r" --teach 3 --batch 2 >> "$T/teach.log"; grep -q 'the critics go on from step 1' "$T/teach.log"; [ "$(grep -c . "$T/r/teach.tsv")" = 3 ]; [ ! -e "$T/r/state.nwc" ]
 e=0; $re --out "$T/r" --steps 4 --seconds 0 > "$T/re.log" || e=$?; [ $e = 3 ]; $re --out "$T/r" --steps 4 >> "$T/re.log"
-grep -q '^2 boxes' "$T/re.log"; grep -q 'going on from step 1, 1 pairs in the store' "$T/re.log"; awk -F'\t' 'NR > 1 && !/^#/ { n++; if ($2 > 0 && $4 > 0) c++; if ($14 > 0) e++; if ($10 > 0) r++ } END { exit !(n == 4 && c >= 3 && e >= 3 && r >= 2) }' "$T/r/loss.tsv"
-ok "it trains with both critics and the store, stops with code 3, goes on where it stopped with its store, and reads only the ranks asked for"
+grep -q '^2 boxes' "$T/re.log"; grep -q 'the critics have learned the drawing for 3 steps' "$T/re.log"; grep -q 'going on from step 1, 1 pairs in the store' "$T/re.log"; awk -F'\t' 'NR > 1 && !/^#/ { n++; if ($2 > 0 && $4 > 0) c++; if ($14 > 0) e++; if ($10 > 0) r++ } END { exit !(n == 4 && c >= 3 && e >= 3 && r >= 2) }' "$T/r/loss.tsv"
+ok "the critics learn first, alone; it trains with both critics and the store, stops with code 3, goes on where it stopped with its store, and reads only the ranks asked for"
 $re --out "$T/wild" --steps 5 --lr .6 --push 20 --keep 0 > "$T/wild.log"
 "$P" "$T/w/one_s1_0" "$T/wide" --net "$T/wild/painter.net" --style one > "$T/use.log"; printf '%s %s two 5\n' "$T/w/two_s1_0" "$T/wide2" > "$T/jobs"; "$P" many "$T/jobs" --net "$T/wild/painter.net" >> "$T/use.log"
 "$PY" - "$T" <<'X'

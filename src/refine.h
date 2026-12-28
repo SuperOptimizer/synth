@@ -1,6 +1,6 @@
 /* refine.h: a net that changes our drawing a little, taught by two critics (docs/critic.md, "The refiner"). Part of paint.c.
 
-     paint refine --drawn LIST --list data/painter.tsv --data DIR --out DIR --ranks 6-9 [--steps 10000 --batch 3 --patch 96 --width 32 --lr 2e-4 --clr 5e-4 --push 1 --keep 1 --bound .7 --hp 3 --lp 1.6 --alone 300 --extra 2 --store 128 --save 500 --say 50 --seconds S]
+     paint refine --drawn LIST --list data/painter.tsv --data DIR --out DIR --ranks 6-9 [--steps 10000 --batch 3 --patch 96 --width 32 --lr 2e-4 --clr 5e-4 --push 1 --keep 1 --bound .7 --hp 3 --lp 1.6 --alone 300 --teach N --extra 2 --store 128 --save 500 --say 50 --seconds S]
      paint many JOBS.txt --net DIR/painter.net      as for a painter: the net's file says which of the two it is
 
    The painter draws a box anew from noise; the refiner is given the drawing itself, the turn, noise and the look, and answers in one pass with what is to be added to it:
@@ -80,6 +80,58 @@ static nt critics_loss(nt y, nt yl, nt n, nt W, double brake, nt_opt *oc, nt gc[
     CK = 0;
     return all;
 }
+/* --teach N: the two critics alone, the drawing as it is against real, N steps, as the judges' critics are taught (beta .9, decay .02, no brake; take --batch 16 --patch 64, --clr 1e-3). Many places a step: with the refiner's few
+   they stay for a thousand steps where every answer is the same. Writes OUT/critics.nwc, which a training that begins in OUT starts from, and OUT/teach.tsv (step, critic, auc, coarse, auc, ms, waited); 3 while steps are left */
+static int teach(const char *out, int64_t steps, double clr, double lp, double stop, int say, nt_opt oc[2], nt gc[2][128])
+{
+    char st[1200], lg[1200];
+    snprintf(st, sizeof st, "%s/critics.nwc", out), snprintf(lg, sizeof lg, "%s/teach.tsv", out);
+    struct stat sb;
+    int64_t at = 0;
+    if (!stat(st, &sb)) { if (nt_load_opt(st, &oc[0])) die("cannot read", st); at = oc[1].t = oc[0].t; printf("the critics go on from step %lld\n", (long long)at); }
+    if (at >= steps) return 0;
+    const int64_t B = TR.B, P = TR.P, C = ccells(), C3 = C * C * C, s5[5] = {B, 1, P, P, P}, n5[5] = {2 * B, 1, P, P, P}, w5[5] = {2 * B, 1, C, C, C};
+    for (int k = 0; k < 2; k++) oc[k].beta1 = .9, oc[k].wd = .02;
+    FILE *L = fopen(lg, at ? "a" : "w");
+    if (!L) die("cannot write", lg);
+    const rpar none = {0};
+    tbatch b[2] = {tbatch_new(none), tbatch_new(none)};
+    for (int k = 0; k < 2; k++) b[k].who = xm((size_t)B * sizeof(int));
+    float *w = xm((size_t)(2 * B * C3) * 4), *ans = xm((size_t)(4 * B * C3) * 4);
+    double h[2][TBIN] = {0}, sum[2] = {0}, wait = 0, tl = now();
+    const double t0 = now();
+    tsw *sw[2]; size_t nsw[2] = {0};
+    for (int k = 0; k < 2; k++) sw[k] = xm((size_t)say * (size_t)(2 * B * C3) * sizeof **sw);
+    int cnt = 0, last = 0;
+    b[at & 1].step = b[at & 1].r.step = at, tfill(&b[at & 1]);
+    for (; at < steps && !last; at++) {
+        tbatch *q = &b[at & 1], *nx = &b[(at + 1) & 1];
+        pthread_t th;
+        nx->step = nx->r.step = at + 1, pthread_create(&th, nullptr, tfill, nx);
+        weigh(q->ok, q->sh, h, w);
+        last = at + 1 == steps || now() - t0 > stop, oc[0].lr = oc[1].lr = clr * fmin(1, (double)(at + 1) / 100);
+        float lc[2];
+        nt_step_begin();
+        nt both = nt_concat(2, (nt[]){nt_input_ref(NT_F32, 5, s5, q->ad), nt_adds(nt_muls(nt_input_ref(NT_F32, 5, s5, q->r.x), .45), .7)}, 0), n = nt_input_ref(NT_F32, 5, n5, q->n), gd = nt_input(NT_F32, 2, (int64_t[]){2 * B, 6}, q->g), y[2] = {guards(both, gd, n), guards(sm3b(both, lp), gd, n)}, D[2], crit[2];
+        for (CK = 0; CK < 2; CK++) D[CK] = critic_net(y[CK]);
+        CK = 0;
+        (void)critics_loss(y[0], y[1], n, nt_input(NT_F32, 5, w5, w), 0, oc, gc, crit);
+        for (int k = 0; k < 2; k++) nt_out(crit[k], &lc[k]), nt_out(D[k], ans + 2 * B * C3 * k);
+        nt_step_end();
+        const double tw = now();
+        pthread_join(th, nullptr), wait += now() - tw;
+        if (!(lc[0] < 1e6f) || !(lc[1] < 1e6f)) die("the critics' loss blew up", nullptr);
+        for (int k = 0; k < 2; k++) { sum[k] += lc[k]; for (int64_t j = 0; j < 2 * B * C3; j++) if (w[j] > 0) sw[k][nsw[k]++] = (tsw){ans[2 * B * C3 * k + j], w[j], j < B * C3}; }
+        if (++cnt == say || last) {
+            char m[200];
+            snprintf(m, sizeof m, "%lld\t%.4f\t%.3f\t%.4f\t%.3f\t%.0f\t%.0f", (long long)at + 1, sum[0] / cnt, tauc(sw[0], nsw[0]), sum[1] / cnt, tauc(sw[1], nsw[1]), (now() - tl) * 1e3 / cnt, wait * 1e3 / cnt);
+            printf("%s\n", m), fprintf(L, "%s\n", m), fflush(L), fflush(stdout), sum[0] = sum[1] = wait = 0, nsw[0] = nsw[1] = 0, cnt = 0, tl = now();
+        }
+    }
+    if (nt_save_opt(st, &oc[0])) die("cannot write", st);
+    fclose(L);
+    return at < steps ? 3 : 0;
+}
 static int cmd_refine(void)
 {
     const char *out = opt("--out", nullptr), *list = opt("--list", nullptr), *dl = opt("--drawn", nullptr);
@@ -109,8 +161,9 @@ static int cmd_refine(void)
     nt_opt o, oc[2];
     nt_opt_init(&o, NT_ADAMW, NP.n, NP.p), o.beta1 = .5, o.beta2 = .99, o.wd = 0;
     for (int k = 0; k < 2; k++) nt_opt_init(&oc[k], NT_ADAMW, CNS[k].n, CNS[k].p), oc[k].beta1 = .5, oc[k].beta2 = .99, oc[k].wd = 1e-3;
-    nt *ema = xm(sizeof(nt) * 512), *g = xm(sizeof(nt) * 512);
     static nt gc[2][128];
+    if (optd("--teach", 0) > 0) return teach(out, (int64_t)optd("--teach", 0), clr, lp, stop, say, oc, gc);
+    nt *ema = xm(sizeof(nt) * 512), *g = xm(sizeof(nt) * 512);
     for (int i = 0; i < NP.n; i++) {
         char nm[40]; int64_t s[8];
         for (int d = 0; d < nt_rank(NP.p[i]); d++) s[d] = nt_dim(NP.p[i], d);
@@ -124,6 +177,12 @@ static int cmd_refine(void)
     int64_t at = 0;
     store_new((int)optd("--store", 128) < (int)B ? (int)B : (int)optd("--store", 128));
     if (!stat(st, &sb)) { if (nt_load_opt(st, &o)) die("cannot read", st); at = o.t, oc[0].t = oc[1].t = at * (1 + extra), store_file(sf, 0); printf("going on from step %lld, %d pairs in the store\n", (long long)at, SO.n); }
+    else {
+        char cf[1200];
+        snprintf(cf, sizeof cf, "%s/critics.nwc", out);
+        nt_opt had = {0};
+        if (!stat(cf, &sb)) { if (nt_load_opt(cf, &had)) die("cannot read", cf); oc[0].t = oc[1].t = had.t, printf("the critics have learned the drawing for %lld steps\n", (long long)had.t); }
+    }
     if (at >= steps) { printf("done at step %lld\n", (long long)at); return 0; }
     FILE *L = fopen(lg, at ? "a" : "w");
     if (!L) die("cannot write", lg);

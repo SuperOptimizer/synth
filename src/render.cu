@@ -864,7 +864,7 @@ __global__ void k_cut(lat L, int pad, int nz, int ny, int nx, lab a, lab b)   /*
     X(strip_wide, 14000, 14000) X(slit, .6, .6) X(slit_open, 30, 30) X(rough, 12, 12.8) X(uneven, .12, .12) X(grain_rate, 73, 20) X(grain_size, 14, 14) X(grain_dense, 3, 3) \
     X(blur, .88, 1.84) X(fringe, .9, .46) X(fringe_wide, 1.45, 2.25) X(noise, 1.6, 3.8) X(noise_sheet, 5.3, 11.6) X(noise_wide, 2, 2.46) X(noise_fine, 0, .75) X(noise_fine_wide, 1.3, 1.27) X(ring, .7, .7) X(drift, 3, 3) X(drift_mm, 8, 8) \
     X(air, 58, 42) X(sheet, 170, 172) X(mask_mm, 1.5, 1.5) \
-    X(fray, FRAYED, FRAYED) X(lift, 1, 1) X(bend, .42f * FRAYED, .42f * FRAYED) X(bend_mm, .55f, .55f) X(bend_long, 1.6f, 1.6f) X(crumble, .5 * FRAYED, .5 * FRAYED) X(dense, .5, .5) X(press, 0, 0) X(touch, 0, 0) X(holes, 0, 0) X(fibres, 0, 0) X(plates, 0, 0) X(press_line, 12, 12) X(press_bond, 1, 1) X(litter, 0, 0) X(rolls, 0, 0) X(press_even, 0, 0) X(press_gap, 240, 240) X(press_break, 0, 0) X(press_faint, 0, 0) X(press_way, 1, 1) X(crooked, 0, 0) X(askew, 0, 0) X(askew_mm, 2.5, 2.5) X(askew_fine, 0, 0) X(askew_spread, 0, 0) X(press_less, 0, 0) X(press_deep, 0, 0) X(press_lumps, .45f, 1) X(press_shades, .65f, 1) X(press_slits, 0, 0) X(slit_high, 15, 15) X(slit_in, .5, .5) X(slit_lean, .5, .5) X(slit_lean_long, 0, 0) X(press_bright, 1, 1) X(press_holes, -1, -1) X(press_flat, 1, 1) X(crossed, 0, 0) X(muddle, 0, 0)
+    X(fray, FRAYED, FRAYED) X(lift, 1, 1) X(bend, .42f * FRAYED, .42f * FRAYED) X(bend_mm, .55f, .55f) X(bend_long, 1.6f, 1.6f) X(crumble, .5 * FRAYED, .5 * FRAYED) X(dense, .5, .5) X(press, 0, 0) X(touch, 0, 0) X(holes, 0, 0) X(fibres, 0, 0) X(plates, 0, 0) X(press_line, 12, 12) X(press_bond, 1, 1) X(litter, 0, 0) X(rolls, 0, 0) X(press_even, 0, 0) X(press_gap, 240, 240) X(press_break, 0, 0) X(press_faint, 0, 0) X(press_way, 1, 1) X(crooked, 0, 0) X(askew, 0, 0) X(askew_mm, 2.5, 2.5) X(askew_fine, 0, 0) X(askew_spread, 0, 0) X(askew_far, 0, 0) X(askew_far_mm, 5, 5) X(askew_far_long, 2.5f, 2.5f) X(press_less, 0, 0) X(press_deep, 0, 0) X(press_lumps, .45f, 1) X(press_shades, .65f, 1) X(press_slits, 0, 0) X(slit_high, 15, 15) X(slit_in, .5, .5) X(slit_lean, .5, .5) X(slit_lean_long, 0, 0) X(press_bright, 1, 1) X(press_holes, -1, -1) X(press_flat, 1, 1) X(crossed, 0, 0) X(muddle, 0, 0)
 #define X(k, d, e) float k;
 typedef struct { STYLE(X) } style;
 #undef X
@@ -920,11 +920,12 @@ DEV float slits_at(f3 at, float d1, float t1, float d2, float t2, float half, un
     if (in > 0) o += slits_on(at, d2, 2 * (int)floorf(t2) + 1, s + 100, from - .06f + .12f * (1 - in), 3 * high, .16f, fine);
     return minf(o, 1);
 }
-/* how far the layers are lifted off their sheets at a place, um: a wave with cells of askew_mm whose slope is `askew` um a mm (root of the mean square), a short one of .5 mm with the slope askew_fine for the wavering, and both steeper here and flatter there, by a field of 2 mm: askew_spread 1, from a third to three times */
+/* how far the layers are lifted off their sheets at a place, um: a wave with cells of askew_mm whose slope is `askew` um a mm (root of the mean square), a short one of .5 mm with the slope askew_fine for the wavering, and both steeper here and flatter there, by a field of 2 mm: askew_spread 1, from a third to three times. And a steady one, askew_far um a mm round the scroll by cells of askew_far_mm, askew_far_long times as long and as flat along it: a millimetre and more leads off the same way */
 DEV float lift_at(const style *y, f3 at, unsigned s)
 {
     const float n = 3 * (y->askew * y->askew_mm * (pack3(at, y->askew_mm, s) - .5f) + y->askew_fine * .5f * (pack3(at, .5f, s + 8) - .5f));
-    return y->askew_spread > 0 ? n * expf(y->askew_spread * 3 * (pack3(at, 2, s + 9) - .5f)) : n;
+    const float far = y->askew_far > 0 ? 3 * y->askew_far * y->askew_far_mm * (pack3(F3(at.z / y->askew_far_long, at.y, at.x), y->askew_far_mm, s + 10) - .5f) : 0;
+    return (y->askew_spread > 0 ? n * expf(y->askew_spread * 3 * (pack3(at, 2, s + 9) - .5f)) : n) + far;
 }
 DEV float material(const geo *g, const style *y, const hit *h, float fine)   /* fine: um, the samples' distance */
 {
@@ -939,7 +940,7 @@ DEV float material(const geo *g, const style *y, const hit *h, float fine)   /* 
     const int u = um64(q->i, h->a, g->step), v = um64(q->j, h->b, g->step);
     const unsigned s = g->seed + (w ? 1000u : 0u), sp = g->seed + 3000;
     /* `askew`: in solid papyrus the layers one sees do not keep to the sheet. The slow greys, the lenses and the depth at which fine lines are read follow the depth through the whole pack (turn and depth in the sheet, which runs on over a seam), lifted by a slow wave of the place; its slope is `askew` um a mm, the root of the mean square. Seams, sheets, fibres' ways and every label stay the sheet's own */
-    const int askew = (y->askew > 0 || y->askew_fine > 0) && still > 0;
+    const int askew = (y->askew > 0 || y->askew_fine > 0 || y->askew_far > 0) && still > 0;
     const float lift = askew ? lift_at(y, h->at, sp) : 0, deep = askew ? (bil(q->T, h->a, h->b) + h->f.w) * 2 * rest + lift : 0;
     /* `muddle`: solid papyrus in which no layers are to be seen, over some tenths of a millimetre: its greys are lumps, no way before another. Labels stay the sheet's */
     const float bare = askew && y->muddle > 0 ? mud_at(g->muddle, g->seed, h->at) : 0, mud = still * bare, calm = still * (1 - bare);   /* calm: pressed ground with its layers to be seen; real one is quiet and striped there (`press_lumps`, `press_shades`) */

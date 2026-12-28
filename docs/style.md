@@ -71,6 +71,8 @@ The defaults are the middles of the fitted styles, none of a scroll of the ladde
 | `askew_mm` | 2.5 | mm: the cells of that wave |
 | `askew_fine` | 0 | um per mm: slope of a short wave on top, cells of .5 mm: the layers waver on their way |
 | `askew_spread` | 0 | how unevenly both slopes are spread from place to place, by a field with cells of 2 mm: 1, from a third to three times. `askew 60`, `askew_mm 1.5`, `askew_fine 100`, `askew_spread 1` come near 40 real boxes (docs/design.md) |
+| `askew_far` | 0 | um per mm: a steady tilt on top, mostly round the scroll: the layers lead off the same way for a millimetre and more, in the next place another way (docs/critic.md, the trial) |
+| `askew_far_mm`, `askew_far_long` | 5, 2.5 | mm: the cells of that tilt; how many times as long they are along the scroll |
 | `press_less` | 0 | how much less dense pressed ground is (`press_faint` over 0): so much is taken off, but no papyrus vanishes, and no label moves but the marks for holes. Real solid papyrus is hardly denser than loose, ours came out .05 to .1 too bright; what to take is the scan's own affair (docs/design.md) |
 | `press_bright` | 1 | how strong the bright half of the fibres' lines is there |
 | `press_holes` | -1 | swarms of lenses there: takes the place of `holes`, up to 5; below 0 `holes` counts as before |
