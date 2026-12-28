@@ -182,6 +182,23 @@ The 34 looks of `data/judgeset.tsv`, with voxels of 7.9 to 9.6 um: 18 scans now 
 - the critics of 28 December: five of them among the real boxes they learned from, the same for both drawings. *Read again* without them: solid places .968 against .867 and, from a second start, .971 against .855; hardly another number.
 - `data/painter.tsv` still names them; painters trained until now may have seen them.
 
+### Fine detail, bright grains and a face's edge (28 December 2026)
+
+Without the six boxes above; 107 boxes for the fine detail (13 looks), 103 for the grains (11 scrolls). Greys: air 0, papyrus 1. Ours is set Y2, drawn with the build of 28 December.
+
+- **Contrast by size**, in solid papyrus: what is left between two blurs. Ours is too weak at both ends and right between them: 0 to 1.5 voxels .074 against .085 in real (5.7 errors), 1.5 to 3 .086 against .091 (2.9), over 24 .045 against .052 (2.7).
+- **It is papyrus, not the scanner:** in open air real greys of the finest size vary by .017 only, so noise cannot make up what is missing.
+- **The lean:** real fine detail is as often bright as dark (skew .02, -.01), ours leans to the dark (-.20, -.25). Strong dark points are about as many as in real, strong bright ones two to four times too few, near gaps and far from them. The way the finest detail runs is right (alike one voxel on: .23 across the layers, .67 along).
+- **Bright grains** (`tools/grit.py`, 1.6 times papyrus and more), a mm^3: 517 real, 307 ours. The largest tenth is 48 um across in real, 57 in ours, and shines 2.40 against 2.58. Real ones are ragged (.54 against .46) and longer (3.8 against 3.5 times as long as wide): crushed mineral, not balls.
+- **Under a free face** (`tools/facecut.py`): 10 um deep real papyrus has come up to .92, ours to .97 (6.7 errors); at 20 um both are at 1.05. From 70 to 100 um deep real is .02 to .03 darker.
+- **Greys in solid ground** spread alike (middle half .370 real, .368 ours); in looser papyrus ours are too even (.372 against .407).
+- **Noise in open air** is right in five looks of the eight whose real boxes hold open air; three are wrong: MANB about 6.4 greys (reckoned from its dial, no open air in its boxes) against 1.0 in real, 0343P of March 2.5 against 1.3, 1299 .8 against 1.5.
+- **Bright lines** (the brightest 2.5 % of papyrus against its surroundings of 40 um; run lengths along the fibres, across them in the layer, and across the layers; medians over 13 looks): real 108, 56 and 27 um, the longest tenth 382, 164 and 53; ours 120, 67 and 32, the longest tenth 305, 155 and 54. So the longest lines are a fifth too short (3.8 errors). Real ones lie more in patches (.46 against .38: spread over mean of their share, over .24 mm).
+
+*Tried and rejected: bright flecks* (28 December 2026). Specks of 7 um, 56 um long, their brightness very uneven, 52 boxes. They mended the strength of the finest detail in loose papyrus (gap -.011 to .000), halved the lean to the dark, and gave looser papyrus the spread of greys it lacked (.376 to .415, real .407). In solid papyrus they went too far (+.011) and to the eye they are salt all over, further from real than before. The figures above did not see it; the run lengths do: longest tenth 243 um, patchy .29. The total of the brightness was right, its shape wrong. No critic was trained on it.
+
+*Tried, not enough: bright lines* (28 December 2026). The same brightness as short bits (70 um along the fibres) and long lines (1 to 1.8 mm), in patches. Three grids, 13 settings, four boxes of 192^3 only; the best was picked after looking, so its figures flatter it. Ours less real, before and with the lines, in brackets the error of four single boxes: longest tenth along the fibres -179 and -35 um (88), across the layers +3 and -10 (3), middle run along the fibres -6 and +42 (21), patches -.11 and +.09 (.12), strength of the finest detail -.018 and -.004, lean -.29 and -.17. The marks set beforehand do not all hold: the longest lines come right, the middle ones get too long and the thickest too thin. To the eye two of the four places are nearer to real, one is too streaky, one could not be judged. No critic was trained on it, and the renderer on main does not have it.
+
 ### Report card: set U against real boxes (27 December 2026)
 
 `tools/measure.py REAL.json OURS.json --compare`: 256^3 of 9.6 um (real: 7.9 to 9.6), places by chance on both sides, two boxes a look, three of a few. Of 85 figures 80 have our middle inside the range of the real boxes; the others are `a4`, `g2_10`, `g3_10`, `bz_50`, `touch_len`.
