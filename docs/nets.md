@@ -291,3 +291,20 @@ Before it: the eight boxes once more, to see that it learns at all and what a st
 - **At equal card time too:** a step's time is taken with the card to itself, and M has to win by the same rule at its saves nearest to the card time of Z0's 30, 35 and 40 thousand steps, as well as at equal windows. Z2 is held against the small net in the same way.
 
 The optimiser that wins trains Z2, the arms of the first stage and both nets of the comparison with the scroll's middle.
+
+**Read at 12:40 UTC** (means of the saves at 30,000, 35,000 and 40,000 steps, 80,000 windows; +- one error over the scrolls; differences by pairs of boxes):
+
+| over half a turn off at .23 / .61 / 1.23 mm, % | taught boxes | less Z0 | unseen boxes | less Z0 |
+|---|---|---|---|---|
+| Z0 | 7.1 / 25.3 +- 1.5 / 42.5 | | 7.9 / 25.5 +- 2.4 / 40.0 | |
+| Z1, `--phase 1` | 5.9 / 22.4 +- 1.4 / 38.5 | -1.2 +- .2 / -2.9 +- .7 / -4.0 +- 1.2 | 7.3 / 24.7 +- 2.5 / 40.1 | -.5 +- .5 / -.8 +- .9 / +.1 +- 1.4 |
+| Z1, counted from its two maps | 7.4 / 22.0 +- 2.4 / 36.6 | +.3 +- .7 / -3.3 +- 1.9 / -5.9 +- 3.1 | 7.7 / 21.2 +- 2.8 / 35.2 | -.1 +- .8 / -4.3 +- 2.0 / -4.8 +- 3.0 |
+| M, `--opt muon`, the same windows | 7.5 / 26.6 +- 1.7 / 42.9 | +.4 +- .4 / +1.3 +- 1.0 / +.4 +- 1.6 | 8.3 / 27.2 +- 2.6 / 42.9 | +.4 +- .5 / +1.6 +- 1.1 / +2.9 +- .8 |
+| M, the same card time | 7.6 / 27.3 +- 1.8 / 43.7 | +.5 +- .4 / +2.0 +- 1.0 / +1.2 +- 1.7 | 8.5 / 27.6 +- 2.9 / 44.1 | +.6 +- .6 / +2.1 +- 1.1 / +4.0 +- .9 |
+
+Read in two more places. Places wrong on the judge at 2.4 um, 777 places in two scrolls that no net learns from (WSM v3 1.4 %): Z0 15.1 +- 1.4, Z1 13.8 (less Z0 -1.3 +- .7), M 20.9 (+5.8 +- 1.0). The 34 held-back boxes, .23 / .61 / 1.23 mm: Z0 10.1 / 27.1 / 43.4, Z1 9.4 / 25.0 / 39.8, M 11.3 / 29.0 / 43.0.
+
+- **Muon does not win on the whole list**, though it had on eight boxes, where AdamW's rate was not the reason (.61 mm: 28.5 % at 1e-4, 28.7 at 2e-4, 37.9 at 6e-4, 43.8 at 1e-3, Muon 15.7). It learns a few boxes by heart sooner; that is another thing. One rate and one seed, and all arms were read a quarter of the way down the cosine, at .85 of their full rates: what either would come to at the end of a run is not measured. Everything after goes by AdamW at 2e-4.
+- **The phase arm misses the rule by a tenth of a point** (2.9 where 3 were asked for, four errors) and on unseen boxes the gain in the running count is not to be told from nothing. It does do its work inside the net: the band says .51 on middles and .14 between them (Z0 .40 and .23), a correlation with the labels' of .65 (Z0 .42), and the
+  maps meet the turns modulo one to a mean cosine of .65 (.59 where sheets lie pressed, .71 at 130 to 200 um, .58 where they lie loose). To see the single sheets better did little for the count.
+- *A step, batch 2, the card (RTX 5070 Ti) to itself:* .065 s by AdamW, .072 by Muon; with `--w 64` .186 and .207.
