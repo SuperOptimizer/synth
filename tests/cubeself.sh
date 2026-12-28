@@ -34,4 +34,26 @@ M="--steps 2 --side 64 --att 2 --bridge 1 --val-n 0 --lr 1e-9"
 out/cube train $T/l $T/m $M --w 8 --from $T/n/net.nwc > $T/m.log 2>&1 || { tail -3 $T/m.log; fail from; }
 out/cube train $T/l $T/m2 $M --w 8 --from $T/m/net.nwc > $T/m2.log 2>&1 || { tail -3 $T/m2.log; fail "from a whole net"; }
 grep -h 'arrays are taken' $T/m.log $T/m2.log; awk '/arrays are taken/ { a[++k] = $2; n[k] = $6 } END { exit !(k == 2 && a[1] < a[2] && a[1] > n[1] / 2 && a[2] == n[2]) }' $T/m.log $T/m2.log || fail "not the arrays it should have taken"
+# 4. nothing hidden reaches the student, with and without the 2.4 um view; the two crops' fine views lie where the crops do, the hidden cells too; and a net learns with them, and one that learns turns takes the way down from 2.4 um as well
+F=$T/fine; mkdir -p $F/ok; "$P" - $T/a $F/v.u8 <<'P'
+import sys, numpy as np
+c = np.fromfile(sys.argv[1] + "/ct.u8", "u1").reshape(128, 128, 128); v = np.zeros((544, 560, 520), "u1"); v[8:520, 20:532, 4:516] = c.repeat(4, 0).repeat(4, 1).repeat(4, 2); v.tofile(sys.argv[2])
+P
+out/boxpack fine $F/v.u8 544 560 520 8 20 4 $F/ok/a.fine > /dev/null
+echo $T/a > $T/l1; out/cube leak $T/l --side 64 --self 48 --w 8 --att 2 2>&1 | grep ground || fail "the student sees what is hidden"
+out/cube leak $T/l1 --side 64 --self 48 --w 8 --att 2 --fine $F/ok --perm 2 2>&1 | grep ground || fail "the student sees what is hidden, at 2.4 um"
+out/cube dump $T/l1 $F/d 6 --side 64 --self 48 --fine $F/ok --perm 2 > /dev/null
+"$P" - $F/d <<'P'
+import sys, numpy as np
+N = 48; w = []
+for i in range(6):
+    g = lambda k, n: np.fromfile(f"{sys.argv[1]}/w{i:02d}.{k}", "u1").reshape(n, n, n).astype(float)
+    for u, v in (("tu.u8", "tv.u8"), ("su.u8", "sv.u8")):
+        a = g(u, N); b = g(v, 4 * N).reshape(N, 4, N, 4, N, 4).mean((1, 3, 5)); k = 3; c = a[k:-k, k:-k, k:-k].ravel()
+        r = {(x, y, z): np.corrcoef(c, b[k + x:N - k + x, k + y:N - k + y, k + z:N - k + z].ravel())[0, 1] for x in (-1, 0, 1) for y in (-1, 0, 1) for z in (-1, 0, 1)}; w.append((r[0, 0, 0], max(r, key=r.get)))
+print("fine views of both crops: r", " ".join(f"{a:.2f}" for a, _ in w)); assert all(a > .8 and b == (0, 0, 0) for a, b in w), w
+P
+out/cube train $T/l $T/f --steps 3 $Q --fine $F/ok --perm 2 > $T/f.log 2>&1 || { tail -3 $T/f.log; fail "--self with --fine"; }
+out/cube train $T/l $T/g $M --w 8 --fine $F/ok --perm 2 --from $T/f/net.nwc > $T/g.log 2>&1 || { tail -3 $T/g.log; fail "from a net with a fine view"; }
+grep -h 'arrays are taken' $T/g.log; awk '/arrays are taken/ { left[++k] = $6 - $2; n[k] = $6 } END { exit !(k == 2 && n[2] > n[1] && left[1] == left[2]) }' $T/m.log $T/g.log || fail "the way down from 2.4 um is not taken"
 echo "tests/cubeself.sh: ok"

@@ -19,6 +19,7 @@
      cube part LIST                               writes each box's part.u8, for --part: where the picture's grain leaves the sheet
      cube field CKPT LIST [--val-n 4] [--blank 1] how far it sees: what changes in the middle when all beyond a distance is another box's (blank: nothing), and what the next sheet costs then
      cube dump LIST OUT [N]                       windows as training sees them
+     cube leak LIST --side N --self N [--fine DIR] does a --self student see anything of what is hidden from it? Exit 0: not one bit
      cube mean OUT.nwc CKPT CKPT ..               a net whose weights are the plain mean of the others' (saves of one run, same sizes; net.txt is written beside it), and how far each lies from it
      cube tiles CKPT SRC NZ NY NX OUTDIR [--org Z,Y,X] [--side 192] [--overlap 38] [--shift Z,Y,X] [--batch 1] [--tta LIST] [--minfg .001] [--zt A,B] [--only FILE] [--dry N] [--mag SIDE] [--sure 0|1]
         SRC: a u8 zarr's directory, or a raw u8 file that is the box; the options and the files are those of max's `wsm tiles` (the head of its src/wsm.c). --sure 1: the band times how sure the net is.
@@ -253,7 +254,7 @@ static void rdbox(const boxf *b, const char *nm, int k, const int64_t n[3], cons
 /* ---- windows ---- */
 /* u the CT [S^3], ms its mean and 1 / deviation; on H^3: t the turn less its mean, w what a cell's turn counts, tb the band wanted, ts papyrus or not, wb whether those count, q n n' (zz yy xx zy zx yx), wq;
    pen: a price on each sign while the net has not settled on one. pap, tch, n: for the scores. f, wf (with --way): as q and wq, of the way the fibres run */
-typedef struct { uint8_t *u, *pap, *tch; int8_t *n; float *ms, *t, *w, *tb, *ts, *wb, *q, *wq, *pen, *f, *wf; int8_t *g; uint8_t *tu, *su, *hid; int32_t *ti; float *tms, *sms, *wh, *wv; uint8_t *v; } win;   /* g: the grain, to the side n points to; for the scores alone. v: with --fine, the same window from the scan at four times the resolution, [(4 S)^3]. With --self, of the net's side: tu what the teacher sees, su the student, standardised by tms, sms; and on the student's cells of 8 voxels: hid the hidden ones, ti the same place's cell among the teacher's, wh and wv the hidden and the shown ones that count */
+typedef struct { uint8_t *u, *pap, *tch; int8_t *n; float *ms, *t, *w, *tb, *ts, *wb, *q, *wq, *pen, *f, *wf; int8_t *g; uint8_t *tu, *su, *tv, *sv, *hid; int32_t *ti; float *tms, *sms, *wh, *wv; uint8_t *v; } win;   /* g: the grain, to the side n points to; for the scores alone. v: with --fine, the same window from the scan at four times the resolution, [(4 S)^3]. With --self, of the net's side: tu what the teacher sees, su the student (tv, sv: their 2.4 um views, with --fine), standardised by tms, sms; and on the student's cells of 8 voxels: hid the hidden ones, ti the same place's cell among the teacher's, wh and wv the hidden and the shown ones that count */
 static double SLO = .8, SHI = 1.25, HARD = .5, TOUCH = 2, GAP = .2;
 static int PERM = 1, FLIP = 1, GREY = 1;
 static uint64_t SEED = 1;
@@ -264,7 +265,8 @@ static win walloc(int64_t B)
     const size_t h = (size_t)(B * H3), v = (size_t)(B * S3);
     const size_t sv = (size_t)(B * SELF * SELF * SELF), sc = sv / 512;
     win w = {nt_host_alloc(v), xm(h), xm(h), xm(3 * h), xm(8 * (size_t)B), xm(4 * h), xm(4 * h), xm(4 * h), xm(4 * h), xm(4 * h), xm(24 * h), xm(4 * h), calloc((size_t)B, 8), WAY > 0 ? xm(24 * h) : nullptr, WAY > 0 ? xm(4 * h) : nullptr, nullptr};
-    if (FINE) w.v = nt_host_alloc(64 * v);
+    if (FINE && !SELF) w.v = nt_host_alloc(64 * v);
+    if (FINE && SELF) w.tv = nt_host_alloc(64 * sv), w.sv = nt_host_alloc(64 * sv), memset(w.tv, 0, 64 * sv), memset(w.sv, 0, 64 * sv);
     if (SELF) w.tu = nt_host_alloc(sv), w.su = nt_host_alloc(sv), w.hid = calloc(sc, 1), w.ti = calloc(sc, 4), w.tms = calloc((size_t)B, 8), w.sms = calloc((size_t)B, 8), w.wh = calloc(sc, 4), w.wv = calloc(sc, 4), memset(w.tu, 0, sv), memset(w.su, 0, sv);
     return w;
 }
@@ -273,6 +275,7 @@ static win at(const win *w, int64_t b)   /* the batch's b-th window */
     const int64_t h = b * H3, v = b * SELF * SELF * SELF, c = v / 512;
     win r = {w->u + b * S3, w->pap + h, w->tch + h, w->n + 3 * h, w->ms + 2 * b, w->t + h, w->w + h, w->tb + h, w->ts + h, w->wb + h, w->q + 6 * h, w->wq + h, w->pen + 2 * b, WAY > 0 ? w->f + 6 * h : nullptr, WAY > 0 ? w->wf + h : nullptr, nullptr};
     if (w->v) r.v = w->v + 64 * b * S3;
+    if (SELF && FINE) r.tv = w->tv + 64 * v, r.sv = w->sv + 64 * v;
     if (SELF) r.tu = w->tu + v, r.su = w->su + v, r.hid = w->hid + c, r.ti = w->ti + c, r.tms = w->tms + 2 * b, r.sms = w->sms + 2 * b, r.wh = w->wh + c, r.wv = w->wv + c;
     return r;
 }
@@ -814,12 +817,25 @@ static int fopenbox(const char *p)   /* its place in FV, held until fdone(); -1:
 }
 static void fdone(int i) { pthread_mutex_lock(&FMU), FV[i].refs--, pthread_cond_broadcast(&FCV), pthread_mutex_unlock(&FMU); }
 static _Thread_local int LINE = -1;   /* the box the window is to come from; -1: drawn by lot */
-/* the window's fine view: o, st, fl, pm as make() has them, in the box's voxels; ct [ec] at lo: the box's own picture, which is enlarged where there is no finer one, or coarse says so */
-static void fine(const boxf *b, const double o[3], double st, int fl, const int *pm, const uint8_t *ct, const int64_t lo[3], const int64_t ec[3], double gm, double noise, uint64_t seed, int coarse, uint8_t *out)
+/* --self: where a window's two crops lie in it, in cells of 8 voxels, the teacher's and the student's, and the student's look; r: the numbers go on from there. seed: views()'s; make() needs them before, for the 2.4 um views, and finds it in VS */
+typedef struct { int64_t ot[3], os[3]; double gm, ct, br, ns, bl; uint64_t r; } look;
+static look looks(uint64_t seed)
+{
+    look L = {.r = seed ^ 0x73656c66ull};
+    const int64_t k = (S - SELF) / 8;
+    for (int a = 0; a < 3; a++) L.ot[a] = (int64_t)(rn(&L.r) % (uint64_t)(k + 1)), L.os[a] = (int64_t)(rn(&L.r) % (uint64_t)(k + 1));
+    L.gm = exp((ru(&L.r) - .5) * .8), L.ct = exp((ru(&L.r) - .5) * .5), L.br = (ru(&L.r) - .5) * 40, L.ns = ru(&L.r) < .7 ? ru(&L.r) * 12 : 0, L.bl = ru(&L.r) < .5 ? ru(&L.r) * .8 : 0;
+    return L;
+}
+static float looked(const look *L, int v) { return (float)((255 * pow(v / 255., L->gm) - 110) * L->ct + 110 + L->br); }
+static _Thread_local uint64_t VS;
+/* the window's fine view: o, st, fl, pm as make() has them, in the box's voxels; ct [ec] at lo: the box's own picture, which is enlarged where there is no finer one, or coarse says so. cr, N: of the window's crop that begins at cell cr of 8 voxels (none: at 0), N voxels a side; L: in this look */
+static void fine(const boxf *b, const double o[3], double st, int fl, const int *pm, const uint8_t *ct, const int64_t lo[3], const int64_t ec[3], double gm, double noise, uint64_t seed, int coarse, const int64_t *cr, int64_t N, const look *L, uint8_t *out)
 {
     char p[1300];
     uint8_t lut[256];
     for (int i = 0; i < 256; i++) lut[i] = (uint8_t)(i ? fmax(1, rint(255 * pow(i / 255., gm))) : 0);
+    if (L) for (int i = 1; i < 256; i++) lut[i] = (uint8_t)fmin(fmax(looked(L, lut[i]) + .5, 1), 255);
     double off[3] = {0}, k = 1, p0[3], s1[3];
     int64_t e[3], l[3] = {0};
     uint8_t *own = nullptr;
@@ -828,9 +844,10 @@ static void fine(const boxf *b, const double o[3], double st, int fl, const int 
     else memcpy(l, lo, 24), memcpy(e, ec, 24), own = xm((size_t)(e[0] * e[1] * e[2]) + 64), memcpy(own, ct, (size_t)(e[0] * e[1] * e[2])), atomic_fetch_add(&NCOARSE, 1);
     for (int a = 0; a < 3; a++) {   /* the fine voxel i lies (i + .5) / 4 of a window voxel from the window's edge, at o + that x st - .5 in the box's voxels (from the other edge if turned), and a place p there is (p + .5) k - .5 + off here */
         const int d = pm[a];
-        p0[a] = (o[d] + (fl >> a & 1 ? (double)S - .125 : .125) * st) * k - .5 + off[d] - (double)l[d], s1[a] = (fl >> a & 1 ? -.25 : .25) * st * k;
+        const double c0 = cr ? 8 * (double)cr[a] : 0;
+        p0[a] = (o[d] + (fl >> a & 1 ? (double)S - c0 - .125 : c0 + .125) * st) * k - .5 + off[d] - (double)l[d], s1[a] = (fl >> a & 1 ? -.25 : .25) * st * k;
     }
-    fineview(at >= 0 ? FV[at].v : own, e, pm, p0, s1, lut, noise, seed, 4 * S, out), free(own);
+    fineview(at >= 0 ? FV[at].v : own, e, pm, p0, s1, lut, noise, seed, 4 * N, out), free(own);
     if (at >= 0) fdone(at);
 }
 /* a cube softened along each axis in turn, k 256ths of a voxel going to either side: (1 - 2 k, k, k); nothing over an empty voxel */
@@ -998,7 +1015,11 @@ static int make(win *w, int q, uint64_t seed, int aug, double conv)
         if (FINE) {   /* (numbers of its own: the rest of the window is as without it) */
             uint64_t rf = seed ^ 0x32756dull;
             if (wp) die("--fine and --warp do not go together", nullptr);
-            fine(b, o, st, fl, pm, ct, lo, ec, gm, ns * 1.5, seed, aug && ru(&rf) < .15, w->v);
+            const int far = aug && ru(&rf) < .15;
+            if (SELF) {   /* the teacher has the fine view always, the student not, as a net on labels has it */
+                const look L = looks(VS);
+                fine(b, o, st, fl, pm, ct, lo, ec, gm, ns * 1.5, seed, 0, L.ot, SELF, nullptr, w->tv), fine(b, o, st, fl, pm, ct, lo, ec, gm, hypot(ns, L.ns) * 1.5, seed + 1, far, L.os, SELF, &L, w->sv);
+            } else fine(b, o, st, fl, pm, ct, lo, ec, gm, ns * 1.5, seed, far, nullptr, S, nullptr, w->v);
         }
         if (bare) {   /* papyrus or no papyrus: half of the window scanned ground */
             int64_t v = 0;
@@ -1090,13 +1111,12 @@ drawn:
    blur) with cubes of 2 to 4 cells a side hidden, a share HIDE of its cells. b: the window's number in its batch */
 static void views(win *w, int64_t b, uint64_t seed)
 {
-    uint64_t r = seed ^ 0x73656c66ull;
-    const int64_t N = SELF, D = N / 8, k = (S - N) / 8, n = D * D * D;
-    int64_t ot[3], os[3];
-    for (int a = 0; a < 3; a++) ot[a] = (int64_t)(rn(&r) % (uint64_t)(k + 1)), os[a] = (int64_t)(rn(&r) % (uint64_t)(k + 1));
-    const double gm = exp((ru(&r) - .5) * .8), ct = exp((ru(&r) - .5) * .5), br = (ru(&r) - .5) * 40, ns = ru(&r) < .7 ? ru(&r) * 12 : 0, bl = ru(&r) < .5 ? ru(&r) * .8 : 0;
+    const look L = looks(seed);
+    uint64_t r = L.r;
+    const int64_t N = SELF, D = N / 8, n = D * D * D, *ot = L.ot, *os = L.os;
+    const double ns = L.ns, bl = L.bl;
     float lut[256];
-    for (int i = 0; i < 256; i++) lut[i] = (float)((255 * pow(i / 255., gm) - 110) * ct + 110 + br);
+    for (int i = 0; i < 256; i++) lut[i] = looked(&L, i);
     for (int64_t z = 0; z < N; z++) for (int64_t y = 0; y < N; y++) {
         const uint8_t *t = w->u + (((z + 8 * ot[0]) * S + y + 8 * ot[1]) * S + 8 * ot[2]), *q = w->u + (((z + 8 * os[0]) * S + y + 8 * os[1]) * S + 8 * os[2]);
         uint8_t *o = w->su + (z * N + y) * N;
@@ -1210,12 +1230,13 @@ static nt far(nt d, const char *in, const char *ou, float unit)
 typedef struct { nt ph, band, sheet, sure, q, way, c, e; } outs;   /* [B][1 or 6][H^3]; band, sheet, sure: logits; way: only with --way. e: with --sheets, [B][16][H^3], a direction for every cell. With --self c alone: the maps at cells of 8 voxels on the way up */
 static double SHEETS, TURNS = 1;
 /* --fine: from 2.4 to 9.6 um in two strided steps, [B][16][S^3], beside the picture at 9.6 um. v null: that picture enlarged */
-static nt fined(const uint8_t *v, nt u, nt m, int64_t B)
+static nt fined(const uint8_t *v, nt u, nt m, int64_t B, const uint8_t *hid)
 {
     const int two[3] = {2, 2, 2};
-    const int64_t N = 4 * S, n4[3] = {N, N, N};
+    const int64_t N = 4 * nt_dim(u, 2), n4[3] = {N, N, N}, c = N / 32;
     nt x = v ? nt_cast(nt_pixel_unshuffle(nt_input_ref(NT_U8, 5, (int64_t[]){B, 1, N, N, N}, v), two), NT_F32) : nt_pixel_unshuffle(nt_upsample_linear(u, n4, 0), two);
     x = nt_mul(nt_mul(nt_sub(x, cut(m, 1, 0, 1)), cut(m, 1, 1, 2)), nt_cast(nt_gt(x, nt_const(0)), NT_F32));
+    if (hid) x = nt_mul(x, nt_sub(nt_const(1), nt_upsample_nearest(nt_cast(nt_input_ref(NT_U8, 5, (int64_t[]){B, 1, c, c, c}, hid), NT_F32), (int[]){16, 16, 16})));   /* (what is hidden is hidden here too) */
     x = nt_silu(gn(conv(x, "fine1", 8, 3, 1, 0, 1), "fine1n"));
     return nt_silu(gn(conv(x, "fine2", 16, 2, 2, 0, 1), "fine2n"));
 }
@@ -1229,7 +1250,7 @@ static outs netx(const uint8_t *u, const uint8_t *fv, const float *ms, int64_t B
     nt seen = *fg;
     if (hid) { nt k = nt_upsample_nearest(nt_cast(nt_input_ref(NT_U8, 5, (int64_t[]){B, 1, N / 8, N / 8, N / 8}, hid), NT_F32), (int[]){8, 8, 8}); x = nt_mul(x, nt_sub(nt_const(1), k)), seen = nt_max(seen, k); }
     x = nt_concat(2, (nt[]){nt_pixel_unshuffle(x, two), nt_pixel_unshuffle(seen, two)}, 1);
-    if (FINE) x = nt_concat(2, (nt[]){x, nt_silu(gn(conv(fined(fv, v, m, B), "fine3", WID, 2, 2, 0, 1), "fine3n"))}, 1);
+    if (FINE) x = nt_concat(2, (nt[]){x, nt_silu(gn(conv(fined(fv, v, m, B, hid), "fine3", WID, 2, 2, 0, 1), "fine3n"))}, 1);
     const int64_t w = WID;
     nt a = res(nt_silu(gn(conv(x, "in", w, 3, 1, 0, 1), "inn")), "e1", w);
     nt b = res(res(conv(a, "d2", 2 * w, 2, 2, 0, 1), "e2", 2 * w), "e2b", 2 * w);
@@ -1326,9 +1347,9 @@ static nt kinds(nt z) { return nt_matmul_f32(z, nt_transpose(unit(par(2, (int64_
 static losses selfloss(const win *w, int64_t B, nt *A)
 {
     const int64_t D = SELF / 8, M = B * D * D * D;
-    nt fg, z = vec(netx(w->su, nullptr, w->sms, B, &fg, w->hid).c), l = nt_log_softmax(nt_muls(kinds(z), 1 / .1), 1);
+    nt fg, z = vec(netx(w->su, w->sv, w->sms, B, &fg, w->hid).c), l = nt_log_softmax(nt_muls(kinds(z), 1 / .1), 1);
     TEACH = A;
-    nt t = nt_detach(vec(netx(w->tu, nullptr, w->tms, B, &fg, nullptr).c));
+    nt t = nt_detach(vec(netx(w->tu, w->tv, w->tms, B, &fg, nullptr).c));
     const int64_t Z = nt_dim(t, 1);
     nt ix = nt_add(nt_mul(nt_reshape(nt_input_ref(NT_I32, 1, &M, w->ti), 2, (int64_t[]){M, 1}), nt_cast(nt_const((double)Z), NT_I32)), nt_reshape(nt_arange(Z), 2, (int64_t[]){1, Z}));
     t = nt_detach(kinds(nt_gather(t, ix)));
@@ -1591,7 +1612,12 @@ static void *worker(void *)
             for (u *= sh; k + 1 < NKIND && (u -= KIND[k].p) >= 0; k++) ;
             LINE = NKIND ? KIND[k].from + (int)(rn(&q) % (uint64_t)KIND[k].n) : (int)(rn(&q) % (uint64_t)NB[0]);
         }
-        for (int k = 0; make(&w, 0, rn(&r), 1, settle(s)); k++) if (k == 20) LINE = -1; else if (atomic_load(&STOP)) return nullptr; else if (k > 200) die("no windows with papyrus", nullptr);
+        for (int k = 0;; k++) {
+            const uint64_t sd = rn(&r);
+            VS = r;
+            if (!make(&w, 0, sd, 1, settle(s))) break;
+            if (k == 20) LINE = -1; else if (atomic_load(&STOP)) return nullptr; else if (k > 200) die("no windows with papyrus", nullptr);
+        }
         if (SELF) views(&w, i % BATCH, r);
         if (atomic_fetch_sub(&WQ[s % NQA].left, 1) == 1) atomic_store(&WQ[s % NQA].full, 1);
     }
@@ -1657,7 +1683,6 @@ static int cmd_train(int argc, char **argv)
     asks(), load_list(argv[2], 0);
     if (CELL != 16 && CELL != 8) die("--cell: 16 or 8", nullptr);
     if ((WHOLE > 0 || SELF) && SHEETS > 0) die("--sheets does not go with --whole or --self", nullptr);
-    if (FINE && SELF) die("--self has no 2.4 um view yet", nullptr);
     if (vl) load_list(vl, 1); else VN = 0;
     mkdir(out, 0755);
     char p[1200], tmp[1210], nn[1200];
@@ -1669,7 +1694,7 @@ static int cmd_train(int argc, char **argv)
     if (SELF) fprintf(f, "self %lld\nkinds %d\nhide %g\n", (long long)SELF, KINDS, HIDE);
     fclose(f);
     snprintf(p, sizeof p, "%s/last.nwc", out), snprintf(nn, sizeof nn, "%s/net.nwc", out);
-    if (FINE) NQA = BATCH > 1 ? 12 : 16, noisetab();   /* (enough for every worker to have a window at hand: they take from .3 to 3 s) */
+    if (FINE) NQA = SELF ? 8 : BATCH > 1 ? 12 : 16, noisetab();   /* (enough for every worker to have a window at hand: they take from .3 to 3 s) */
     for (int i = 0; i < NQA; i++) WQ[i].w = walloc(BATCH), atomic_store(&WQ[i].left, (int)BATCH);
     if (VN) valwins(1);
     /* the parameters: the net built once */
@@ -1795,7 +1820,7 @@ static void opts(int argc, char **argv, int i0, int *vn)
     int64_t sd = 192;
     for (int i = i0; i < argc; i += 2) {
         if (i + 1 >= argc) die("no value for", argv[i]);
-        if (!strcmp(argv[i], "--val-n")) *vn = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--perm")) PERM = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--flip")) FLIP = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--real")) RSCAN = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--forbidden")) FORBIDDEN = argv[i + 1]; else if (!strcmp(argv[i], "--hard")) HARD = atof(argv[i + 1]); else if (!strcmp(argv[i], "--side")) sd = atoll(argv[i + 1]); else if (!strcmp(argv[i], "--self")) SELF = atoll(argv[i + 1]); else if (!strcmp(argv[i], "--cache")) CACHE = atof(argv[i + 1]); else if (!strcmp(argv[i], "--w")) WID = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--att")) ATT = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--way")) WAY = atof(argv[i + 1]); else if (!strcmp(argv[i], "--blurred")) BLUR = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--near")) NEAR = atof(argv[i + 1]); else if (!strcmp(argv[i], "--warp")) WARP = atof(argv[i + 1]); else if (!strcmp(argv[i], "--same")) SAME = atof(argv[i + 1]); else if (!strcmp(argv[i], "--whole")) WHOLE = atof(argv[i + 1]); else if (!strcmp(argv[i], "--qroot")) QROOT = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--part")) PART = atof(argv[i + 1]); else if (!strcmp(argv[i], "--hard")) HARD = atof(argv[i + 1]); else if (!strcmp(argv[i], "--out")) OUTDIR = argv[i + 1]; else if (!strcmp(argv[i], "--grey")) GREY = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--seed")) SEED = strtoull(argv[i + 1], nullptr, 10); else die("option", argv[i]);
+        if (!strcmp(argv[i], "--val-n")) *vn = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--perm")) PERM = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--flip")) FLIP = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--real")) RSCAN = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--forbidden")) FORBIDDEN = argv[i + 1]; else if (!strcmp(argv[i], "--hard")) HARD = atof(argv[i + 1]); else if (!strcmp(argv[i], "--side")) sd = atoll(argv[i + 1]); else if (!strcmp(argv[i], "--fine")) FINE = argv[i + 1]; else if (!strcmp(argv[i], "--self")) SELF = atoll(argv[i + 1]); else if (!strcmp(argv[i], "--cache")) CACHE = atof(argv[i + 1]); else if (!strcmp(argv[i], "--w")) WID = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--att")) ATT = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--way")) WAY = atof(argv[i + 1]); else if (!strcmp(argv[i], "--blurred")) BLUR = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--near")) NEAR = atof(argv[i + 1]); else if (!strcmp(argv[i], "--warp")) WARP = atof(argv[i + 1]); else if (!strcmp(argv[i], "--same")) SAME = atof(argv[i + 1]); else if (!strcmp(argv[i], "--whole")) WHOLE = atof(argv[i + 1]); else if (!strcmp(argv[i], "--qroot")) QROOT = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--part")) PART = atof(argv[i + 1]); else if (!strcmp(argv[i], "--hard")) HARD = atof(argv[i + 1]); else if (!strcmp(argv[i], "--out")) OUTDIR = argv[i + 1]; else if (!strcmp(argv[i], "--grey")) GREY = atoi(argv[i + 1]); else if (!strcmp(argv[i], "--seed")) SEED = strtoull(argv[i + 1], nullptr, 10); else die("option", argv[i]);
     }
     side(sd), asks();
 }
@@ -2012,13 +2037,14 @@ static int cmd_dump(int argc, char **argv)
     if (argc < 4) return fprintf(stderr, "usage: cube dump LIST OUT [N] [--side 192]\n"), 2;
     int vn = 0, N = argc > 4 ? atoi(argv[4]) : 4;
     if (argc > 5) opts(argc, argv, 5, &vn);
+    if (FINE) noisetab();
     load_list(argv[2], 0), mkdir(argv[3], 0755), NPOOL = ROUND, pool_start();
     win w = walloc(1);
     for (int i = 0; i < N; i++) {
         uint64_t r = SEED * 1000003 + (uint64_t)i * 7919;
         int k = 0;
         const double t0 = now();
-        while (make(&w, 0, rn(&r), 1, 1)) if (++k > 200) die("no windows with papyrus", nullptr);
+        for (;; k++) { const uint64_t sd = rn(&r); VS = r; if (!make(&w, 0, sd, 1, 1)) break; if (k > 200) die("no windows with papyrus", nullptr); }
         double pa = 0, lo = 1e9, hi = -1e9, to = 0;
         for (int64_t j = 0; j < H3; j++) if (w.pap[j]) pa++, to += w.tch[j], lo = fmin(lo, w.t[j]), hi = fmax(hi, w.t[j]);
         printf("window %d: papyrus %.3f, touching %.3f of it, turns %.1f, price of the signs %.2f %.2f, %d draws thrown away, %.2f s\n", i, pa / (double)H3, to / fmax(pa, 1), hi - lo, w.pen[0], w.pen[1], k, now() - t0);
@@ -2026,10 +2052,40 @@ static int cmd_dump(int argc, char **argv)
 #define DU(nm, f, sz) snprintf(p, sizeof p, "w%02d.%s", i, nm), wr(argv[3], p, w.f, (size_t)(sz))
         DU("ct.u8", u, S3), DU("t.f32", t, 4 * H3), DU("w.f32", w, 4 * H3), DU("tb.f32", tb, 4 * H3), DU("q.f32", q, 24 * H3), DU("n.i8", n, 3 * H3), DU("pap.u8", pap, H3), DU("tch.u8", tch, H3);
         if (WAY > 0) { DU("f.f32", f, 24 * H3); DU("wf.f32", wf, 4 * H3); }
-        if (SELF) { const int64_t n = SELF * SELF * SELF, c = n / 512; views(&w, 0, r); DU("tu.u8", tu, n); DU("su.u8", su, n); DU("hid.u8", hid, c); DU("ti.i32", ti, 4 * c); DU("wh.f32", wh, 4 * c); DU("wv.f32", wv, 4 * c); DU("sms.f32", sms, 8); }
+        if (SELF) { const int64_t n = SELF * SELF * SELF, c = n / 512; views(&w, 0, r); DU("tu.u8", tu, n); DU("su.u8", su, n); DU("hid.u8", hid, c); DU("ti.i32", ti, 4 * c); DU("wh.f32", wh, 4 * c); DU("wv.f32", wv, 4 * c); DU("sms.f32", sms, 8); if (FINE) { DU("tv.u8", tv, 64 * n); DU("sv.u8", sv, 64 * n); } }
     }
     atomic_store(&STOP, 1), pool_stop();
     return 0;
+}
+
+/* does the student see what is hidden from it? A net with random weights answers for one window, for the same with other ground where it is hidden, and with other ground where it is shown: the first two must agree to the last bit */
+static int cmd_leak(int argc, char **argv)
+{
+    if (argc < 3) return fprintf(stderr, "usage: cube leak LIST --side N --self N [--fine DIR] [--w 32] [--att 6]\n"), 2;
+    int vn = 0;
+    opts(argc, argv, 3, &vn);
+    if (!SELF || SELF > S || SELF % 16) die("--self: a multiple of 16 up to --side", nullptr);
+    if (FINE) noisetab();
+    load_list(argv[2], 0);
+    win w = walloc(1);
+    uint64_t r = SEED * 1000003;
+    for (int k = 0;; k++) { const uint64_t sd = rn(&r); VS = r; if (!make(&w, 0, sd, 1, 1)) break; if (k > 200) die("no windows with papyrus", nullptr); }
+    views(&w, 0, r);
+    const int64_t N = SELF, D = N / 8, M = D * D * D, Z = 256;
+    float *z[3];
+    double d[2] = {0};
+    for (int k = 0; k < 3; k++) {
+        z[k] = xm(4 * (size_t)(M * Z));
+        if (k) for (int f = 1; f <= (FINE ? 4 : 1); f += 3) for (int64_t i = 0; i < N * N * N * f * f * f; i++) {
+            const int64_t n = N * f, c = i / (n * n) / (8 * f) * D * D + i / n % n / (8 * f) * D + i % n / (8 * f);
+            if (w.hid[c] == (k == 1)) (f == 1 ? w.su : w.sv)[i] = (uint8_t)rn(&r);
+        }
+        nt fg;
+        nt_step_begin(), nt_out(vec(netx(w.su, w.sv, w.sms, 1, &fg, w.hid).c), z[k]), nt_step_end();
+        for (int64_t i = 0; k && i < M * Z; i++) d[k - 1] = fmax(d[k - 1], fabs((double)z[k][i] - (double)z[k - 1][i]));
+    }
+    printf("other ground where it is hidden: the answers move by %g at most; where it is shown: by %g\n", d[0], d[1]);
+    return d[0] != 0 || d[1] < 1e-3;
 }
 
 /* ---- tiles: the grid, the options and the files of max's src/wsm.c ---- */
@@ -2476,6 +2532,7 @@ int main(int argc, char **argv)
     if (!strcmp(c, "part")) return cmd_part(argc, argv);
     if (!strcmp(c, "field")) return cmd_field(argc, argv);
     if (!strcmp(c, "dump")) return cmd_dump(argc, argv);
+    if (!strcmp(c, "leak")) return cmd_leak(argc, argv);
     if (!strcmp(c, "tiles")) return cmd_tiles(argc, argv);
     if (!strcmp(c, "mean")) return cmd_mean(argc, argv);
     return fprintf(stderr, "usage: cube train|check|judge|part|field|dump|tiles|mean ... (the head of src/cube.c)\n"), 2;
