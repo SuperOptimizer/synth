@@ -172,6 +172,16 @@ The 34 looks of `data/judgeset.tsv`, with voxels of 7.9 to 9.6 um: 18 scans now 
 
   "All free" is nearer by these figures and still wrong: it had turned `fibres` down to .5 to .8, and the layers all looked alike. In real papyrus a smooth layer, its fibres seen along, lies next to a crumbly one, seen across; no figure of the fit knows that. So `fibres` is set to 1.5 (1.3 for Paris 4 of 20260411) and `mottle` to about .2, and all else fitted round them, which costs a tenth or two.
 
+### Six boxes that are not papyrus (28 December 2026)
+
+83 boxes of the newest scans were looked at, three slices each. Six have the holder's wall or a mass of sand in them: PHerc0306B r5, 0343P r1 and r3, 0525 r4, 1447 r2, 1585p r2. They now stand on `data/critic-leave.txt`; the rulers `stripes.py`, `grit.py` and `facecut.py` leave out what is on it, which they did not do before. What rests on these boxes, and has not been measured again unless it says so:
+
+- the looks of PHerc0306B, 0343P and 1447 (nine boxes each), 1585p (six) and 0525 (five): the wall or the sand was among the boxes they were fitted to. A figure asked for is the middle over the boxes, so one box moves it little; 1585p, already noted as odd, is the likeliest to be wrong.
+- the slits, the open air and the bends' waves (68 boxes and fewer): one of the six, 1585p r2. The report card below: none.
+- solid ground's stripes and lumps (docs/design.md): all six among 85.
+- the critics of 28 December: five of them among the real boxes they learned from, the same for both drawings. *Read again* without them: solid places .968 against .867 and, from a second start, .971 against .855; hardly another number.
+- `data/painter.tsv` still names them; painters trained until now may have seen them.
+
 ### Report card: set U against real boxes (27 December 2026)
 
 `tools/measure.py REAL.json OURS.json --compare`: 256^3 of 9.6 um (real: 7.9 to 9.6), places by chance on both sides, two boxes a look, three of a few. Of 85 figures 80 have our middle inside the range of the real boxes; the others are `a4`, `g2_10`, `g3_10`, `bz_50`, `touch_len`.

@@ -44,3 +44,10 @@ PHerc0826_20250821_L0_r3
 PHerc1447_20250521_L0_r3
 # no sheets to be seen, a mass of slag
 PHerc0826_20250821_L0_r6
+# the same in the newer scans, looked at 28 December 2026 (83 boxes, three slices each): the holder's wall, or a mass of sand (1585p)
+PHerc0306B_20261202_L0_r5
+PHerc0343P_20261223_L0_r1
+PHerc0343P_20261223_L0_r3
+PHerc0525_20261202_L0_r4
+PHerc1447_20261223_L0_r2
+PHerc1585p_20261205_L0_r2

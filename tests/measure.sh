@@ -52,5 +52,7 @@ fi
 t "axis.py finds a roll's middle line" "$PY" tests/axis_check.py
 t "across.py measures a sheet of known thickness" "$PY" -W ignore tests/across_check.py
 t "stripes.py tells striped, even and cloudy ground apart" "$PY" -W ignore tests/stripes_check.py "$O/stripes"
+t "facecut.py finds a sheet's bright faces and dark middle" "$PY" -W ignore tests/facecut_check.py "$O/facecut"
+t "grit.py counts and sizes grains; boxes with the holder in them are left out" "$PY" -W ignore tests/grit_check.py "$O/grit"
 [ $bad = 0 ] && echo "measure: ok"
 exit $bad

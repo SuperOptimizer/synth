@@ -12,6 +12,10 @@ from multiprocessing import Pool
 from scipy.ndimage import gaussian_filter as G, map_coordinates
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import boxes
 CUBE, EDGE, FW, SIDE, OPEN = 384., 70., 2.3548, 256, float(os.environ.get("OPEN", .10))   # of a wider box the middle 256 voxels, for memory's sake
+def read(f):   # the boxes of a list, without the real ones in which the holder or its filling stands (data/critic-leave.txt)
+    out = {l.strip() for l in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", "critic-leave.txt"), encoding="utf-8") if l.strip() and l[0] != "#"}; L = [l.strip() for l in open(f) if l.strip()]; K = [d for d in L if os.path.basename(os.path.normpath(d)) not in out]
+    if len(K) < len(L): print(f"{f}: {len(L) - len(K)} boxes with the holder in them left out", file=sys.stderr)
+    return K
 def key(d, t): return (t["real"][0].split("/")[0], t["real"][0]) if "real" in t else (os.path.basename(d).split("_")[0], os.path.basename(d).rsplit("_s", 1)[0])
 def load(d):
     t = boxes.head(d); n = [int(x) for x in t["n"][:3]]; c = [max(0, (x - SIDE) // 2) for x in n]; return t, float(t["um"][0]), np.array(np.memmap(d + "/ct.u8", "u1", "r", shape=tuple(n))[tuple(slice(o, o + SIDE) for o in c)])
@@ -59,7 +63,7 @@ def main():
     A = {}
     with Pool(int(os.environ.get("NP", 4))) as P:
         for a in sys.argv[1:]:
-            n, f = a.split("=", 1); A[n] = table([l.strip() for l in open(f) if l.strip()], P, n)
+            n, f = a.split("=", 1); A[n] = table(read(f), P, n)
     print("%-28s %5s " % ("", "cubes") + " ".join(f"{x:>11s}" for x in NAMES)); M = {}
     for n, T in A.items():
         if os.environ.get("EACH"):
