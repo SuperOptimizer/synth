@@ -321,6 +321,19 @@ Read in two more places. Places wrong on the judge at 2.4 um, 777 places in two 
 - **The curve** (one save a point, places wrong on the judge at 2.4 um / pairs over half a turn off at .61 mm on the unseen boxes, %; WSM v3 1.4 on the first): Z0 after 5, 10, 20, 40 and 80 thousand windows 48.5 / 38.9, 27.7 / 30.8, 20.6 / 27.7, 18.0 / 26.6, 15.0 / 25.0. Where the rate goes down to nothing at the end it is
   lower: Z0's save at 10,000 windows and 20,000 more 16.1 / 25.9; the net with the 2.4 um view, 95,000 of 115,000 windows, 9.3 / 19.6; an older net at 9.6 um on another list, 320,000 windows, 7.5 / 20.9. To let the rate fall is worth as much as twice the windows, or more. From these three, which differ in more than their
   length, an error falls as windows to the power -.18 to -.32 on the first judge and about -.1 on the second: a million windows promise 5 to 6 / 18 to 19 %. That is carried on from a line, not measured, and v3's 1.4 is far down that line.
+- **The first stage pays, and the longer it is the more** (W: `--sheets 1 --turns 0`, which cells lie on one sheet and nothing else; then 10,000 steps on turns, the rate from 2e-4 down to nothing; beside it Z0's save at the same step taught on in the same way, so both saw as many windows; one seed, one save a net). Pairs over half a turn off at .23 / .61 / 1.23 mm, %:
+
+| first stage, steps | taught, Z0 alone | with W first | difference | unseen, difference |
+|---|---|---|---|---|
+| 5,000 | 7.9 / 27.4 / 44.6 | 7.5 / 26.2 / 42.2 | -.4 +- .2 / -1.2 +- .8 / -2.4 +- 1.3 | +.3 +- .6 / -.7 +- .8 / -3.0 +- 1.4 |
+| 10,000 | 9.0 / 27.9 / 45.0 | 6.7 / 23.8 / 40.4 | -2.3 +- 1.1 / -4.1 +- 1.4 / -4.6 +- 1.2 | +.4 +- .8 / +.1 +- .8 / +.4 +- 1.8 |
+| 20,000 | 7.5 / 26.0 / 43.3 | 5.9 / 21.2 / 36.9 | -1.6 +- .3 / -4.8 +- .8 / -6.4 +- .9 | -1.0 +- .5 / -2.6 +- .8 / -2.7 +- 2.2 |
+| 40,000 | 6.3 / 23.3 / 39.5 | 4.0 / 15.7 / 28.5 | -2.3 +- .4 / -7.6 +- 1.9 / -11.0 +- 3.4 | -3.1 +- .8 / -6.9 +- 1.5 / -8.0 +- 2.6 |
+
+  By the rule (3 points and two errors on the taught boxes at two neighbouring lengths) it helps, at 10, 20 and 40 thousand steps. After 100,000 windows in all the last net is under everything taught on turns alone, 320,000 windows included (23.1 taught, 20.9 unseen at .61 mm). *Not known:* the judge at 2.4 um has read the first two pairs alone
+  and shows nothing yet (places wrong, with W less without: -.1 +- 1.2, -.5 +- 1.2); the pair of 40,000 is not read there. Nor is it known where the gain ends.
+- **Paused on 28 December, 17:24 UTC.** Not run: the net told the scroll's middle, Muon's rate run down, the pair for the 2.4 um view, the long run. The long run had been planned on turns alone (a million windows at 9.6 um, the rate held high, then 200,000 with the view while it goes to nothing; 5 to 6 % expected on the judge at 2.4 um). After the table above it
+  should begin with a first stage.
 - *A step, batch 2, the card (RTX 5080; here stood 5070 Ti by mistake) to itself:* .065 s by AdamW, .072 by Muon; with `--w 64` .186 and .207; `--phase 1` adds 1.5 %. (Here stood for an hour that the 2.4 um view makes a step six times as long. That was timed while two stopped runs held 10 GB of the card, and the net kept a part of itself in the computer's memory. With the card to itself it was .13 to .19 s, above.)
 - *The long run gets `--phase 1` all the same:* a choice, not a proven win. It was better than Z0 or level with it wherever it was read, and it costs next to nothing.
 - *Added after the reading:* how does Muon end once its rate has run down? 10,000 steps more from both last saves, the rates going down to nothing, the same windows. The rule, written before: Muon is taken up again only if it then beats Z0 by two paired errors at .61 mm on the unseen boxes and is no worse on the 2.4 um judge. Otherwise it is closed for this net.
