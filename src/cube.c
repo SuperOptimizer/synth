@@ -820,7 +820,7 @@ static int8_t NTAB[(1 << 16) + 1024];   /* noise of spread 32, read from a place
 static void noisetab(void) { uint64_t r = 0x6e6f697365ull; for (size_t i = 0; i < sizeof NTAB; i++) NTAB[i] = (int8_t)lrint(fmin(fmax(32 * sqrt(-2 * log(1 - ru(&r) * .9998)) * cos(2 * M_PI * ru(&r)), -127), 127)); }
 static void mixrow(const uint8_t *a, const uint8_t *b, double f, int64_t n, uint8_t *o)   /* reads and writes up to 31 past n */
 {
-    const int k = (int)lrint(f * 127);
+    const int k = f * 127 < 1 ? 1 : (int)lrint(f * 127);   /* (128 is no int8, it is -128: at a whole place 127 and 1) */
     const __m256i w = _mm256_set1_epi16((int16_t)(k << 8 | (128 - k))), h = _mm256_set1_epi16(64);   /* (128 - k and k by turns, of 128) */
     for (int64_t i = 0; i < n; i += 32) {
         const __m256i x = _mm256_loadu_si256((const __m256i *)(a + i)), y = _mm256_loadu_si256((const __m256i *)(b + i));
@@ -2006,7 +2006,7 @@ static void ready(const char *ckpt)   /* the net built and loaded */
     nt fg;
     nt_step_begin(), nt_out(net(w.u, w.v, w.ms, w.cen, 1, &fg).ph, sink), netload(ckpt), nt_step_end(), free(sink);
 }
-/* the fine views against the pictures at 9.6 um: windows as in training; the means of 4^3 fine voxels should be the picture, at no shift */
+/* the fine views against the pictures at 9.6 um: windows as in training, and the last one as cube middle reads them, at a whole place and in its own size; the means of 4^3 fine voxels should be the picture, at no shift */
 static int cmd_fine(int argc, char **argv)
 {
     if (argc < 5) return fprintf(stderr, "usage: cube fine LIST DIR WINDOWS [options as check]\n"), 2;
@@ -2020,7 +2020,10 @@ static int cmd_fine(int argc, char **argv)
     for (int i = 0; i < n; i++) {
         const int64_t f0 = atomic_load(&NFINE);
         const double t0 = now();
-        for (int k = 0; make(&w, 1, rn(&r), 1, 1); k++) if (k > 200) die("no windows with papyrus", nullptr);
+        const double whole[3] = {2, 2, 2};
+        const int as = i + 1 < n || n < 2;
+        if (!as) PLACE = whole, SLO = SHI = 1;
+        for (int k = 0; make(&w, 1, rn(&r), as, as); k++) if (k > 200) die("no windows with papyrus", nullptr);
         tt += now() - t0;
         const int64_t N = 4 * S;
         memset(m, 0, 4 * (size_t)S3);

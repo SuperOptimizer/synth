@@ -216,6 +216,8 @@ labels are the old ones. DIR/NAME.fine is box NAME's view (`boxpack fine`); a sc
   Boxes stay open, 22 of them (`--fine-keep`, 1.1 GB each): the windows come from 16 by turns, eight from each, an eighth of the boxes changes at a time, and the next ones are opened beforehand. .22 s a step on 8 cores that others use too, where it was .30 to .40, 1.2 at worst.
   The first loader went through 40 boxes with room for 22 and so opened a box anew for every window; it was read as "from .3 to 3 s a window" and not looked into for half a day.
 - *The first run,* from random weights, 1,325 of its 3,112 real boxes with a view of their own, share of pairs over half a turn off at .61 mm on the 34 held-back boxes: 42.5 % after 5,000 windows, 34.4 after 10,000, 29.8 after 15,000. What the view itself gives is not to be seen yet: 34.4 with it, 34.8 with the picture enlarged in its place (9 of the 34 boxes have one).
+- *A fault of 28 December, 06:20 to 08:10 UTC:* a plane or row of a view that falls on a whole voxel came out white (a weight of 128 in eight bits is -128). In training that was one row in 250; `cube middle`, which reads at the box's own size, got nothing but white views, and a net
+  read through it looked as if the 2.4 um scan hurt it (34.5 % wrong on boxes it had learnt from, 19.5 once mended). `cube fine` now looks at such a window too. Readings of whole boxes at 2.4 um made in those two hours are void.
 - `cube tiles` gives such a net the picture enlarged; it does not read a scan at 2.4 um yet.
 
 ## The scroll's middle as a hint (`--centre`, 28 December 2026)
