@@ -64,8 +64,8 @@ PHerc0846A	20260319102732-2.403um-0.2m-77keV-masked.zarr	15137	29587	29587	paint
 PHerc0846B	20250804142305-9.362um-1.2m-113keV-masked.zarr	13926	7859	7859	paint	
 PHerc1203	20250820131727-9.362um-1.2m-113keV-masked.zarr	18977	6844	6844	paint,judge	
 PHerc1203	20261223201356-9.362um-1.2m-113keV-vctomo-pag1000-masked.zarr	18987	6845	6845	paint,judge	new of 20250820131727: the same scan built anew with vctomo, q 2
-PHerc1218	20250521120456-8.640um-1.2m-116keV-masked.zarr	23247	7593	7593	paint,judge	
-PHerc1218	20261223210333-8.640um-1.2m-116keV-vctomo-pag1000-masked.zarr	23249	7593	7593	paint,judge	new of 20250521120456: the same scan built anew with vctomo, q 2
+PHerc1218	20250521120456-8.640um-1.2m-116keV-masked.zarr	23247	7593	7593	out	kept as a test scroll
+PHerc1218	20261223210333-8.640um-1.2m-116keV-vctomo-pag1000-masked.zarr	23249	7593	7593	out	new of 20250521120456: the same scan built anew with vctomo, q 2; kept as a test scroll
 PHerc1299	20260309130042-2.399um-0.2m-78keV-masked.zarr	49233	20579	20579	paint	
 PHerc1447	20250521151220-8.640um-1.2m-116keV-masked.zarr	24297	8343	8343	paint	
 PHerc1447	20261223155235-8.640um-1.2m-116keV-vctomo-pag1000-masked.zarr	24298	8343	8343	paint	new of 20250521151220: the same scan built anew with vctomo, q 2
