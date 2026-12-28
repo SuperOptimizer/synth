@@ -76,33 +76,44 @@ static inline float qg(uint64_t b) { const int i = (int)(b & 4095); return QT[i]
 static double rg(rng *r) { return qg(ri(r)); }
 
 /* ---- cubes of side Q: smoothing, least and greatest of a neighbourhood, sums ---- */
-static void smooth(float *a, float *t, int Q, double s)   /* a becomes a smoothed by s voxels, edges repeated; t: as much room */
+/* o = k[0] c + the sum over d = 1 .. r of k[d] (lo[d] + hi[d]), n long */
+static void taps(float *restrict o, const float *c, const float *const *lo, const float *const *hi, const float *k, int r, int64_t n)
+{
+    for (int64_t b = 0; b < n; b += 1024) {   /* in pieces that stay in the nearest cache */
+        const int64_t e = b + 1024 < n ? b + 1024 : n;
+        int d = 1;
+        if (r & 1) { const float *p = lo[1], *q = hi[1]; const float k0 = k[0], k1 = k[1]; for (int64_t i = b; i < e; i++) o[i] = k0 * c[i] + k1 * (p[i] + q[i]); d = 2; }
+        else { const float k0 = k[0]; for (int64_t i = b; i < e; i++) o[i] = k0 * c[i]; }
+        for (; d < r; d += 2) { const float *p = lo[d], *q = hi[d], *u = lo[d + 1], *v = hi[d + 1]; const float g = k[d], h = k[d + 1]; for (int64_t i = b; i < e; i++) o[i] += g * (p[i] + q[i]) + h * (u[i] + v[i]); }
+    }
+}
+static void smooth(float *a, float *t, int Q, double s)   /* a becomes a smoothed by s voxels, edges repeated; t: as much room. Plane by plane, all three ways at once: a plane is written back when no later one asks for it, so the cube passes through memory once */
 {
     if (s < .05) return;
-    float k[64];
-    int r = (int)ceil(3 * s);
-    double w = 0;
+    float k[32];
+    const int r = (int)ceil(3 * s);
+    double w = 1;
     if (r > 31) die("smoothing too wide", nullptr);
-    for (int i = -r; i <= r; i++) w += exp(-.5 * i * i / (s * s));
-    for (int i = -r; i <= r; i++) k[i + r] = (float)(exp(-.5 * i * i / (s * s)) / w);
+    if (Q < r + 3) die("smoothing too wide for the cube", nullptr);
+    for (int i = 1; i <= r; i++) w += 2 * exp(-.5 * i * i / (s * s));
+    for (int i = 0; i <= r; i++) k[i] = (float)(exp(-.5 * i * i / (s * s)) / w);
     const int64_t P = (int64_t)Q * Q;
+    float *u = t, *v = t + P, *ring = t + 2 * P, row[512 + 64];
+    const float *lo[32], *hi[32];
     for (int z = 0; z < Q; z++) {
-        float *o = t + z * P;
-        memset(o, 0, (size_t)P * 4);
-        for (int d = -r; d <= r; d++) { const int q = z + d < 0 ? 0 : z + d >= Q ? Q - 1 : z + d; const float *f = a + q * P, g = k[d + r]; for (int64_t i = 0; i < P; i++) o[i] += g * f[i]; }
+        for (int d = 1; d <= r; d++) lo[d] = a + (z - d < 0 ? 0 : z - d) * P, hi[d] = a + (z + d >= Q ? Q - 1 : z + d) * P;
+        taps(u, a + z * P, lo, hi, k, r, P);
+        for (int y = 0; y < Q; y++) {
+            for (int d = 1; d <= r; d++) lo[d] = u + (y - d < 0 ? 0 : y - d) * Q, hi[d] = u + (y + d >= Q ? Q - 1 : y + d) * Q;
+            taps(v, u + y * Q, lo, hi, k, r, Q);
+            for (int x = 0; x < r; x++) row[x] = v[0], row[r + Q + x] = v[Q - 1];
+            memcpy(row + r, v, (size_t)Q * 4);
+            for (int d = 1; d <= r; d++) lo[d] = row + r - d, hi[d] = row + r + d;
+            taps(ring + (z % (r + 1)) * P + y * Q, row + r, lo, hi, k, r, Q);
+        }
+        if (z >= r) memcpy(a + (z - r) * P, ring + ((z - r) % (r + 1)) * P, (size_t)P * 4);
     }
-    for (int z = 0; z < Q; z++) for (int y = 0; y < Q; y++) {
-        float *o = a + z * P + y * Q;
-        memset(o, 0, (size_t)Q * 4);
-        for (int d = -r; d <= r; d++) { const int q = y + d < 0 ? 0 : y + d >= Q ? Q - 1 : y + d; const float *f = t + z * P + q * Q, g = k[d + r]; for (int i = 0; i < Q; i++) o[i] += g * f[i]; }
-    }
-    float row[512 + 32];
-    for (int64_t j = 0; j < P; j++) {
-        float *o = a + j * Q;
-        for (int x = 0; x < Q + 2 * r; x++) row[x] = o[x < r ? 0 : x - r >= Q ? Q - 1 : x - r];
-        memset(o, 0, (size_t)Q * 4);
-        for (int d = 0; d <= 2 * r; d++) { const float g = k[d], *f = row + d; for (int x = 0; x < Q; x++) o[x] += g * f[x]; }
-    }
+    for (int z = Q - r < 0 ? 0 : Q - r; z < Q; z++) memcpy(a + z * P, ring + (z % (r + 1)) * P, (size_t)P * 4);
 }
 typedef struct { int Q; int32_t *s; } sums;   /* s: (Q + 1)^3, sums of all before */
 static void sums_of(sums *S, const uint8_t *a)
@@ -434,24 +445,27 @@ static void window(room *R, const boxt *b, rng *r, int aug, const double *at, fl
     }
 #define IX(a, i) (ix[a][i] < 0 ? -1 - ix[a][i] : ix[a][i])
     const float k = 1 / (b->pap - b->air), air = b->air;
-    const int64_t sx = bs[pl->ax[2]], sy = bs[pl->ax[1]], sz = bs[0];
-    int nbad = 0;
-    for (int z = 0; z < Q; z++) for (int y = 0; y < Q; y++) {
-        const uint8_t *u = b->u + IX(0, z) * sz + IX(1, y) * sy;
-        const float fz = fx[0][z], fy = fx[1][y], w0 = (1 - fz) * (1 - fy), w1 = (1 - fz) * fy, w2 = fz * (1 - fy), w3 = fz * fy;
-        float *o = R->a + ((int64_t)z * Q + y) * Q;
-        for (int i = 0; i < Q; i++) {
-            const uint8_t *v = u + IX(2, i) * sx;
-            const float f = fx[2][i], l = w0 * v[0] + w1 * v[sy] + w2 * v[sz] + w3 * v[sz + sy], h = w0 * v[sx] + w1 * v[sy + sx] + w2 * v[sz + sx] + w3 * v[sz + sy + sx];
-            o[i] = (l + (h - l) * f - air) * k;
-        }
-        uint8_t *m = R->bad + ((int64_t)z * Q + y) * Q;
+    const int A = sw ? 2 : 1, B = sw ? 1 : 2;   /* the window's axes that run along the box's y and x: read by the box's rows, whichever way the window lies, and turn the plane afterwards */
+    int x0 = INT32_MAX, x1 = 0, nbad = 0;
+    for (int i = 0; i < Q; i++) { const int q = IX(B, i); x0 = q < x0 ? q : x0, x1 = q > x1 ? q : x1; }
+    float *line = R->x2, *pf = R->x2 + (x1 - x0 + 2);
+    uint8_t *pb = R->q;
+    if ((int64_t)(x1 - x0 + 2) + (int64_t)Q * Q > N) die("a window too wide to read", nullptr);
+    for (int z = 0; z < Q; z++) {
+        const float fz = fx[0][z];
+        float *oz = R->a + (int64_t)z * Q * Q, *op = sw ? pf : oz;
+        uint8_t *mz = R->bad + (int64_t)z * Q * Q, *mp = sw ? pb : mz;
         const uint8_t *c = b->z + (IX(0, z) >> 2) * b->m[1] * b->m[2];
-        for (int i = 0; i < Q; i++) {
-            const int cy = IX(1, y) >> 2, cx = IX(2, i) >> 2;
-            m[i] = ix[0][z] < 0 || ix[1][y] < 0 || ix[2][i] < 0 || c[sw ? cx * b->m[2] + cy : cy * b->m[2] + cx];
-            nbad += m[i];
+        for (int j = 0; j < Q; j++) {
+            const uint8_t *u = b->u + IX(0, z) * bs[0] + IX(A, j) * bs[1] + x0, *uy = u + bs[1], *uz = u + bs[0], *ud = uz + bs[1], *cj = c + (IX(A, j) >> 2) * b->m[2];
+            const float fy = fx[A][j], w0 = (1 - fz) * (1 - fy), w1 = (1 - fz) * fy, w2 = fz * (1 - fy), w3 = fz * fy;
+            for (int i = 0; i < x1 - x0 + 2; i++) line[i] = w0 * u[i] + w1 * uy[i] + w2 * uz[i] + w3 * ud[i];
+            float *o = op + (int64_t)j * Q;
+            uint8_t *m = mp + (int64_t)j * Q;
+            const bool off = ix[0][z] < 0 || ix[A][j] < 0;
+            for (int i = 0; i < Q; i++) { const int q = IX(B, i); const float l = line[q - x0]; o[i] = (l + (line[q - x0 + 1] - l) * fx[B][i] - air) * k, m[i] = off || ix[B][i] < 0 || cj[q >> 2], nbad += m[i]; }
         }
+        if (sw) for (int y = 0; y < Q; y++) for (int i = 0; i < Q; i++) oz[y * Q + i] = pf[i * Q + y], mz[y * Q + i] = pb[i * Q + y];
     }
     const int g = TR.guard;
     if (g) smooth(R->a, R->t, Q, aug ? ru(r) * TR.sm / 1.5 : .5 * TR.sm / 1.5);   /* blur, up to 1 voxel of 9.6 um */
