@@ -8,6 +8,30 @@ What decides whether a drawing is good stays the ladder (docs/ladder.md): a net 
 
 The critic sees real CT, like the painter. **No unrolling net may ever learn from it, or start from its weights.**
 
+## Where it stands (paused 28 December 2026, 16:55 UTC)
+
+**Settled**
+- **Y2 is the drawing.** No leak of the turn into the greys on its 52 labelled boxes. Our two nets lose the sheet on 15.9 and 17.0 % of the touching ways, v3 on 1.3 %.
+- A steady tilt of the layers at 150 is not taken: v3 loses 3.4 points more, 1.5 are allowed ("Where the layers lead off the sheet").
+- A box drawn with labels and without is the same picture now (src/render.cu).
+
+**Cut off, no result**
+- *The tilt at 75:* 10 of 52 boxes drawn, no net has read it.
+- *The refiner:* built and tested, no picture of it ever judged. Two starts were thrown away unread because the critics had learnt nothing. The third taught the critics alone for 657 of 2,500 steps (best scores .552 and .572, .5 is a guess) and is on the old boxes of Y2.
+- *The second painter* as its rival: nothing read.
+- *A roll of 3.9 million points:* the crush stands at step 179 of about 300 after some 3,230 s of the laptop's card, so 40 minutes are missed. Whether it ends without crossings is not known.
+
+**Open:** real layers lead off their sheets more than ours do (middle .33 +- .08 against .17), and whether that is papyrus or the ruler.
+
+**Next, when it goes on**
+1. The refiner: the critics' lessons to 2,500 steps, 10,000 steps, then the judges below. About two and a half hours of the laptop's card up to the first judge.
+2. The tilt at 75, one reading under the same rule. If it passes it is a candidate only: a spread of tilts from 0 to 75, half of the boxes at 0, against Y2 by two winding nets taught with the same steps, fewer wrong ways on real open boxes by two errors. Not priced yet.
+3. The large roll from its saved step.
+
+**Where things lie**
+- *Branch `wip/tilt-and-lessons`:* the dial `askew_far` (src/render.cu, docs/style.md) and the stage `paint refine --teach` (src/refine.h, tests/refine.sh). The refiner's own test passes there; the whole suite has not been run on either. Where this page speaks of `--teach` or `askew_far`, it means that branch.
+- *On the laptop, not in the repository,* in `out/` of the worktree `fray` (26 GB): the 52 drawn boxes with labels (`leak/D`, 1.8 GB), the readings, the tilted boxes, the refiner's training boxes and the measuring scripts (`RF`, 10.6 GB), 62 real boxes (`REAL4`, 5.1 GB), the rolls (`P` and `P2`, 3 GB), the large roll's save (`big`, .3 GB), all rules with their times and Y2's six critics (`TR`, 1 GB). The drawn boxes can be made again from the rolls and the styles, the real ones fetched again; the readings and the rules are the part to keep.
+
 ## How it works
 
 - **One answer a place.** The answer hangs on a cube round the place and on nothing else: .43 mm (45 voxels of 9.6 um) for the small net, 1.8 mm for the large one, which reads the box at 19.2 um. No layer takes a figure over a tile. `critic selftest` checks the reach on the net itself.
@@ -670,6 +694,40 @@ No net was trained for this. The six critics that tell the drawing of 27 Decembe
 *Bright lines were asked about without a net too.* The brightest 2.5 % of real papyrus lies next to gaps 1.18 times as often as papyrus does (ours 1.19), on layer faces .50 (.67), beside fine dark spots .23 (.19): it sits on none of them more than ours does. So no lines were drawn on faces or walls.
 
 *One cause found.* Ours has 1.67 times as many closed hollows as real papyrus (153 and 91 a mm3; 3.5 errors), 1.8 times their volume (8.6 errors), 12 % too short and 9 % too thick. They are not its slits: they are the dark ends of three soft shades (`press_deep`, `muddle`, `cloud`).
+
+### Where the layers lead off the sheet: the trial (rule written 28 December 2026, 15:24 UTC, before a net read it)
+
+In pressed ground the layers one sees do not keep to the sheet. *Lead:* how far they lead off it over a way of 120 voxels, in turns; *off:* over half a turn. Real: ways along traced fibres that a second one accompanies, in the 14 boxes that forbid.py leaves open for aims (7 scrolls). Where layers lead off, our nets lose the sheet (the table below), and Y2 has too few such places:
+
+| touching ways | middle | 90th percentile | off, % |
+|---|---|---|---|
+| real | .33 +- .08 | 1.45 +- .40 | 35 +- 12 |
+| Y2 | .17 | .56 | 11 +- 3 |
+
+**How the tilt lies in real CT** (1,344 ways of 240 voxels, the same boxes): along the scroll the layers only waver; 30 voxels on nothing is left of a slope. Round the scroll they lead off steadily, the same way over a whole box and another way in the next: the leads of two ways agree by .60 at 60 to 150 voxels from each other and by .33 at 220 to 320 (Y2: .20 and .10). The steady slope is 50 um a mm round the scroll (28 to 65) and 17 along it; Y2 has 21 and 9. So it is broad ground tilted one way, not short stretches here and there.
+
+**The change:** `askew_far` (docs/style.md), a slow tilt by cells of 5 mm, two and a half times as long along the scroll. Set by the pictures of 12 boxes of the refiner's rolls, no net asked. One value, 150.
+
+**What counts:** the leads within two errors of the real ones (middle .17 to .49, 90th percentile .65 to 2.25: wide, for seven scrolls are few; Y2 fails the second); the mean of `blurm-1` and `proof-1` in touching places at least 5 points over Y2's 16.4 % and by two paired errors; WSM v3 wrong on at most 1.5 points more than on Y2 and .95 of the turns counted. All three: it is the new drawing. The nets read it twice at most.
+
+**First reading, 150: not taken.** Y2's 52 boxes with the tilt, 466 touching ways, errors by roll, the rise paired:
+
+| | Y2 | tilt 150 | asked | |
+|---|---|---|---|---|
+| lead, middle and 90th percentile | .17, .55 | .26, .85 | .17 to .49, .65 to 2.25 | met |
+| `blurm-1` wrong, % | 15.9 +- 3.1 | 32.4 (+16.5 +- 3.5) | mean of both +5, two errors | met |
+| `proof-1` wrong, % | 17.0 +- 3.8 | 30.3 (+13.3 +- 4.4) | | |
+| WSM v3 wrong, % | 1.3 +- .6 | 4.7 (+3.4 +- 1.3) | at most +1.5 | **missed** |
+| v3's turns counted | .99 | .95 | .95 | just met |
+
+16 of v3's 22 wrong ways are where the layers lead off. A second and last reading was fixed at 75 before it was drawn (without one extreme box the steady slope of real CT is 29, not 50, and that asks for about 75; seven scrolls cannot tell the two apart, and v3's answer to 150 was known by then). It was cut off after 10 of 52 boxes: **75 is not read.**
+
+**A doubt about the ruler, open.** A lead is the angle between the layers one sees and a trace, or v3's sheets; either can be wrong.
+- *For the doubt:* in the picture of PHerc1585p r3 (among the most tilted by v3's turns) v3's sheets cut through gaps one can see. There v3 is no ruler, and part of the tilt is its error.
+- *Against it:* in the traced boxes v3 stays on the trace also where the layers lead off (middle change of turn .17 there, .09 elsewhere).
+- *Why it matters:* if leads are partly the ruler's mistakes, a drawing that matches them teaches a net to pass over layers it can see.
+
+*Looked at in real CT and dropped:* that fibres' lines keep to the sheet while broad greys tilt (they lead off as much); that rings about the scan's axis do it (rings are there, 1.05 to 1.2 times the ground in a slice, but in the one box compared by eye the layers do not run with them).
 
 ### The refiner (rule written 28 December 2026, 14:01 UTC, before a step of it)
 
