@@ -251,6 +251,8 @@ A crack that thin is less than a voxel wide and hardly shows. No fresh place was
 
 *What the fine detail lacks* (nine looks, mean square x 1000): real 33.4, ours on main 28.8, with floor and long lumps 19.2. Two thirds of what the latter lacks is on the bright side, and most of that is missing on main too. The critic hardly goes by it (docs/critic.md), so it is left.
 
+*The faces* (28 December 2026). The same boxes; the grey along lines at right angles to a face, 53 figures: levels from 20 um in the air to 40 um in the wood, steepness, unevenness, ruggedness over 18, 36 and 72 um, stray bits, by the width of the gap. One is off by the rule above: beside gaps of 60 to 200 um, 48 % of the faces have a bright rim (over 1.25 within 30 um) in real, 34 % in ours (3.2 spreads, 5.5 errors). It is no matter of the face: 30 to 60 um deeper on the same lines the share is 47 % and 36 %, so ours has .69 of real's at the face and .70 behind it. That is the bright detail our papyrus lacks everywhere. **Of their own, our faces have nothing wrong that these figures see.** The critic loses 35 to 39 % of its gap when faces are covered (docs/critic.md), but that cover also hides the fine detail of 2.5 voxels to either side, which is much of a thin sheet.
+
 ### Report card: set U against real boxes (27 December 2026)
 
 `tools/measure.py REAL.json OURS.json --compare`: 256^3 of 9.6 um (real: 7.9 to 9.6), places by chance on both sides, two boxes a look, three of a few. Of 85 figures 80 have our middle inside the range of the real boxes; the others are `a4`, `g2_10`, `g3_10`, `bz_50`, `touch_len`.
