@@ -82,6 +82,14 @@ Does a drawing mark its seams, and what gives ours away at which depth of the sh
 
 On an RTX 5060 Ti: 1500 steps of 32 x 64^3 in four minutes, 1.7 GB on the card; a map of a box of 384^3 in 1.5 s.
 
+What does a trained critic go by? (`tools/covers.py`; its head says what each cover is and what it cannot say)
+
+    out/critic levels LIST D/greys.txt
+    python tools/covers.py cut LIST $k D --greys D/greys.txt                                    # D/NAME.$k.list for every cover, `none` among them; 2 real and 2 of ours a scan
+    for n in none fine mid shave dark greys pores crumbs gap edge flat shape; do
+        out/critic score D/$n.$k.list --net NET --out D/ans/$n.$k.1.f32 --tests 96 --greys D/greys.txt; done     # NET: one that never saw part k
+    python tools/covers.py say D --less greys
+
 ## Results, 9.6 um
 
 ### First set (26 December 2026, 04:35 UTC)
@@ -637,3 +645,28 @@ Half as much again for what goes wrong: **$2 to $2.5**, one night on the 5060 Ti
 | the look improves and the labels get worse | the ladder: a net trained on tuned boxes against one trained on untuned ones, on real boxes. **This decides** | the tuned painter is thrown away |
 
 **Decided before it is run:** it is kept if, on unseen scans, a fresh critic's score falls by more than two errors of the difference, no more boxes fail the check than before, and the net trained on its boxes is no worse on the ladder.
+
+### What the critic goes by, part by part (28 December 2026)
+
+No net was trained for this. The six critics that tell the drawing of 27 December ("Y2", b20fd60) from vctomo's boxes were asked about parts they had never seen, 13 looks, once as the boxes are and once with a part covered in real and ours alike (`tools/covers.py`). *Closed:* the share of the gap between the two kinds' answers that the cover takes away; error by scans drawn anew.
+
+| covered | solid places (10 looks) | all places (13) |
+|---|---|---|
+| all detail inside papyrus, faces alike, gaps plain | 106 % +- 8 | 84 +- 6 |
+| all detail inside papyrus | 98 +- 10 | 69 +- 6 |
+| detail finer than 3 voxels | 54 +- 6 | 45 +- 5 |
+| detail from 3 voxels to 40 um (27 to 94 um long) | 52 +- 13 | 21 +- 6 |
+| faces, 2.5 voxels to either side | 35 +- 6 | 39 +- 4 |
+| closed hollows under 3000 voxels, filled | 34 +- 8 | 13 +- 2 |
+| the darkest tenth held back | 16 +- 8 | 9 +- 3 |
+| ours given the real look's greys by rank | 15 +- 11 | 17 +- 7 |
+| the brightest tenth held back | 9 +- 7 | 3 +- 4 |
+| inside of gaps; loose crumbs | 0; 0 | 5 +- 2; 0 |
+
+**What gives us away is the pattern inside papyrus, then the faces; not how bright or dark it is, and not what lies in the gaps.** With papyrus flat, faces alike and gaps plain the critics fall from .92 to .60: the shapes of sheets and gaps are nearly right. Less what the ranks of grey close, paired: fine +39 +- 14, middle +38 +- 11, faces +21 +- 10, hollows +20 +- 15.
+
+*Caution.* A covered picture is one these critics never learned from: trust the order of the rows, not the per cent. The rows overlap and do not add up. And a critic goes by what tells best; once that is mended, a new one may find something else.
+
+*Bright lines were asked about without a net too.* The brightest 2.5 % of real papyrus lies next to gaps 1.18 times as often as papyrus does (ours 1.19), on layer faces .50 (.67), beside fine dark spots .23 (.19): it sits on none of them more than ours does. So no lines were drawn on faces or walls.
+
+*One cause found.* Ours has 1.67 times as many closed hollows as real papyrus (153 and 91 a mm3; 3.5 errors), 1.8 times their volume (8.6 errors), 12 % too short and 9 % too thick. They are not its slits: they are the dark ends of three soft shades (`press_deep`, `muddle`, `cloud`).

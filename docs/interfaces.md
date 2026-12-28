@@ -17,6 +17,7 @@ One file type for scrolls, `NAME.scr` (`include/scroll.h`), and one for boxes. C
     python tools/grit.py NAME=LIST ..                                         the bright grains in papyrus: how many, how large, how bright, how round; real and drawn boxes alike; EACH=1: scroll by scroll
     python tools/facecut.py NAME=LIST ..                                      the mean grey across a sheet from face to face, faces found by the step to air: loose sheets, and packs by the depth under their free face; EACH=1; DUMP=FILE.npz
     python tools/pressed.py made OUT.tsv BOX ..                                how much of a scroll is pressed solid, to hold against real scrolls (docs/critic.md)
+    python tools/covers.py cut LIST FOLD DIR .. | say DIR                       what a trained critic goes by: a part of the picture covered in real and ours alike, and how much of the gap in its answers that takes away (docs/critic.md)
     python tools/sections.py made OUT.tsv NAME=BOX .. [--pics DIR]              a whole cross-section: where the open ground lies, how far gaps run, how flat the section and its sheets lie (docs/critic.md)
     python tools/packs.py made OUT.tsv NAME=BOX .. [--win MM] [--pics DIR]    a whole cross-section: packs of sheets that lie one way, their number and size, and how sharply they meet (docs/design.md)
     python tools/shades.py OUT.tsv NAME=BOX,..                               broad shades of solid papyrus, 30 to 120 um across the sheets, and how far they go on along them (docs/design.md)

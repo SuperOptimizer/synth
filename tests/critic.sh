@@ -74,5 +74,36 @@ cp "$T/sheet/l/ph.f32" "$T/sheet/b/"; echo "grey 60 130" >> "$T/sheet/b/box.txt"
 awk -F'\t' '$2 == "both" { b = $5; v[$3] = $5 - $6 } END { print "seam less joint", b, "; falls when the picture is evened round the seam by", v[9], ", round the joint by", v[10], ", all by", v[8]; exit !(b > 1 && v[9] > .8 * b && v[10] < .1 * b && v[8] > .8 * b) }' "$T/sheet/s.tsv"; ok "and the reading by depth says where that mark lies"
 for k in 2 3 4; do awk -v k=$k -v b="$T/ask/line0" 'BEGIN { printf "%s 48 %.2f 50 joint\n%s 40 %.2f 52 seam\n", b, 14.5 * k - .5, b, 14.5 * k + 6.75 }'; done > "$T/points"
 $C at "$T/ask/line.list" "$T/points" "$T/at.tsv" --net "$T/ask-line/0/critic.net" --patch 24 --batch 4 --grey box > "$T/at.log"; awk '{ v = $5 == "seam" ? $6 : -$6; if (v < 1) bad = 1; n++ } END { exit !(n == 6 && !bad) }' "$T/at.tsv"; ok "and it answers rightly at given places"
+$PY - "$T" <<'X'
+import sys, os, numpy as np; from scipy import ndimage as nd   # sheets and gaps, all alike, but `ours` have closed hollows in the papyrus: a cover that fills them must take the difference away, one that clears the gaps must not
+sys.path.insert(0, "tools"); import covers as c
+T, g, n, L = sys.argv[1] + "/cov", np.random.default_rng(5), 96, []; z, y, x = np.mgrid[:n, :n, :n].astype("f4")
+for i in range(16):
+    k, s = i % 2, "ABCD"[i // 4]; q = (y + .2 * z + 7 * i) / 32 % 1; pap = q > .25; h = np.zeros((n, n, n), "f4"); P = np.argwhere(pap & (q > .45) & (q < .8)); P = P[g.integers(0, len(P), 260)]; h[tuple(P.T)] = 1; ball = nd.distance_transform_edt(h == 0) < 2.4
+    v = 60 + 70 * nd.gaussian_filter((pap & ~(ball & (k == 1))).astype("f4"), .7) + 6 * nd.gaussian_filter(g.normal(0, 1, (n, n, n)), .8) / .3; o = f"{T}/b/{s}_r{i}" if not k else f"{T}/b/{s}_s7_{i}"; os.makedirs(o, exist_ok=True); u = np.clip(v, 1, 255).astype("u1"); u[:, :, :12] = 0; u.tofile(o + "/ct.u8")
+    open(o + "/box.txt", "w").write(f"um 9.6\norg {i} 0 0\nn {n} {n} {n}\n"); L.append(f"{k}\t{i // 4 % 2}\t{s}_x\t{o}\n")
+open(T + "/list", "w").writelines(L)
+u = np.fromfile(o + "/ct.u8", "u1").reshape(n, n, n); p = c.parts(u, 9.6, 60, 130); q = {k: c.cover(k, p, u > 0) for k in ["none"] + c.NAMES if k != "greys"}; deep = (p["deep"] > 4) & (u > 0); far = lambda k, m: float(abs(q[k] - p["x"])[m].max()); left = c.parts(np.clip(q["pores"] * 70 + 60, 1, 255), 9.6, 60, 130)["pore"].sum()
+print("hollow voxels %d, after `pores` %d; gap moves papyrus by %.3f, flat moves air by %.3f, spread inside papyrus %.3f, flat %.3f" % (p["pore"].sum(), left, far("gap", ~p["air"]), far("flat", p["air"]), q["none"][deep].std(), q["flat"][deep].std()))
+sys.exit(not (p["pore"].sum() > 3000 and left < .02 * p["pore"].sum() and far("none", u >= 0) == 0 and far("gap", ~p["air"]) == 0 and far("flat", p["air"]) == 0 and q["flat"][deep].std() < .5 * q["none"][deep].std()))
+X
+$C levels "$T/cov/list" "$T/cov/greys.txt" > /dev/null; $PY tools/covers.py cut "$T/cov/list" 0 "$T/cov" --greys "$T/cov/greys.txt" none pores gap mid greys --boxes 4 --side 80
+$C score "$T/cov/none.0.list" --net "$T/bare/0/critic.net" --out "$T/cov/ans/none.0.1.f32" --greys "$T/cov/greys.txt" --levels 1 --width 8 --patch 24 --batch 8 --tests 24 > "$T/cov/none.log"
+$PY - "$T/cov" <<'X'
+import sys, shutil, numpy as np   # answers with a known end: ours less real 4 before; pores: ours 3 lower (three quarters closed); gap: both 1 higher (nothing); mid: real .5 lower, so further apart
+d = sys.argv[1]; r = np.fromfile(d + "/ans/none.0.1.f32", "f4").reshape(-1, 8); y = r[:, 7] > 0; r[:, 4] = np.where(y, 2, -2) + np.random.default_rng(1).normal(0, .01, len(r)); put = lambda k, a: a.astype("f4").tofile(f"{d}/ans/{k}.0.1.f32"); put("none", r)
+for k, o, e in (("pores", -3, 0), ("gap", 1, 1), ("mid", 0, -.5)): q = r[::-1].copy(); q[:, 4] += np.where(q[:, 7] > 0, o, e); put(k, q)
+sys.exit(not (y.any() and (~y).any()))
+X
+$PY tools/covers.py say "$T/cov" --less gap | tee "$T/cov/say.txt"; awk '/^solid/ { exit } $1 == "pores" { p = $4 + 0; l = $(NF - 2) + 0 } $1 == "gap" { g = $4 + 0 } $1 == "mid" { m = $4 + 0 } END { exit !(p == 75 && l == 75 && g == 0 && m > -13.5 && m < -11.5) }' "$T/cov/say.txt"
+[ "$(find "$T/cov/pores" -name ct.u8 | wc -l)" -eq 8 ]; $PY - "$T/cov" <<'X'
+import sys, os, numpy as np   # the masked ground stays masked, real boxes are not given another's greys, and `none` is the box itself
+d = sys.argv[1]; bad = 0
+for l in open(d + "/none.0.list"):
+    k, _, _, b = l.rstrip("\n").split("\t"); f = os.path.basename(b); u = np.fromfile(f"{d}/b/{f}/ct.u8", "u1").reshape(96, 96, 96)[8:88, 8:88, 8:88]; r = {n: np.fromfile(f"{d}/{n}/{f}/ct.u8", "u1").reshape(80, 80, 80) for n in ("none", "pores", "gap", "greys")}
+    bad += (r["none"] != u).any() or (k == "0") != bool((r["greys"] == u).all()) or any(((v == 0) != (u == 0)).any() for v in r.values()) or (k == "1" and (r["pores"] == u).all())
+sys.exit(int(bad))
+X
+ok "covers: what each covers, and the share of the gap it closes"
 sed 's/^um .*/&\nreal PHerc0332/' "$T/b/A_x_r1/box.txt" > "$T/x"; mkdir -p "$T/bad"; cp "$T/b/A_x_r1/ct.u8" "$T/bad/"; cp "$T/x" "$T/bad/box.txt"; printf '0\t0\tA_x\t%s\n' "$T/bad" > "$T/badlist"
 if $C view "$T/badlist" "$T/v" > "$T/no.log" 2>&1; then echo "FAIL: PHerc0332 was taken"; exit 1; fi; grep -q 'test scroll' "$T/no.log"; ok "PHerc0332 is refused"
