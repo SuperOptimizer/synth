@@ -238,3 +238,27 @@ directions are to agree if the labels put them on one sheet and to part if not. 
 
 **The rule, written before any net of it was read:** W, 5,000 steps of that loss alone from random weights, on the same 400 boxes as the test above, seed 11; B1, B2, 10,000 steps on turns that begin on W, the same windows as N1 and N2 there. Read as there, and with the same thresholds: **it helps** if at 10,000 steps, at .61 mm, B is
 better than N by at least 3 points and by two errors, in both seeds, and at 1.23 mm not worse by more than one; not decided if the error is over 1.5 points and the gain under four of them. **It pays** if B after 5,000 + 5,000 steps beats N after 10,000 by two errors.
+
+*What came out* (small net, 9.6 um, 34 held-back boxes, share of pairs over half a turn off at .23 / .61 / 1.23 mm after 10,000 steps): N1 10.3 / 29.4 / 45.3 %, B1 8.0 / 24.4 / 41.2; N2 10.6 / 29.0 / 44.2, B2 8.4 / 24.4 / 38.6. At .61 mm that is -5.1 +- 2.2 and -4.6 +- 2.6:
+the second seed misses two errors, so by the rule **not decided**. That it pays is not shown (-1.7 +- 3.0). The stage learns from the same labels, and B had 5,000 steps more than N: a part of the gain may be no more than that. The next section has the fair control.
+
+## The nets know how dense the sheets lie and do not count them (28 December 2026)
+
+The two nets of real boxes from random weights (12.6 M weights: 9.6 um alone, 320,000 windows; with the 2.4 um view, 80,000) were read on 46 boxes they had learnt from and on 46 of the same scrolls that they had not. Truth: WSM v3's dense turns.
+
+| over half a turn off at .23 / .61 / 1.23 mm, % | taught boxes | unseen boxes |
+|---|---|---|
+| 9.6 um | 6.1 / 23.1 +- 1.3 / 37.7 | 6.6 / 20.9 +- 2.2 / 33.5 |
+| with the 2.4 um view | 6.2 / 22.3 +- 1.5 / 36.8 | 6.1 / 22.3 +- 2.3 / 36.4 |
+
+- **It is not variety that is missing:** they fail on their own boxes as much.
+- *Eight boxes alone* the same net learns by heart: .1 % at .61 mm after 5,000 windows without turning and scaling; the 9.6 um net taught on with those eight, turned and scaled, 30 to 9 % in 10,000 windows.
+- *Where:* along the sheets 9 % wrong at .61 mm, slanting 23, across them 39; under half a turn between the ends 6 %, over three turns 42. The turns counted are .998 of the true ones, too many as often as too few. The window's edge, tight or wide sheets, bends: little or nothing.
+- *Does it see the single sheets?* Hardly. The net's own band, asked for with weight .5, says .51 on sheets' middles and .38 between them, a correlation of .23 with the labels' band (.17 where sheets lie under 130 um apart). With one constant for the window its running phase meets the turns modulo one to a mean cosine of
+  .20 (that is the `--circ` term, weight .2). In blocks of .23 mm with a constant each it is .73; a plane through the true turns there, so density and direction without a sheet, has .90.
+
+**`--phase W`:** two more maps, cos and sin of 2 pi times the turn, at every cell. A smooth slope gets nothing there. (Asked for by the coordinator of this work.)
+
+**The arms, and the rule, written before any of them was read:** all from random weights, 9.6 um alone, the same list (3,112 real boxes with v3's labels, a tenth of the windows drawn ones), seed 1, the same windows in the same order, a cosine from 2e-4 over 160,000 steps, stopped at 40,000 (80,000 windows).
+Z0: the net as it is. Z1: `--phase 1`. Z2: `--w 64`, four times the weights. A net's figure is the mean of its saves at 30,000, 35,000 and 40,000. What the long run gets is what has at .61 mm **on the taught boxes** at least 3 points and two paired errors less than Z0; Z2, whose steps cost more, against a small
+net of the same card time. *The first stage once more:* W, `--sheets 1 --turns 0`, has saves at 5,000, 10,000, 20,000 and 40,000 steps; 10,000 steps on turns from each, and the same from Z0's saves at those steps, so that both had as many steps. It helps if it is better by the same measure at two of the four lengths next to each other.

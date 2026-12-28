@@ -198,8 +198,10 @@ c = np.fromfile('$T/a/ct.u8', 'u1').reshape(128, 128, 128); v = np.zeros((544, 5
 out/boxpack fine $F/v.u8 544 560 520 8 20 4 $F/ok/a.fine > /dev/null; out/boxpack fine $F/v.u8 544 560 520 8 32 4 $F/off/a.fine > /dev/null; echo $T/a > $F/l; printf '%s\n%s\n' $T/a $T/b > $F/l2
 out/cube fine $F/l $F/ok 6 --side 64 | tee $F/ok.log | tail -1; grep -c ": fine" $F/ok.log | grep -qx 6 || fail "the fine view is not read"; out/cube fine $F/l $F/off 3 --side 64 > $F/off.log && fail "a view 12 voxels off passes"
 out/cube fine $F/l2 $F/ok 8 --side 64 --seed 3 | grep -q enlarged || fail "a box without a fine view"
-for k in "f --fine $F/ok" "s --sheets 1 --turns 0"; do set -- $k; D=$F/net$1; shift; out/cube train $F/l2 $D --steps 2 --side 64 --w 8 --att 1 --workers 2 --perm 2 --val-n 0 "$@" > $D.log 2>&1 || { tail -3 $D.log; fail "training with $*"; }; done
+for k in "f --fine $F/ok" "s --sheets 1 --turns 0" "p --phase 1"; do set -- $k; D=$F/net$1; shift; out/cube train $F/l2 $D --steps 2 --side 64 --w 8 --att 1 --workers 2 --perm 2 --val-n 0 "$@" > $D.log 2>&1 || { tail -3 $D.log; fail "training with $*"; }; done
 grep "which sheet" $F/nets.log | awk '{ ok = $3 > .1 && $3 < 5 } END { exit !ok }' || fail "the loss of sheets"; out/cube middle $F/netf/net.nwc $F/l2 $F/m --fine $F/ok --side 64 | grep "2 boxes, 1 with" || fail "cube middle"
+grep "^phase" $F/netp.log | awk '{ ok = $2 > .5 && $2 < 3 } END { exit !ok }' && grep -q "^phase 1" $F/netp/net.txt || fail "the loss of the phase"
+out/cube middle $F/netp/net.nwc $F/l2 $F/mp --side 64 > /dev/null; [ $(wc -c < $F/m/t0000000.bin) = $((4 * 32768)) ] && [ $(wc -c < $F/mp/t0000000.bin) = $((6 * 32768)) ] || fail "the maps cube middle writes"
 printf '0 4 6 8\n1 32 32 32\n' > $F/at; out/cube middle $F/netf/net.nwc $F/l2 $F/m2 --fine $F/ok --at $F/at --side 64 | grep -q "2 windows, 1 with" && cmp $F/m/t0000001.bin $F/m2/t0000001.bin || fail "cube middle --at"
 echo $R/r.syn > $F/lr; sed 's/^wind,v3/wind,run/' $R/bar.tsv > $F/run.tsv; out/cube middle $F/netf/net.nwc $F/lr $F/m3 --side 64 --real 1 --forbidden $R/bar.tsv > /dev/null || fail "cube middle refuses a judge's box"
 out/cube middle $F/netf/net.nwc $F/lr $F/m3 --side 64 --real 1 --forbidden $F/run.tsv > /dev/null 2>&1 && fail "cube middle reads where no net may run"

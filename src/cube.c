@@ -6,6 +6,7 @@
         [--same 1: pairs 32 and 80 voxels apart in one sheet count so many times as much] [--qroot 0|1: the normals' error by its root] [--part 0: the share of windows drawn where the picture's grain leaves the sheet]
         [--scale .8,1.25] [--hard .5] [--touch 2] [--gap .2] [--circ .2] [--perm 1] [--flip 1] [--grey 1] [--val-n 16] [--val-every 1000] [--save 1000] [--workers 4] [--seed 1] [--fixed N: the same N windows for ever]
         [--fine DIR: the net reads each window from the scan at 2.4 um too, [(4 side)^3], from DIR/NAME.fine; a box without one is enlarged] [--sheets 0: a loss on which cells lie on one sheet and which do not, no turns asked for] [--turns 1: the weight of the loss on turns]
+        [--phase 0: a second answer, how far from one sheet's middle to the next each cell lies]
         [--centre FILE: the net is told where the scroll's middle lies. FILE: lines `SCROLL/VOLUME.zarr UM Z Y X`, places on that middle in voxels of level 0; `-`: only what a drawn box says of itself (`axis` in box.txt)]
         --perm 1 --flip 1: windows are turned and mirrored in all 48 ways; --perm 2: in the 16 that leave the box's first axis (the scroll's) where it is; --perm 0 --flip 0: not at all
         LIST: a box folder a line; or "scr FILE.scr [um [render's options]]": boxes of that scroll at random places, drawn by render (CUBE_RENDER, default out/render) while training:
@@ -44,6 +45,8 @@
    net has over half a turn apart; and how far its errors are the grain's own ("follows the grain": 0 the sheet, 1 the grain, +- over windows), if the windows have places where the two part.
    --same K: the loss asks hardly at all whether two far places lie in one sheet (12 % of the weight at 80 voxels): this makes such pairs count K times. --qroot 1: 7 degrees off cost next to nothing as a square. --part P: that share of windows
    is the best of four places by part.u8 (`cube part` first).
+   --phase W: two more maps, cos and sin of 2 pi times the turn, asked for at every cell (with weight W, by their squares), whole turns on the sheets' middles: a running phase of the right slope is right on average and slips
+   where it will, and this answer it does not help: each sheet has to be put where it is. The sin's sign goes with the hand the running phase has. `cube middle` writes both, x 127 in eight bits, behind the band and the papyrus.
    --whole W: the step from one sheet's middle to the next, the second and the third is asked for as a whole one, whatever its width, with weight W, in full after a tenth of the steps: for a net that already counts (--from).
    Without --real the nets of this program never see a real scan while they learn: a box without a synthetic scroll's name, its seed and its exact turns is refused.
    --real 1 --forbidden FILE (docs/next.md, "the same real boxes at 9.6 um"): boxes of real scans may stand in LIST: box.txt with `real SCROLL/SCAN`, `at`, `n`, `step`, ct.u8, ph.i16 (the turn x 512 at half resolution, running on through the
@@ -323,7 +326,7 @@ static void rdbox(const boxf *b, const char *nm, int k, const int64_t n[3], cons
 /* u the CT [S^3], ms its mean and 1 / deviation; on H^3: t the turn less its mean, w what a cell's turn counts, tb the band wanted, ts papyrus or not, wb whether those count, q n n' (zz yy xx zy zx yx), wq;
    pen: a price on each sign while the net has not settled on one. pap, tch, n: for the scores. f, wf (with --way): as q and wq, of the way the fibres run */
 static _Atomic long long NTOLD;   /* windows that were told the scroll's middle */
-typedef struct { uint8_t *u, *pap, *tch; int8_t *n; float *ms, *t, *w, *tb, *ts, *wb, *q, *wq, *pen, *f, *wf; int8_t *g; uint8_t *tu, *su, *tv, *sv, *hid; int32_t *ti; float *tms, *sms, *wh, *wv; uint8_t *v; float *cen; } win;   /* g: the grain, to the side n points to; for the scores alone. v: with --fine, the same window from the scan at four times the resolution, [(4 S)^3]. With --self, of the net's side: tu what the teacher sees, su the student (tv, sv: their 2.4 um views, with --fine), standardised by tms, sms; and on the student's cells of 8 voxels: hid the hidden ones, ti the same place's cell among the teacher's, wh and wv the hidden and the shown ones that count */
+typedef struct { uint8_t *u, *pap, *tch; int8_t *n; float *ms, *t, *w, *tb, *ts, *wb, *q, *wq, *pen, *f, *wf; int8_t *g; uint8_t *tu, *su, *tv, *sv, *hid; int32_t *ti; float *tms, *sms, *wh, *wv; uint8_t *v; float *cen, *off; } win;   /* off: what t lacks of the turns that are whole on sheets' middles */   /* g: the grain, to the side n points to; for the scores alone. v: with --fine, the same window from the scan at four times the resolution, [(4 S)^3]. With --self, of the net's side: tu what the teacher sees, su the student (tv, sv: their 2.4 um views, with --fine), standardised by tms, sms; and on the student's cells of 8 voxels: hid the hidden ones, ti the same place's cell among the teacher's, wh and wv the hidden and the shown ones that count */
 static double SLO = .8, SHI = 1.25, HARD = .5, TOUCH = 2, GAP = .2;
 static int PERM = 1, FLIP = 1, GREY = 1;
 static uint64_t SEED = 1;
@@ -350,6 +353,7 @@ static win walloc(int64_t B)
     if (FINE && !SELF) w.v = nt_host_alloc(64 * v);
     if (FINE && SELF) w.tv = nt_host_alloc(64 * sv), w.sv = nt_host_alloc(64 * sv), memset(w.tv, 0, 64 * sv), memset(w.sv, 0, 64 * sv);
     if (CENTRE) w.cen = calloc((size_t)(B * CC), 4);
+    w.off = calloc((size_t)B, 4);
     if (SELF) w.tu = nt_host_alloc(sv), w.su = nt_host_alloc(sv), w.hid = calloc(sc, 1), w.ti = calloc(sc, 4), w.tms = calloc((size_t)B, 8), w.sms = calloc((size_t)B, 8), w.wh = calloc(sc, 4), w.wv = calloc(sc, 4), memset(w.tu, 0, sv), memset(w.su, 0, sv);
     return w;
 }
@@ -360,6 +364,7 @@ static win at(const win *w, int64_t b)   /* the batch's b-th window */
     if (w->v) r.v = w->v + 64 * b * S3;
     if (SELF && FINE) r.tv = w->tv + 64 * v, r.sv = w->sv + 64 * v;
     if (w->cen) r.cen = w->cen + b * CC;
+    r.off = w->off + b;
     if (SELF) r.tu = w->tu + v, r.su = w->su + v, r.hid = w->hid + c, r.ti = w->ti + c, r.tms = w->tms + 2 * b, r.sms = w->sms + 2 * b, r.wh = w->wh + c, r.wv = w->wv + c;
     return r;
 }
@@ -1225,7 +1230,7 @@ static int make(win *w, int q, uint64_t seed, int aug, double conv)
             if (w->pap[i]) { np++; for (int a = 0; a < 3; a++) gr[a] += nn[a] / 127; }
             mt += (double)w->w[i] * w->t[i], sw += w->w[i];
         }
-        mt /= sw > 0 ? sw : 1;
+        mt /= sw > 0 ? sw : 1, w->off[0] = (float)(mt - rint(mt));
         for (int64_t i = 0; i < H3; i++) if (w->w[i] > 0 || w->pap[i]) w->t[i] -= (float)mt; else w->t[i] = 0;
         /* the sign: any will do, but a net that starts from nothing needs one to settle on. At first the one in which the turns grow along a fixed slanting line is cheaper, the more so the clearer that is */
         const double al = (.33 * gr[0] + .56 * gr[1] + .76 * gr[2]) / (double)(np ? np : 1), pr = conv * 4 * fmin(2 * fabs(al), 1);
@@ -1361,8 +1366,8 @@ static nt far(nt d, const char *in, const char *ou, float unit)
     for (int k = 0; k < ATT; k++) t = attn(t, k, pos);
     return nt_add(d, conv(nt_reshape(nt_transpose(t, 1, 2), 5, (int64_t[]){B, C, D, D, D}), ou, c, 1, 1, 1, .7));
 }
-typedef struct { nt ph, band, sheet, sure, q, way, c, e; } outs;   /* [B][1 or 6][H^3]; band, sheet, sure: logits; way: only with --way. e: with --sheets, [B][16][H^3], a direction for every cell. With --self c alone: the maps at cells of 8 voxels on the way up */
-static double SHEETS, TURNS = 1;
+typedef struct { nt ph, band, sheet, sure, q, way, c, e, cs; } outs;   /* [B][1 or 6][H^3]; band, sheet, sure: logits; way: only with --way. e: with --sheets, [B][16][H^3], a direction for every cell. With --self c alone: the maps at cells of 8 voxels on the way up */
+static double SHEETS, TURNS = 1, PHASE;
 /* --fine: from 2.4 to 9.6 um in two strided steps, [B][16][S^3], beside the picture at 9.6 um. v null: that picture enlarged */
 static nt fined(const uint8_t *v, nt u, nt m, int64_t B, const uint8_t *hid)
 {
@@ -1408,6 +1413,7 @@ static outs netx(const uint8_t *u, const uint8_t *fv, const float *ms, const flo
     r.ph = nt_add(cut(o, 1, 0, 1), nt_add(nt_upsample_linear(p4, hh, 0), nt_upsample_linear(p3, hh, 0)));
     r.band = cut(o, 1, 1, 2), r.sheet = cut(o, 1, 2, 3), r.sure = cut(o, 1, 3, 4), r.q = cut(o, 1, 4, 10), r.way = WAY > 0 ? conv(h, "way", 6, 1, 1, 1, .3) : r.q;   /* (made last: all other weights start as without it) */
     r.e = SHEETS > 0 ? conv(h, "which", 16, 1, 1, 1, 1) : r.q;
+    r.cs = PHASE > 0 ? conv(h, "phase", 2, 1, 1, 1, .3) : r.q;
     return r;
 }
 static outs net(const uint8_t *u, const uint8_t *fv, const float *ms, const float *cen, int64_t B, nt *fg) { return netx(u, fv, ms, cen, B, fg, nullptr); }
@@ -1467,7 +1473,7 @@ static nt sheets(nt e, nt t, nt m)
     }
     return nt_muls(nt_mean_all(l), .5 / k);
 }
-typedef struct { nt all, turn, band, sheet, q, sure, way, whole, which; } losses;
+typedef struct { nt all, turn, band, sheet, q, sure, way, whole, which, phase; } losses;
 static double CIRC = .2, WHOLE;
 /* --self: which of KINDS kinds, learnt too, each cell is. The teacher (the running mean A of the weights) says it for the ground it sees whole, its answers shared out evenly among the kinds (three rounds of Sinkhorn's), the student has to say the same of
    that ground where it is hidden from it, and at .3 of the weight where it is only shown in another look. That is iBOT (Zhou et al. 2021) on one pair of windows, as in DINOVOL, without the one answer for a whole window, small windows and anything from
@@ -1533,6 +1539,11 @@ static losses loss(const outs *o, const win *w, int64_t B, const float *circ)   
     if (WAY > 0) { nt wf = IN(wf); l.way = nt_mean_all(nt_div(sm(nt_mul(nt_square(nt_sub(o->way, nt_input_ref(NT_F32, 5, h6, w->f))), wf)), nt_adds(sm(wf), 1))), l.all = nt_add(l.all, nt_muls(l.way, WAY)); }
     l.which = nt_const(0);
     if (SHEETS > 0) l.which = sheets(o->e, t, nt_mul(nt_mul(IN(tb), wb), nt_cast(nt_gt(ww, nt_const(.12)), NT_F32))), l.all = nt_add(l.all, nt_muls(l.which, SHEETS));
+    l.phase = nt_const(0);
+    if (PHASE > 0) {
+        nt g = nt_muls(nt_add(t, nt_input(NT_F32, 5, (int64_t[]){B, 1, 1, 1, 1}, w->off)), 2 * M_PI), d = nt_add(nt_square(nt_sub(cut(o->cs, 1, 0, 1), nt_cos(g))), nt_square(nt_sub(cut(o->cs, 1, 1, 2), nt_mul(nt_sin(g), hand))));
+        l.phase = nt_mean_all(nt_div(sm(nt_mul(d, ww)), sw)), l.all = nt_add(l.all, nt_muls(l.phase, PHASE));   /* (1 for a net that says nothing) */
+    }
     l.whole = nt_const(0);
     if (WHOLE > 0) l.whole = whole(nt_sub(o->ph, nt_mul(t, hand)), t, nt_mul(IN(tb), wb)), l.all = nt_add(l.all, nt_mul(l.whole, nt_input(NT_F32, 0, nullptr, circ + 1)));
     return l;
@@ -1714,7 +1725,7 @@ static void netconf(const char *ckpt)   /* the sizes beside the weights */
     FILE *f = fopen(p, "r");
     if (!f) die("no sizes of the net:", p);
     int fi = 0, ce = 0;
-    while (fgets(l, sizeof l, f)) sscanf(l, "fine %d", &fi), sscanf(l, "centre %d", &ce), sscanf(l, "w %d", &WID), sscanf(l, "att %d", &ATT), sscanf(l, "cell %d", &CELL), sscanf(l, "bridge %d", &BRIDGE), sscanf(l, "way %lf", &WAY);
+    while (fgets(l, sizeof l, f)) sscanf(l, "fine %d", &fi), sscanf(l, "centre %d", &ce), sscanf(l, "w %d", &WID), sscanf(l, "att %d", &ATT), sscanf(l, "cell %d", &CELL), sscanf(l, "bridge %d", &BRIDGE), sscanf(l, "way %lf", &WAY), sscanf(l, "phase %lf", &PHASE);
     fclose(f);
     if (ce && !CENTRE) CENTRE = "-";   /* (not told) */
     if (!ce) CENTRE = nullptr, NOCEN = 1;
@@ -1827,7 +1838,7 @@ static int cmd_train(int argc, char **argv)
         const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : nullptr;
         if (!v) die("no value for", a);
         const struct { const char *n; double *d; int64_t *l; int *i; } O[] = {{"--steps", .l = &STEPS}, {"--lr", .d = &lr}, {"--batch", .l = &BATCH}, {"--side", .l = &sd}, {"--w", .i = &WID}, {"--att", .i = &ATT}, {"--cell", .i = &CELL}, {"--bridge", .i = &BRIDGE}, {"--eps", .d = &eps}, {"--way", .d = &WAY}, {"--near", .d = &NEAR}, {"--warp", .d = &WARP}, {"--blurred", .i = &BLUR}, {"--same", .d = &SAME}, {"--qroot", .i = &QROOT}, {"--part", .d = &PART}, {"--real", .i = &RSCAN}, {"--minutes", .d = &mins},
-            {"--warmup", .l = &warm}, {"--hard", .d = &HARD}, {"--touch", .d = &TOUCH}, {"--gap", .d = &GAP}, {"--circ", .d = &CIRC}, {"--whole", .d = &WHOLE}, {"--sheets", .d = &SHEETS}, {"--turns", .d = &TURNS}, {"--perm", .i = &PERM}, {"--flip", .i = &FLIP}, {"--grey", .i = &GREY}, {"--val-n", .i = &VN}, {"--val-every", .l = &ve},
+            {"--warmup", .l = &warm}, {"--hard", .d = &HARD}, {"--touch", .d = &TOUCH}, {"--gap", .d = &GAP}, {"--circ", .d = &CIRC}, {"--whole", .d = &WHOLE}, {"--sheets", .d = &SHEETS}, {"--turns", .d = &TURNS}, {"--phase", .d = &PHASE}, {"--perm", .i = &PERM}, {"--flip", .i = &FLIP}, {"--grey", .i = &GREY}, {"--val-n", .i = &VN}, {"--val-every", .l = &ve},
             {"--save", .l = &save}, {"--workers", .i = &nw}, {"--fixed", .i = &FIXED}, {"--pool", .i = &NPOOL}, {"--fresh", .i = &FRESH}, {"--round", .i = &ROUND}, {"--wd", .d = &wd}, {"--ema", .d = &ema}, {"--keep", .i = &keep}, {"--cache", .d = &CACHE}, {"--fine-keep", .i = &FKEEP}, {"--ahead", .i = &ahead}, {"--self", .l = &SELF}, {"--kinds", .i = &KINDS}, {"--hide", .d = &HIDE}};
         size_t k = 0;
         for (; k < sizeof O / sizeof *O && strcmp(a, O[k].n); k++) ;
@@ -1856,6 +1867,7 @@ static int cmd_train(int argc, char **argv)
     if (FINE) fprintf(f, "fine 1\n");
     if (CENTRE) fprintf(f, "centre 1\n");
     fprintf(f, "w %d\natt %d\ncell %d\nbridge %d\nway %g\nnear %g\nwarp %g\nblurred %d\nsame %g\nqroot %d\npart %g\nside %lld\nsteps %lld\ntrained on %d %s: %s\n", WID, ATT, CELL, BRIDGE, WAY, NEAR, WARP, BLUR, SAME, QROOT, PART, (long long)S, (long long)STEPS, NB[0], RSCAN ? "boxes, real scans among them" : "synthetic boxes or scrolls", argv[2]);
+    if (PHASE > 0) fprintf(f, "phase %g\n", PHASE);
     if (SELF) fprintf(f, "self %lld\nkinds %d\nhide %g\n", (long long)SELF, KINDS, HIDE);
     fclose(f);
     snprintf(p, sizeof p, "%s/last.nwc", out), snprintf(nn, sizeof nn, "%s/net.nwc", out);
@@ -1870,7 +1882,7 @@ static int cmd_train(int argc, char **argv)
     win w0 = walloc(BATCH);
     memset(w0.u, 0, (size_t)(BATCH * S3));
     if (w0.v) memset(w0.v, 0, (size_t)(64 * BATCH * S3));
-    float *sink = xm(4 * (size_t)(BATCH * H3)), ls[2][9] = {{0}};   /* (the losses of a step and the one before; [7]: the gradient's norm, squared) */
+    float *sink = xm(4 * (size_t)(BATCH * H3)), ls[2][10] = {{0}};   /* (the losses of a step and the one before; [7]: the gradient's norm, squared) */
     nt fg;
     nt_step_begin(), nt_out(SELF ? selfloss(&w0, BATCH, nullptr).all : net(w0.u, w0.v, w0.ms, w0.cen, BATCH, &fg).ph, sink), nt_step_end(), free(sink);
     const int n = NR;
@@ -1915,7 +1927,7 @@ static int cmd_train(int argc, char **argv)
     snprintf(tmp, sizeof tmp, "%s/val.tsv", out);
     FILE *vf = fopen(tmp, "a");
     if (!lf || !vf) die("cannot write", tmp);
-    double av[9] = {0}, tl = now(), tw = 0, te = tl;
+    double av[10] = {0}, tl = now(), tw = 0, te = tl;
     int na = 0;
     int64_t in = s0;   /* the steps whose losses are in */
     for (int64_t s = s0; s < STEPS; s++) {
@@ -1941,6 +1953,7 @@ static int cmd_train(int argc, char **argv)
         nt_out(L.all, l), nt_out(L.turn, l + 1), nt_out(L.band, l + 2), nt_out(L.sheet, l + 3), nt_out(L.q, l + 4), nt_out(L.sure, l + 5), nt_out(s2, l + 7);
         if (WAY > 0) nt_out(L.way, l + 6);
         if (WHOLE > 0 || SELF || SHEETS > 0) nt_out(SHEETS > 0 ? L.which : L.whole, l + 8);
+        if (PHASE > 0 && !SELF) nt_out(L.phase, l + 9);
         /* the card starts on this step and the next one is built and its windows brought up meanwhile: waited for, that was .026 of .174 s on an RTX 5080 Laptop. So a step's losses are in when the next one starts, or here where they are needed */
         nt_step_end_async();
         const int end = s + 1 == STEPS || (mins > 0 && now() - t00 > 60 * mins), check = VN && ((s + 1) % ve == 0 || s + 1 == STEPS);
@@ -1950,7 +1963,7 @@ static int cmd_train(int argc, char **argv)
             const float *q = ls[in & 1];
             if (!isfinite(q[0] + q[7])) die("the loss is not a number", nullptr);
             fprintf(lf, "%lld\t%.5f\t%.5f\t%.5f\t%.5f\t%.5f\t%.5f\t%.3f\t%.3f\n", (long long)in + 1, (double)q[0], (double)q[1], (double)q[2], (double)q[3], (double)q[4], (double)q[5], sqrt((double)q[7]), now() - te), te = now();
-            for (int i = 0; i < 9; i++) av[i] += q[i];
+            for (int i = 0; i < 10; i++) av[i] += q[i];
             atomic_store(&WQ[in % NQA].full, 0), atomic_store(&WQ[in % NQA].left, (int)BATCH), atomic_fetch_add(&DONE, 1);
         }
         if (s == s0) {
@@ -1961,6 +1974,7 @@ static int cmd_train(int argc, char **argv)
             fflush(lf), (SELF ? printf("step %lld loss %.4f: hidden %.4f shown %.4f teacher's entropy %.4f kinds in use %.1f spread %.4f known %.4f in its window %.4f | %.3f s a step (waits %.3f)\n", (long long)s + 1, av[0] / na, av[1] / na, av[2] / na, av[3] / na, av[4] / na, av[5] / na, log(av[4] / na) - av[1] / na, (av[8] - av[1]) / na, (now() - tl) / na, tw / na) : printf("step %lld loss %.4f: turns %.4f band %.4f sheet %.4f Q %.4f sure %.4f | %.3f s a step (waits %.3f)\n", (long long)s + 1, av[0] / na, av[1] / na, av[2] / na, av[3] / na, av[4] / na, av[5] / na, (now() - tl) / na, tw / na));
             if (WAY > 0) printf("way %.4f\n", av[6] / na);
             if (WHOLE > 0 || SHEETS > 0) printf("%s %.4f\n", WHOLE > 0 ? "whole steps" : "which sheet", av[8] / na);
+            if (PHASE > 0 && !SELF) printf("phase %.4f\n", av[9] / na);
             fflush(stdout);
             memset(av, 0, sizeof av), na = 0, tw = 0, tl = now();
         }
@@ -2093,7 +2107,7 @@ static int cmd_judge(int argc, char **argv)
     row(nullptr, 0, truth ? "truth" : "stored", s, d), row(nullptr, 0, "distance", d, nullptr);
     return 0;
 }
-/* a net's phase on the middle of every box of a list, as cube tiles writes it (its first array alone), read from the box itself: with --fine from its 2.4 um view, which cube tiles does not know.
+/* a net's phase on the middle of every box of a list, as cube tiles writes it (the band and the papyrus, here how sure, in eight bits after it; then --phase's two maps), read from the box itself: with --fine from its 2.4 um view, which cube tiles does not know.
    Threads make the windows, two more than there are threads (.45 GB each with --fine); the card takes them in their order */
 enum { MMOST = 34 };
 static struct { int *k, *bad; double (*o)[3]; win w[MMOST]; int n, r; atomic_int next, taken, made[MMOST]; } MD;
@@ -2143,8 +2157,11 @@ static int cmd_middle(int argc, char **argv)
     ready(argv[2]);
     MD.r = T + 2;
     for (int i = 0; i < MD.r; i++) MD.w[i] = walloc(1);
-    float *ph = xm(4 * (size_t)H3);
+    float *ph = xm(4 * (size_t)H3), *more = calloc((size_t)H3, 16);
     int16_t *q = xm(2 * (size_t)H3);
+    uint8_t *qm = xm(4 * (size_t)H3);
+    const size_t nm = (size_t)H3 * (PHASE > 0 ? 4 : 2);
+    if (!more) die("out of memory", nullptr);
     pthread_t t[MMOST];
     for (int i = 0; i < T; i++) if (pthread_create(&t[i], nullptr, mworker, nullptr)) die("no thread", nullptr);
     nt fg;
@@ -2153,15 +2170,22 @@ static int cmd_middle(int argc, char **argv)
         double m = 0;
         char p[1300];
         while (atomic_load(&MD.made[i % MD.r]) != i + 1) usleep(200);
-        if (MD.bad[i]) printf("no turns in it: %s\n", all[MD.k[i]].path), memset(ph, 0, 4 * (size_t)H3);
-        else nt_step_begin(), nt_out(net(w->u, w->v, w->ms, w->cen, 1, &fg).ph, ph), nt_step_end();
+        if (MD.bad[i]) printf("no turns in it: %s\n", all[MD.k[i]].path), memset(ph, 0, 4 * (size_t)H3), memset(more, 0, 16 * (size_t)H3);
+        else {
+            nt_step_begin();
+            const outs o = net(w->u, w->v, w->ms, w->cen, 1, &fg);
+            nt_out(o.ph, ph), nt_out(o.band, more), nt_out(o.sheet, more + H3);
+            if (PHASE > 0) nt_out(o.cs, more + 2 * H3);
+            nt_step_end();
+        }
         atomic_store(&MD.taken, i + 1);
         for (int64_t j = 0; j < H3; j++) m += ph[j];
         m = rint(m / (double)H3);
         for (int64_t j = 0; j < H3; j++) q[j] = (int16_t)lrintf(fminf(fmaxf(ph[j] - (float)m, -15.9f), 15.9f) * 2048);
         snprintf(p, sizeof p, "%s/t%07d.bin", argv[4], i);
         FILE *f = fopen(p, "wb");
-        if (!f || fwrite(q, 2, (size_t)H3, f) != (size_t)H3 || fclose(f)) die("cannot write", p);
+        for (int64_t j = 0; j < 2 * H3; j++) qm[j] = (uint8_t)lrintf(255 / (1 + expf(-fminf(fmaxf(more[j], -20), 20)))), qm[2 * H3 + j] = (uint8_t)(int8_t)lrintf(127 * fminf(fmaxf(more[2 * H3 + j], -1), 1));
+        if (!f || fwrite(q, 2, (size_t)H3, f) != (size_t)H3 || fwrite(qm, 1, nm, f) != nm || fclose(f)) die("cannot write", p);
     }
     for (int i = 0; i < T; i++) pthread_join(t[i], nullptr);
     printf("cube middle: %d %s, %lld with a fine view of their own\n", MD.n, at ? "windows" : "boxes", (long long)atomic_load(&NFINE));
