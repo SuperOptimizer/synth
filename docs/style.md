@@ -76,6 +76,8 @@ The defaults are the middles of the fitted styles, none of a scroll of the ladde
 | `press_holes` | -1 | swarms of lenses there: takes the place of `holes`, up to 5; below 0 `holes` counts as before |
 | `press_flat` | 1 | the length and width of those lenses, 1 as before; their height stays |
 | `press_deep` | 0 | how much darker what is darker than the middle of pressed ground gets: .4 puts it 1.4 times as far from the middle. Scans have a long dark tail there. No label moves |
+| `press_lumps` | .45; 1 | how much is left of the fine lumps without a way (`mottle`, and what pressed ground has of them besides) where layers are to be seen; the patches of `muddle` keep all of them. 1: as before 27 December 2026, too loud, with round dark dots, the stripes along the sheet drowned (docs/design.md). At 2.4 um not measured, so left at 1. No label moves |
+| `press_shades` | .65; 1 | the same for the broad shades that `askew` draws, .3 to .9 mm long |
 | `press_slits` | 0 | pressed sheets gape again where they touch: thin wedges with pointed, ragged ends along the seams between turns, many short ones (.05 to .2 mm) and a few long ones (.1 to .6 mm), in swarms; 4 few, 8 as real solid papyrus, 11 many. None in patches of `muddle`. Needs `askew` and `press_faint`. No label moves but the marks for holes |
 | `slit_high` | 15 | how high these slits are: 15 as most scans, 25 half as many voxels again |
 | `slit_in` | .5 | how many of the short ones lie between a sheet's two layers beside those at its seams: 0 none, 1 as many |

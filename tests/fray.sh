@@ -108,13 +108,22 @@ import sys, numpy as np
 m, k = (np.fromfile(d + "/m.u8", "u1") for d in sys.argv[1:]); c, e = (np.fromfile(d + "/ct.u8", "u1").astype(int) for d in sys.argv[1:]); assert not ((m ^ k) & 126).any(), "askew changes more of m.u8 than the marks for holes"; assert abs(c - e).mean() > 3 and abs(c.mean() - e.mean()) < 3, (abs(c - e).mean(), c.mean(), e.mean()); print(f"askew: labels as without it, greys {abs(c - e).mean():.1f} apart, {e.mean() - c.mean():+.1f} in the mean: ok")
 P
 # pressed ground's own dials: written out at their defaults they change no byte; set, they darken it and move no label but the marks for holes
-{ cat "$O/ask80.txt"; printf 'press_less 0\npress_bright 1\npress_holes -1\npress_flat 1\ncrossed 0\nmuddle 0\npress_deep 0\npress_slits 0\nslit_high 15\nslit_in .5\n'; } > "$O/pg0.txt"; { cat "$O/ask80.txt"; printf 'press_less .08\npress_bright .3\npress_holes 4\npress_flat .8\npress_deep .4\npress_slits 6\n'; } > "$O/pg1.txt"; { cat "$O/ask80.txt"; echo 'crossed 1'; } > "$O/pg2.txt"; { cat "$O/ask80.txt"; echo 'muddle .6'; } > "$O/pg3.txt"; { echo '# papyrus of PHercA_1_L0, scanner of PHercB_2_L0'; cat "$O/ask80.txt"; printf 'press_slits 11\nslit_in 0\nslit_lean 0\nslit_lean_long 0\n'; } > "$O/pg4.txt"; sed 's/^\(slit_lean[_long]*\) 0/\1 1/' "$O/pg4.txt" > "$O/pg5.txt"
+{ cat "$O/ask80.txt"; printf 'press_less 0\npress_bright 1\npress_holes -1\npress_flat 1\ncrossed 0\nmuddle 0\npress_deep 0\npress_slits 0\nslit_high 15\nslit_in .5\npress_lumps .45\npress_shades .65\n'; } > "$O/pg0.txt"; { cat "$O/ask80.txt"; printf 'press_less .08\npress_bright .3\npress_holes 4\npress_flat .8\npress_deep .4\npress_slits 6\n'; } > "$O/pg1.txt"; { cat "$O/ask80.txt"; echo 'crossed 1'; } > "$O/pg2.txt"; { cat "$O/ask80.txt"; echo 'muddle .6'; } > "$O/pg3.txt"; { echo '# papyrus of PHercA_1_L0, scanner of PHercB_2_L0'; cat "$O/ask80.txt"; printf 'press_slits 11\nslit_in 0\nslit_lean 0\nslit_lean_long 0\n'; } > "$O/pg4.txt"; sed 's/^\(slit_lean[_long]*\) 0/\1 1/' "$O/pg4.txt" > "$O/pg5.txt"
 for k in 0 1 2 3 4 5; do r "$O/s.scr" "$O/pg$k" --um 9.6 --org 2.0352,.4224,1.6128 --n 16,64,64 --labels 1 --fray 1 --style "$O/pg$k.txt"; done
 for f in ct.u8 T.f32 m.u8 see.u8 n.i8 w.f32 uv.f32; do cmp "$O/as80/$f" "$O/pg0/$f"; done; for f in T.f32 ph.f32 uv.f32 w.f32 n.i8 see.u8; do for k in 1 2 4 5; do cmp "$O/as80/$f" "$O/pg$k/$f"; done; done
 "$PY" - "$O/as80" "$O/pg1" "$O/pg2" <<'P'
 import sys, numpy as np
 (m, k, l), (c, e, x) = ([np.fromfile(d + f, "u1").astype(int) for d in sys.argv[1:]] for f in ("/m.u8", "/ct.u8")); assert not ((m ^ k | m ^ l) & 126).any(), "more of m.u8 than the marks for holes"
 d = e.mean() - c.mean(); assert -40 < d < -3 and abs(e - c).mean() > 3, (d, abs(e - c).mean()); print(f"pressed ground: labels as without it, {d:+.1f} greys in the mean: ok"); q = abs(x - c).mean(); assert q > 2 and abs(x.mean() - c.mean()) < 2, (q, x.mean() - c.mean()); print(f"crossed: labels as without it, greys {q:.1f} apart, {x.mean() - c.mean():+.1f} in the mean: ok")
+P
+# solid ground is striped along the sheet, not lumpy: how alike the fine greys are 29 um further along the scroll. With both dials at 1 it is drawn as before 27 December 2026 and must fail the bar
+printf 'press 1\npress_line 12\npress_break 1\npress_faint .3\nholes 1\nfibres .5\nsolid .4\nplates .4\nplies .5\nlines .9\nstand .4\nnoise 0\nnoise_sheet 0\naskew 80\naskew_mm 1.5\naskew_fine 80\naskew_spread 1\nmottle .4\n' > "$O/pg6.txt"; { cat "$O/pg6.txt"; printf 'press_lumps 1\npress_shades 1\n'; } > "$O/pg7.txt"
+for k in 6 7; do r "$O/s.scr" "$O/pg$k" --um 9.6 --org 2.0352,.4224,1.6128 --n 16,64,64 --labels 1 --fray 1 --style "$O/pg$k.txt"; done; for f in T.f32 ph.f32 uv.f32 w.f32 n.i8 see.u8 m.u8; do cmp "$O/pg6/$f" "$O/pg7/$f"; done
+"$PY" - "$O/pg6" "$O/pg7" <<'P'
+import sys, numpy as np
+from scipy.ndimage import gaussian_filter as G
+def along(d): v = np.fromfile(d + "/ct.u8", "u1").reshape(16, 64, 64).astype("f4"); b = G(v, .64) - G(v, 2.6); q = v > .6 * np.percentile(v, 75); k = q[:-3] & q[3:]; return float(np.corrcoef(b[:-3][k], b[3:][k])[0, 1])
+a, o = map(along, sys.argv[1:]); assert a > .44 > o, (a, o); print(f"solid ground: labels as before, alike 29 um along the scroll {a:.2f}, was {o:.2f}: ok")
 P
 "$PY" - "$O/as80" "$O/pg3" <<'P'
 import sys, numpy as np

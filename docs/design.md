@@ -408,7 +408,23 @@ over 4.5): how far one way stands out before the two others, 0 to 1; noise that 
 
 - *The signs are the same* whether a twentieth, a tenth or .15 of a cube may be dark.
 - *What makes it,* found by switching the parts of the drawing off one after the other (8 places, 6 looks): the fine lumps without a way that `press` adds to `mottle`. Without them the likeness at 48 um goes from .42 to .58 (real .51) and the band from .171 to .152 (real .147). They also make the round dark dots, 68 a mm^2 with them and 39 without; `holes` do not (73 without). Fibres, plates, `solid`, the scanner's noise: hardly anything. The broad shades of `askew` make the slow clouds (.110, .083 without them).
-- *The looks of PHerc0525, 1482p, 1756p and cass94snumero are wrong here in the other way:* fitted before pressed ground was measured, they are too soft and their slow clouds a third too strong against the band (8 errors).
+- *What was changed* (28 December 2026): where layers are to be seen the fine lumps keep .45 of their strength and the broad shades .65 (`press_lumps`, `press_shades`); the patches without layers keep all of both. A first try that took them down there too left 6 % of the places without layers (real 14, before and now 11).
+
+| ours less real (errors) | before | now |
+|---|---|---|
+| alike 48 um further | -.128 (4.5) | -.036 (1.2) |
+| along less across | -.137 (3.5) | -.031 (.8) |
+| strength of the band | +.020 (5.2) | +.010 (2.0) |
+| slower than the band | +.010 (1.9) | +.003 (.6) |
+| share darker than half way | +.013 (2.3) | -.002 (.3) |
+| **critic, solid places** (AUC, unseen scrolls and rolls) | .969 | **.869**, less by .100 +- .033 |
+| critic, all places | .954 | .902, less by .051 +- .021 |
+| v3's count of the turns, mean of four spacings | | -.003 +- .009 |
+| the same at 180 to 230 um a turn | .995 | .960, less by .035 +- .015 (real 1.19) |
+
+  The critic: trained from nothing on each drawing, 52 boxes of 320^3 at the scans' own voxel in the 13 looks, the same places and looks on both sides, against 60 real ones; three parts by whole scrolls and rolls, 4500 steps. Every part and every group of looks fell. No label moves. **What got worse:** v3 counts wide ground a little lower than before, further from real; a next change here is to be read against the drawing before this one.
+- *Still wrong, to the eye:* real stripes are finer and run on over most of a millimetre; ours break off sooner. Round white grains stand out.
+- *Three looks were wrong here in the other way,* PHerc0525, 1482p and 1756p: fitted before pressed ground was measured, too soft, their slow clouds a third too strong against the band. Fitted anew; mean distance from their own scan in three of these figures, in spreads between scans: 2.3 to .7, 2.2 to 1.6, 2.4 to .7. 1482p's stripes are now too short. cass94snumero had the same fault, but its boxes hold no ground solid enough to judge a new fit by: no drawn box wears its look (`nolook` in data/real.tsv).
 
 **Slits and a dark tail in solid ground** (`press_slits`, `press_deep`; 27 December 2026). Beside vctomo's boxes our solid ground gave itself away at once: real sheets that are pressed shut gape again here and there, in long slits pointed at both ends; ours had short round pits or nothing, and was too even. In cubes of .43 mm that are over 95 % papyrus:
 

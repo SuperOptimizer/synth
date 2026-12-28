@@ -864,7 +864,7 @@ __global__ void k_cut(lat L, int pad, int nz, int ny, int nx, lab a, lab b)   /*
     X(strip_wide, 14000, 14000) X(slit, .6, .6) X(slit_open, 30, 30) X(rough, 12, 12.8) X(uneven, .12, .12) X(grain_rate, 73, 20) X(grain_size, 14, 14) X(grain_dense, 3, 3) \
     X(blur, .88, 1.84) X(fringe, .9, .46) X(fringe_wide, 1.45, 2.25) X(noise, 1.6, 3.8) X(noise_sheet, 5.3, 11.6) X(noise_wide, 2, 2.46) X(noise_fine, 0, .75) X(noise_fine_wide, 1.3, 1.27) X(ring, .7, .7) X(drift, 3, 3) X(drift_mm, 8, 8) \
     X(air, 58, 42) X(sheet, 170, 172) X(mask_mm, 1.5, 1.5) \
-    X(fray, FRAYED, FRAYED) X(lift, 1, 1) X(bend, .42f * FRAYED, .42f * FRAYED) X(bend_mm, .55f, .55f) X(bend_long, 1.6f, 1.6f) X(crumble, .5 * FRAYED, .5 * FRAYED) X(dense, .5, .5) X(press, 0, 0) X(touch, 0, 0) X(holes, 0, 0) X(fibres, 0, 0) X(plates, 0, 0) X(press_line, 12, 12) X(press_bond, 1, 1) X(litter, 0, 0) X(rolls, 0, 0) X(press_even, 0, 0) X(press_gap, 240, 240) X(press_break, 0, 0) X(press_faint, 0, 0) X(press_way, 1, 1) X(crooked, 0, 0) X(askew, 0, 0) X(askew_mm, 2.5, 2.5) X(askew_fine, 0, 0) X(askew_spread, 0, 0) X(press_less, 0, 0) X(press_deep, 0, 0) X(press_slits, 0, 0) X(slit_high, 15, 15) X(slit_in, .5, .5) X(slit_lean, .5, .5) X(slit_lean_long, 0, 0) X(press_bright, 1, 1) X(press_holes, -1, -1) X(press_flat, 1, 1) X(crossed, 0, 0) X(muddle, 0, 0)
+    X(fray, FRAYED, FRAYED) X(lift, 1, 1) X(bend, .42f * FRAYED, .42f * FRAYED) X(bend_mm, .55f, .55f) X(bend_long, 1.6f, 1.6f) X(crumble, .5 * FRAYED, .5 * FRAYED) X(dense, .5, .5) X(press, 0, 0) X(touch, 0, 0) X(holes, 0, 0) X(fibres, 0, 0) X(plates, 0, 0) X(press_line, 12, 12) X(press_bond, 1, 1) X(litter, 0, 0) X(rolls, 0, 0) X(press_even, 0, 0) X(press_gap, 240, 240) X(press_break, 0, 0) X(press_faint, 0, 0) X(press_way, 1, 1) X(crooked, 0, 0) X(askew, 0, 0) X(askew_mm, 2.5, 2.5) X(askew_fine, 0, 0) X(askew_spread, 0, 0) X(press_less, 0, 0) X(press_deep, 0, 0) X(press_lumps, .45f, 1) X(press_shades, .65f, 1) X(press_slits, 0, 0) X(slit_high, 15, 15) X(slit_in, .5, .5) X(slit_lean, .5, .5) X(slit_lean_long, 0, 0) X(press_bright, 1, 1) X(press_holes, -1, -1) X(press_flat, 1, 1) X(crossed, 0, 0) X(muddle, 0, 0)
 #define X(k, d, e) float k;
 typedef struct { STYLE(X) } style;
 #undef X
@@ -942,7 +942,7 @@ DEV float material(const geo *g, const style *y, const hit *h, float fine)   /* 
     const int askew = (y->askew > 0 || y->askew_fine > 0) && still > 0;
     const float lift = askew ? lift_at(y, h->at, sp) : 0, deep = askew ? (bil(q->T, h->a, h->b) + h->f.w) * 2 * rest + lift : 0;
     /* `muddle`: solid papyrus in which no layers are to be seen, over some tenths of a millimetre: its greys are lumps, no way before another. Labels stay the sheet's */
-    const float mud = askew && y->muddle > 0 ? still * mud_at(g->muddle, g->seed, h->at) : 0;
+    const float bare = askew && y->muddle > 0 ? mud_at(g->muddle, g->seed, h->at) : 0, mud = still * bare, calm = still * (1 - bare);   /* calm: pressed ground with its layers to be seen; real one is quiet and striped there (`press_lumps`, `press_shades`) */
     const int fused = q->q & (w ? SQ_FUSED_OUT : SQ_FUSED_IN) ? 1 : 0;
     /* faces: pits and bumps */
     if (!fused) {
@@ -1092,12 +1092,12 @@ DEV float material(const geo *g, const style *y, const hit *h, float fine)   /* 
         }
     }
     const float lumps = soft > 0 ? maxf(y->mottle, y->mottle + tight * (1 - y->mottle) * (1 - .7f * still)) : y->mottle;   /* solid papyrus is lumpier than a loose sheet: it is no more alike .1 mm on than real papyrus is */
-    if (lumps > 0) { const float x = wave3(u, 24, v, 22, dm / 17, s + 101) + wave3(u, 13, v, 12, dm / 10, s + 102) - 1; d *= maxf(1 + lumps * x * (soft > 0 ? 1 + tight * (x < 0 ? .7f : -.5f) : 1), .1f); }   /* collapsed cells and ash in lumps, no way before another */
+    if (lumps > 0) { const float x = wave3(u, 24, v, 22, dm / 17, s + 101) + wave3(u, 13, v, 12, dm / 10, s + 102) - 1; d *= maxf(1 + lumps * (1 - (1 - y->press_lumps) * calm) * x * (soft > 0 ? 1 + tight * (x < 0 ? .7f : -.5f) : 1), .1f); }   /* collapsed cells and ash in lumps, no way before another */
     if (soft > 0) d = minf(d, .7f + (d - .7f) * (1 - .3f * tight));   /* pressed solid, papyrus has its odd greys on the dark side */
     if (askew) {   /* the broad shades */
         float x = .40f * pack4(h->at, .30f, deep / 34, sp + 5) + .35f * pack4(h->at, .55f, deep / 70, sp + 6) + .25f * pack4(h->at, .9f, deep / 140, sp + 7);
         if (y->muddle > 0) x += -mud * (x - .5f) + (.25f * minf(10 * y->muddle, 1) + 1.2f * mud) * (.40f * pack3(h->at, .06f, sp + 15) + .35f * pack3(h->at, .11f, sp + 16) + .25f * pack3(h->at, .2f, sp + 17) - .5f);
-        d *= maxf(1 + still * (x - .5f), .2f);
+        d *= maxf(1 + still * (1 - (1 - y->press_shades) * (1 - bare)) * (x - .5f), .2f);
     }
     if (tight > 0 && y->press_deep > 0 && d > 0 && d < .7f) d = maxf(.7f - (.7f - d) * (1 + y->press_deep * tight), minf(d, .02f));   /* and what is darker than its middle is darker still: scans have a long dark tail there */
     if (tight > 0 && y->press_less != 0 && d > 0) d = maxf(d - y->press_less * tight, minf(d, .02f));   /* pressed papyrus is hardly denser than loose: so much less of it, whatever its tone; never nothing, so no mark of a hole moves */
