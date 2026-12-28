@@ -2746,9 +2746,9 @@ static void once(void)   /* the net built, so that its parameters are there */
 {
     uint8_t *u = calloc((size_t)S3, 1);
     const float ms[2] = {0};
-    float *sink = xm(4 * (size_t)H3);
+    float *sink = xm(4 * (size_t)H3), *cen = calloc((size_t)CC, sizeof *cen);
     nt fg;
-    nt_step_begin(), nt_out(net(u, nullptr, ms, nullptr, 1, &fg).ph, sink), nt_step_end(), free(sink), free(u);
+    nt_step_begin(), nt_out(net(u, nullptr, ms, cen, 1, &fg).ph, sink), nt_step_end(), free(sink), free(cen), free(u);
 }
 static int cmd_grow(int argc, char **argv)
 {
