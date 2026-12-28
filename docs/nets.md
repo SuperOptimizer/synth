@@ -206,6 +206,21 @@ than the plain mix of kinds the net knows of a hidden cell; `in its window` the 
   what we lack, card time is.
 - The saves at 2,500 and 5,000 are told beside it and decide nothing. A null here speaks for this net (12.6 M weights, 9.6 um) and this much teaching, not for a larger one.
 
+*What came out* (28 December, 10:25 UTC; S ran its 30,000 steps with 3,900 to 4,020 kinds in use from step 1,000 on; `known` rose to 2.25 between steps 10,000 and 12,500 and fell to 1.92 at the end, means of 2,500 steps; A and N took the same windows; all begun on random weights, none of the team's):
+
+| over half a turn off at .23 / .61 / 1.23 mm, % | 2,500 steps | 5,000 | 10,000 |
+|---|---|---|---|
+| N1, random start | 17.4 / 38.8 / 56.7 | 14.8 / 32.0 / 46.5 | 10.3 / 29.4 / 45.3 |
+| N2, random start | 19.2 / 40.9 / 56.5 | 14.3 / 33.4 / 49.4 | 10.6 / 29.0 / 44.2 |
+| A1, begun on S | 10.9 / 31.7 / 50.9 | 8.7 / 27.3 / 46.1 | 8.5 / 26.2 / 42.3 |
+| A2, begun on S | 12.4 / 32.4 / 49.1 | 9.2 / 26.9 / 42.7 | 8.8 / 25.3 / 39.4 |
+| A less N, both seeds, at .61 mm | -7.8 +- 3.0 | -5.6 +- 3.4 | **-3.5 +- 2.8** (-3.2 +- 3.0, -3.7 +- 2.7) |
+
+- **By the rule: not decided.** The gain is over 3 points but 1.2 errors, where two were asked for and, with an error this large, four. That the start helps is not shown, so NL was not made, and that it pays is not shown either.
+- *Not part of the rule, looked at afterwards:* nearly all of the gain is one scroll. Paris 4, two of the 34 boxes, goes from 49 to 32 %; the other five scrolls alone give -.8 +- 1.1 (`--sheets` below, read in the same way, -2.5 +- .7 without Paris 4).
+- *What it costs:* S took 81 minutes of the card, a run on turns 26 to 30. The lead shrinks as both learn on, and A after 5,000 steps is not surely better than N after 10,000 (-2.1 +- 3.0), which costs a fraction of S. The `--sheets` stage, 5,000 steps on labels, ends 1.4 +- .6 points better than S's 30,000 at .61 mm.
+- *So:* no such stage is run at 2.4 um on the strength of this. It speaks for this small net, 9.6 um, 400 boxes and 60,000 windows; a large net taught on many scrolls was not tried. Six scrolls with two to eleven boxes each are too few to tell 3 points from none: the next test of a start wants more held-back scrolls first.
+
 ## The scan at 2.4 um beside the picture at 9.6 (`--fine`, 28 December 2026)
 
 `cube train .. --fine DIR` gives the net each window twice: at 9.6 um as before, 192^3, and the same ground from the scan itself at 2.4 um, 768^3 (1.84 mm a side). Two steps of 2 bring that down to 9.6 um, 8 and then 16 channels; from there on the net is the old one, and the
