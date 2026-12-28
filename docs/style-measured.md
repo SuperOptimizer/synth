@@ -199,6 +199,32 @@ Without the six boxes above; 107 boxes for the fine detail (13 looks), 103 for t
 
 *Tried, not enough: bright lines* (28 December 2026). The same brightness as short bits (70 um along the fibres) and long lines (1 to 1.8 mm), in patches. Three grids, 13 settings, four boxes of 192^3 only; the best was picked after looking, so its figures flatter it. Ours less real, before and with the lines, in brackets the error of four single boxes: longest tenth along the fibres -179 and -35 um (88), across the layers +3 and -10 (3), middle run along the fibres -6 and +42 (21), patches -.11 and +.09 (.12), strength of the finest detail -.018 and -.004, lean -.29 and -.17. The marks set beforehand do not all hold: the longest lines come right, the middle ones get too long and the thickest too thin. To the eye two of the four places are nearer to real, one is too streaky, one could not be judged. No critic was trained on it, and the renderer on main does not have it.
 
+*How far the grain goes on* (28 December 2026). Likeness of the detail inside papyrus some way on, 1 the same, 0 none; middle of 13 looks. Fine: finer than 3 voxels; middle: from there to 40 um.
+
+| | way | real | ours | errors apart |
+|---|---|---|---|---|
+| middle, along the fibres | 72 um | .497 | .412 | 6.0 |
+| the same | 144 um | .268 | .188 | 5.5 |
+| fine, along the fibres | 36 um | .345 | .286 | 3.3 |
+| middle, across the layers | 36 um | -.047 | -.083 | 6.9 |
+| fine, across the layers | 36 um | .016 | -.017 | 5.6 |
+
+The strength of both is right. Along the fibres ours fades too soon because the lumps of `muddle` are as long as they are wide. Why it swings back too far across the layers is not known.
+
+*Tried, not enough: no false hollows, longer lumps* (28 December 2026). A floor under what the soft shades may darken, and lumps 16 times longer: along each layer's own fibres they take the bare places away (2 % against 12 real), along the scroll's axis they leave most of them (8 %). 27 settings on five looks, then four fresh places. The small lumps were set to .65 there, against the rule written beforehand, which said .9. On the four places, ours less real, before and with it:
+
+| | before | with it | allowed |
+|---|---|---|---|
+| closed hollows, times real | 1.74 | .92 | 1.35 |
+| fine, along at 36 um | -.061 | +.029 | .04 |
+| middle, along at 72 um | -.063 | -.018 | .06 |
+| bare places, points | -2.0 | -2.7 | 5 under before |
+| strength of the middle | +.002 | -.012 | .02 |
+| strength of the fine | -.030 | -.055 | .04: missed |
+| middle, across at 72 um | -.078 | -.111 | no mark set |
+
+The round black dots are gone and two of the four places look nearer to real, but the wood is too even. Six dials were then tried on the five looks to give the fine detail its strength back: `fuzz` does, and takes the way along the fibres with it (.33 to .19 at 36 um); `streak`, `press_way`, `fibres`, `plies` and `press_bright` hardly change it. **So the strength of our fine detail comes from hollows real papyrus does not have; what gives real papyrus the same strength is not drawn yet.** No critic was trained on it, and the renderer on main does not have it.
+
 ### Report card: set U against real boxes (27 December 2026)
 
 `tools/measure.py REAL.json OURS.json --compare`: 256^3 of 9.6 um (real: 7.9 to 9.6), places by chance on both sides, two boxes a look, three of a few. Of 85 figures 80 have our middle inside the range of the real boxes; the others are `a4`, `g2_10`, `g3_10`, `bz_50`, `touch_len`.
