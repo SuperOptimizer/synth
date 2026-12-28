@@ -14,6 +14,7 @@
      cube part LIST                               writes each box's part.u8, for --part: where the picture's grain leaves the sheet
      cube field CKPT LIST [--val-n 4] [--blank 1] how far it sees: what changes in the middle when all beyond a distance is another box's (blank: nothing), and what the next sheet costs then
      cube dump LIST OUT [N]                       windows as training sees them
+     cube mean OUT.nwc CKPT CKPT ..               a net whose weights are the plain mean of the others' (saves of one run, same sizes; net.txt is written beside it), and how far each lies from it
      cube tiles CKPT SRC NZ NY NX OUTDIR [--org Z,Y,X] [--side 192] [--overlap 38] [--shift Z,Y,X] [--batch 1] [--tta LIST] [--minfg .001] [--zt A,B] [--only FILE] [--dry N] [--mag SIDE] [--sure 0|1]
         SRC: a u8 zarr's directory, or a raw u8 file that is the box; the options and the files are those of max's `wsm tiles` (the head of its src/wsm.c). --sure 1: the band times how sure the net is.
         CKPT "truth": no net; SRC is then a box folder, and the tiles hold its true phase, each with a sign and an offset of its own: what the unroller makes of perfect tiles
@@ -38,7 +39,7 @@
    --whole W: the step from one sheet's middle to the next, the second and the third is asked for as a whole one, whatever its width, with weight W, in full after a tenth of the steps: for a net that already counts (--from).
    Without --real the nets of this program never see a real scan while they learn: a box without a synthetic scroll's name, its seed and its exact turns is refused.
    --real 1 --forbidden FILE (docs/next.md, "the same real boxes at 9.6 um"): boxes of real scans may stand in LIST: box.txt with `real SCROLL/SCAN`, `at`, `n`, `step`, ct.u8, ph.i16 (the turn x 512 at half resolution, running on through the
-   box, -32768: not known), m.u8, see.u8. Every box, drawn ones too, is asked about in the file of forbidden places (src/forbid.h) before anything is read.
+   box, -32768: not known), m.u8, see.u8; or the same in one packed file, NAME.syn (src/boxpack.c). Every box, drawn ones too, is asked about in the file of forbidden places (src/forbid.h) before anything is read.
    A line `share X` in LIST: of the windows a part in proportion to X is drawn from the boxes after it, up to the next such line. */
 #include <math.h>
 #include <pthread.h>
@@ -55,6 +56,7 @@
 #include "nt.h"
 #include "scroll.h"
 #include "forbid.h"
+#include "boxpack.h"
 
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec + (double)t.tv_nsec * 1e-9; }
 static _Noreturn void die(const char *m, const char *a) { fflush(stdout), fprintf(stderr, "cube: %s %s\n", m, a ? a : ""); exit(1); }
@@ -84,10 +86,33 @@ static struct { double p; int from, n; } KIND[MAXKIND];   /* the training list's
 static int NKIND;
 static boxf *BL[2];
 static int NB[2];
+/* a box of a real scan in one file, NAME.syn (src/boxpack.h): the same four arrays, asked about in the same way */
+static int packed(const char *p) { const size_t l = strlen(p); return l > 4 && !strcmp(p + l - 4, ".syn"); }
+static const char *packtxt(boxf *b)
+{
+    static const struct { const char *nm; int bytes, half; } A[] = {{"ct", 1, 1}, {"ph", 2, 2}, {"m", 1, 2}, {"see", 1, 2}};
+    pk_box k;
+    if (pk_open(&k, b->path)) return "is not a packed box";
+    long long n[3] = {0};
+    int real = 0;
+    const char *why = nullptr;
+    for (const char *l = k.txt; l && *l; l = strchr(l, '\n'), l = l ? l + 1 : l) sscanf(l, "um %lf", &b->um), sscanf(l, "n %lld %lld %lld", n, n + 1, n + 2), real |= !strncmp(l, "real ", 5);
+    if (!real) why = "is packed and not of a real scan";
+    if (!why) why = fb_text("wind", k.txt);
+    if (!why && strstr(k.txt, "\nplace v3")) why = fb_text("v3", k.txt);
+    if (!why && (BLUR || PART > 0 || WAY > 0)) why = "is of a real scan, which has nothing for --blurred, --part or --way";
+    for (int a = 0; a < 3 && !why; a++) { b->n[a] = n[a]; if (n[a] < 32 || n[a] % 2) why = "has no size, or an odd one"; }
+    for (int i = 0; i < 4 && !why; i++) {
+        const pk_arr *q = pk_find(&k, A[i].nm);
+        if (!q || q->bytes != A[i].bytes || q->n[0] * A[i].half != n[0] || q->n[1] * A[i].half != n[1] || q->n[2] * A[i].half != n[2]) why = "lacks an array, or its size is wrong";
+    }
+    return free(k.txt), b->real = 1, why;
+}
 /* a box's text; the reason it is refused, or null */
 static const char *boxtxt(boxf *b, int q)
 {
     char p[1200], l[600], name[300] = "", txt[4096] = "";
+    if (packed(b->path)) return RSCAN ? packtxt(b) : "is a packed box of a real scan";
     snprintf(p, sizeof p, "%s/box.txt", b->path);
     FILE *f = fopen(p, "r");
     if (!f) return "has no box.txt";
@@ -169,6 +194,12 @@ static void load_list(const char *list, int q)
 static void rdbox(const boxf *b, const char *nm, int k, const int64_t n[3], const int64_t o[3], const int64_t e[3], void *dst)
 {
     char p[1200];
+    if (packed(b->path)) {   /* (its arrays carry the files' names up to the point) */
+        pk_box q;
+        snprintf(p, sizeof p, "%.*s", (int)strcspn(nm, "."), nm);
+        if (pk_open(&q, b->path) || pk_read(&q, p, o, e, dst)) die("cannot read the packed box", b->path);
+        return free(q.txt);
+    }
     snprintf(p, sizeof p, "%s/%s", b->path, nm);
     FILE *f = fopen(p, "rb");
     if (!f) die("cannot read", p);
@@ -1936,6 +1967,56 @@ static int cmd_tiles(int argc, char **argv)
     for (int k = 0; k < 48; k++) if (r.tsv[k]) { const int bad = ferror(r.tsv[k]); if (fclose(r.tsv[k]) || bad) die("cannot write all of a table: is the disk full?", nullptr); }
     return rc;
 }
+/* ---- the mean of several saves ---- */
+static int cmd_mean(int argc, char **argv)
+{
+    if (argc < 5) return fprintf(stderr, "usage: cube mean OUT.nwc CKPT CKPT ..\n"), 2;
+    const int k = argc - 3;
+    for (int i = 0; i < k; i++) {   /* (nt_load would take a net of other sizes for as far as the names go) */
+        const int a[4] = {WID, ATT, CELL, BRIDGE};
+        const double y = WAY;
+        netconf(argv[3 + i]);
+        if (i && (a[0] != WID || a[1] != ATT || a[2] != CELL || a[3] != BRIDGE || y != WAY)) die("not of the same sizes as the first:", argv[3 + i]);
+    }
+    side(64);   /* (no weight's size depends on the window's) */
+    uint8_t *u = calloc((size_t)S3, 1);
+    const float ms[2] = {0};
+    float *sink = xm(4 * (size_t)H3);
+    nt fg;
+    nt_step_begin(), nt_out(net(u, ms, 1, &fg).ph, sink), nt_step_end(), free(sink);
+    int64_t np = 0;
+    double **m = xm(sizeof *m * (size_t)NR), sz = 0, *d = calloc((size_t)k, sizeof *d);
+    float **v = xm(sizeof *v * (size_t)(NR * k));
+    for (int j = 0; j < NR; j++) m[j] = calloc((size_t)nt_numel(REG[j].p), sizeof **m), np += nt_numel(REG[j].p);
+    for (int i = 0; i < k; i++) {
+        struct stat sb;
+        for (int j = 0; j < NR; j++) { float *h = xm(4 * (size_t)nt_numel(REG[j].p)); for (int64_t q = 0; q < nt_numel(REG[j].p); q++) h[q] = NAN; nt_param_set(REG[j].p, h), free(h); }
+        if (stat(argv[3 + i], &sb) || nt_load(argv[3 + i])) die("cannot load", argv[3 + i]);
+        for (int j = 0; j < NR; j++) {
+            const int64_t n = nt_numel(REG[j].p);
+            float *h = v[i * NR + j] = xm(4 * (size_t)n);
+            nt_param_get(REG[j].p, h);
+            for (int64_t q = 0; q < n; q++) { if (!isfinite(h[q])) die("lacks weights:", argv[3 + i]); m[j][q] += (double)h[q] / k; }
+        }
+    }
+    for (int j = 0; j < NR; j++) {
+        const int64_t n = nt_numel(REG[j].p);
+        float *h = xm(4 * (size_t)n);
+        for (int64_t q = 0; q < n; q++) { h[q] = (float)m[j][q], sz += m[j][q] * m[j][q]; for (int i = 0; i < k; i++) d[i] += ((double)v[i * NR + j][q] - m[j][q]) * ((double)v[i * NR + j][q] - m[j][q]); }
+        nt_param_set(REG[j].p, h), free(h);
+    }
+    if (nt_save(argv[2])) die("cannot write", argv[2]);
+    char p[1200], q[1200], l[4096];
+    for (int i = 0; i < 2; i++) { char *o = i ? q : p; snprintf(o, 1200, "%s", argv[2 + i]); char *e = strrchr(o, '/'); snprintf(e ? e + 1 : o, 16, "net.txt"); }
+    FILE *f = fopen(q, "r");
+    size_t len = f ? fread(l, 1, sizeof l, f) : 0;
+    if (f) fclose(f);
+    if (!(f = fopen(p, "w")) || fwrite(l, 1, len, f) != len || fprintf(f, "mean of %d saves\n", k) < 0 || fclose(f)) die("cannot write", p);
+    printf("%s: the mean of %d nets, %d tensors, %.2f M numbers; each net's distance from it, over its length:", argv[2], k, NR, (double)np * 1e-6);
+    for (int i = 0; i < k; i++) printf(" %.4f", sqrt(d[i] / (sz + 1e-30)));
+    return printf("\n"), 0;
+}
+
 int main(int argc, char **argv)
 {
     const char *c = argc > 1 ? argv[1] : "";
@@ -1952,5 +2033,6 @@ int main(int argc, char **argv)
     if (!strcmp(c, "field")) return cmd_field(argc, argv);
     if (!strcmp(c, "dump")) return cmd_dump(argc, argv);
     if (!strcmp(c, "tiles")) return cmd_tiles(argc, argv);
-    return fprintf(stderr, "usage: cube train|check|judge|part|field|dump|tiles ... (the head of src/cube.c)\n"), 2;
+    if (!strcmp(c, "mean")) return cmd_mean(argc, argv);
+    return fprintf(stderr, "usage: cube train|check|judge|part|field|dump|tiles|mean ... (the head of src/cube.c)\n"), 2;
 }

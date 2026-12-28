@@ -2,7 +2,8 @@
 
      boxpack BOX OUT.syn [--q 2] [--threads 8]     q: volcomp's step for the picture, 1 to 255; 0: all exact (else the normals at 1). Prints each array's size
      boxpack test BOX FILE.syn                     reads it back whole and in crops against the box: exact, but for the picture's and the normals' error
-     boxpack open FILE.syn BOX                     the box as a folder again (its turns less a whole number, as they are packed; T.f32 is ph.f32) */
+     boxpack open FILE.syn BOX                     the box as a folder again (its turns less a whole number, as they are packed; T.f32 is ph.f32)
+   A box of a real scan (docs/interfaces.md; its box.txt has a line `real`) has ct, ph, m and see alone, and its ph.i16 is packed as it is. `cube --real 1` reads such files as it reads folders. */
 #include <math.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -77,10 +78,12 @@ static void put_(const char *dir, const char *nm, const void *v, size_t n)
     FILE *f = fopen(p, "wb");
     if (!f || fwrite(v, 1, n, f) != n || fclose(f)) die("cannot write", p);
 }
+static int isreal(const char *txt) { return !strncmp(txt, "real ", 5) || strstr(txt, "\nreal "); }
 static int unpack(const char *file, const char *dir)
 {
     pk_box b;
     if (pk_open(&b, file)) die("not a packed box:", file);
+    const int real = isreal(b.txt);
     mkdir(dir, 0755), put_(dir, "box.txt", b.txt, strlen(b.txt));
     const int64_t o[3] = {0};
     uint8_t *n3 = nullptr;
@@ -90,7 +93,8 @@ static int unpack(const char *file, const char *dir)
         uint8_t *v = xm(c * (size_t)a->bytes);
         char nm[16];
         if (pk_read(&b, a->nm, o, a->n, v)) die("cannot read", a->nm);
-        if (!strcmp(a->nm, "ph")) {
+        if (real && !strcmp(a->nm, "ph")) put_(dir, "ph.i16", v, 2 * c);
+        else if (!strcmp(a->nm, "ph")) {
             float *f = xm(4 * c);
             for (size_t i = 0; i < c; i++) f[i] = ((int16_t *)v)[i] == PK_NONE ? NAN : (float)((int16_t *)v)[i] / (float)PK_ONE;
             put_(dir, "ph.f32", f, 4 * c), put_(dir, "T.f32", f, 4 * c), free(f);
@@ -115,14 +119,16 @@ int main(int argc, char **argv)
     if (th < 1 || th > 64 || (q != 0 && (q < 1 || q > 255))) die("--q: 0 or 1 to 255; --threads: 1 to 64", nullptr);
     head h = headof(dir);
     const size_t V = (size_t)(h.n[0] * h.n[1] * h.n[2]), C = (size_t)(h.c[0] * h.c[1] * h.c[2]), W = (size_t)(h.wn * h.wn * h.wn);
-    int16_t *ph = phase(dir, &h);
+    const int real = isreal(h.txt);
+    if (real && h.cell != 2) die("a real box has cells of 2:", dir);
+    int16_t *ph = real ? readall(dir, "ph.i16", 2 * C) : phase(dir, &h);
     if (!ph) return printf("%s: holds the winding's axis: not packed\n", dir), 3;
-    uint8_t *ct = readall(dir, "ct.u8", V), *m = readall(dir, "m.u8", C), *see = readall(dir, "see.u8", C), *n3 = readall(dir, "n.i8", 3 * C), *n[3], *wd = h.wn ? readall(dir, "wide.u8", W) : nullptr;
-    for (int a = 0; a < 3; a++) { n[a] = xm(C); for (size_t i = 0; i < C; i++) n[a][i] = n3[3 * i + (size_t)a] ^ 128; }
+    uint8_t *ct = readall(dir, "ct.u8", V), *m = readall(dir, "m.u8", C), *see = readall(dir, "see.u8", C), *n3 = real ? nullptr : readall(dir, "n.i8", 3 * C), *n[3] = {0}, *wd = h.wn ? readall(dir, "wide.u8", W) : nullptr;
+    for (int a = 0; a < 3 && !real; a++) { n[a] = xm(C); for (size_t i = 0; i < C; i++) n[a][i] = n3[3 * i + (size_t)a] ^ 128; }
     const int64_t w3[3] = {h.wn, h.wn, h.wn};
     struct { const char *nm; const void *v; int dt, bytes; const int64_t *n; double q; } A[] = {{"ct", ct, VOLCOMP_DTYPE_U8, 1, h.n, q}, {"ph", ph, VOLCOMP_DTYPE_I16, 2, h.c, 0}, {"m", m, VOLCOMP_DTYPE_U8, 1, h.c, 0}, {"see", see, VOLCOMP_DTYPE_U8, 1, h.c, 0},
         {"n0", n[0], VOLCOMP_DTYPE_U8, 1, h.c, q == 0 ? 0 : 1}, {"n1", n[1], VOLCOMP_DTYPE_U8, 1, h.c, q == 0 ? 0 : 1}, {"n2", n[2], VOLCOMP_DTYPE_U8, 1, h.c, q == 0 ? 0 : 1}, {"wide", wd, VOLCOMP_DTYPE_U8, 1, w3, q}};
-    const int na = 7 + (wd != nullptr);
+    const int na = real ? 4 : 7 + (wd != nullptr);
     if (test) {
         pk_box b;
         if (pk_open(&b, out)) die("not a packed box:", out);

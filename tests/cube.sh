@@ -4,7 +4,7 @@ set -e
 cd "$(dirname "$0")/.."; P=${PYTHON:-python}; T=out/cubetest; rm -rf out/cubetest; mkdir -p $T
 : "${NWC:?a built nwc}" "${MCCDIR:?the folder of mcc}"
 export MCUDA_BACKEND=cpu NWC_TUNE=0 NWC_SEARCH=0 NWC_THREADS="${NWC_THREADS:-6}" NWC_CACHE="${NWC_CACHE:-$PWD/out/cache}"
-[ -n "${NOBUILD:-}" ] || sh build.sh cube
+[ -n "${NOBUILD:-}" ] || sh build.sh cube boxpack
 fail() { echo "FAIL: $*"; exit 1; }
 no() { if out/cube dump $T/l $T/d 1 --side 64 > $T/no.log 2>&1; then fail "the loader took $1"; fi; grep -q "$2" $T/no.log || { cat $T/no.log; fail "refused $1 for another reason"; }; }
 box() { "$P" tests/cubebox.py $T/$1 $2 $2 $2 14 $3 $4 $5 2; }
@@ -22,6 +22,10 @@ sed -i 's/^checked .*/checked ok/' $T/painted/box.txt; echo $T/painted > $T/l; o
 # a box of a real scan, let in by --real 1 and the file of forbidden places: the drawn box's own windows, with its labels where they are known; behind a bar, of a scan nobody has looked at, or without the file: refused. Shares of a list
 R=$T/real24; mkdir -p $R; cp -r $T/a $R/a; "$P" tests/realcube_check.py make $R; echo $R/a > $T/la; echo $R/r > $T/lr; out/cube dump $T/la $R/da 6 --side 64 --hard 0 > /dev/null; out/cube dump $T/lr $R/dr 6 --side 64 --hard 0 --real 1 --forbidden $R/ok.tsv > /dev/null; "$P" tests/realcube_check.py say $R
 for k in "bar a test's bar" "new nobody has looked at" "none is not there"; do out/cube dump $T/lr $T/d 1 --side 64 --real 1 --forbidden $R/${k%% *}.tsv > $T/no.log 2>&1 && fail "a real box is let in: $k"; grep -q "${k#* }" $T/no.log || fail "refused for another reason than: $k"; done
+# the same box in one packed file (src/boxpack.c): the same windows, refused in the same places
+out/boxpack $R/r $R/r.syn --q 0 > /dev/null; out/boxpack test $R/r $R/r.syn > /dev/null && out/boxpack open $R/r.syn $R/op > /dev/null && diff -r $R/r $R/op || fail "packing a real box"
+echo $R/r.syn > $T/lp; out/cube dump $T/lp $R/dp 6 --side 64 --hard 0 --real 1 --forbidden $R/ok.tsv > /dev/null; diff -r $R/dr $R/dp || fail "a packed real box gives other windows"
+for k in "bar a test's bar" "none is not there"; do out/cube dump $T/lp $T/d 1 --side 64 --real 1 --forbidden $R/${k%% *}.tsv > $T/no.log 2>&1 && fail "a packed real box is let in: $k"; grep -q "${k#* }" $T/no.log || fail "a packed box refused for another reason than: $k"; done
 echo "looks none" >> $R/a/box.txt; printf 'share .75\n%s\nshare .25\n%s\n' $R/a $R/r > $T/ls; out/cube dump $T/ls $T/d 40 --side 64 --hard 0 --real 1 --forbidden $R/ok.tsv | awk '/^window/ { n++; r += $4 < .5 } END { print "shares: " r " of " n " windows from the last quarter"; exit !(n == 40 && r > 3 && r < 18) }' || fail "the shares of a list"
 # 2. windows as training sees them: turned, scaled, still the truth (the turn grows by one from sheet to sheet along the normal), the same again for the same seed; boxes with the winding's start line in them
 printf '%s\n' $T/a $T/b > $T/l; echo $T/v > $T/vl
@@ -174,6 +178,11 @@ EOF
 out/cube tiles $T/n/net.nwc $T/v/ct.u8 128 128 128 $T/vt --side 64 --overlap 16 > $T/tiles.log 2>&1 || { tail -3 $T/tiles.log; fail tiles; }
 [ "$(cat $T/vt/t0000000.bin | wc -c)" = 131072 ] || fail "a tile's size"; "$P" tools/score.py tiles $T/v net=$T/vt | tee $T/score.txt
 awk '/^0.12 mm/ { for (i = 1; i <= NF; i++) if ($i == "net") ok = substr($(i + 1), 1, 6) > .9 } END { exit !ok }' $T/score.txt || fail "the tiles are not the net's answer"
+# the mean of saves: of one net with itself that net, to the bit; of a net and random weights neither, and as far from the one as from the other
+mkdir -p $T/m1 $T/m2; out/cube mean $T/m1/net.nwc $T/n/net.nwc $T/n/net.nwc > $T/mean.log 2>&1 || { tail -3 $T/mean.log; fail mean; }
+out/cube tiles $T/m1/net.nwc $T/v/ct.u8 128 128 128 $T/vm --side 64 --overlap 16 >> $T/mean.log 2>&1; cmp $T/vm/t0000000.bin $T/vt/t0000000.bin || fail "the mean of a net with itself is another net"
+out/cube mean $T/m2/net.nwc $T/n/net.nwc $T/nw/net.nwc > $T/mean2.log 2>&1 || { tail -3 $T/mean2.log; fail mean; }
+awk '/each net/ { a = $(NF - 1); b = $NF; ok = a > .001 && a - b < 1e-4 && b - a < 1e-4 } END { exit !ok }' $T/mean2.log || fail "the mean does not lie halfway"; tail -1 $T/mean2.log
 if [ -n "${UW:-}" ]; then
   "$P" tests/cubebox.py $T/C 346 500 500 17 250 250 6 4; printf '0 250 250\n346 250 250\n' > $T/umb.txt; export UW_GRID="0 43 1024 80"
   out/cube tiles truth $T/C 346 500 500 $T/Ct

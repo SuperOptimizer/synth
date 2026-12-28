@@ -30,6 +30,7 @@ A cube of CT in (192^3 voxels at first), out at half resolution:
     cube judge LIST TILES                     # the same figures of answers already written (wsm tiles, cube tiles), no card
     cube part LIST                            # part.u8 into each box, for `train --part`
     cube field OUT/net.nwc LIST               # how far it sees
+    cube mean NEW/net.nwc A/net.nwc B/net.nwc # the plain mean of the weights of several saves
     cube tiles OUT/net.nwc CT NZ NY NX TILES  # max's `wsm tiles` files; then max's uw sync, field, sheets, join, turns
     python tools/score.py tiles BOX a=TILES b=TILES    # tiles against exact turns; also field, nodes, real
     sh tools/canary.sh OUT NEW                # the arms and the ladder
