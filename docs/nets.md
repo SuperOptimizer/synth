@@ -212,7 +212,9 @@ than the plain mix of kinds the net knows of a hidden cell; `in its window` the 
 labels are the old ones. DIR/NAME.fine is box NAME's view (`boxpack fine`); a scan of 8 to 9 um has none, its picture is enlarged, so that one net reads both. `cube fine` says how well the views lie on the pictures: 0 of 14 windows out of place on real boxes, r .87 to .99.
 
 - *Time, RTX 5070 Ti, two windows a step:* the small net (12.6 M weights) .07 s at 9.6 um alone, .13 to .19 with the view; a net of 72.9 M .515 s a window alone, .58 with it. So it is not the card that makes 2.4 um dear.
-- *Making the windows is the brake:* a box's view is 1 GB to open (2 s of a core), a window from it half a second. Boxes stay open, 40 in use together, four windows from each, and 24 windows wait ready: .37 s a step became .20 to .24 on 8 cores.
+- *Making the windows is the brake:* a box's view is 1 GB to open (a second of a core), a window from it .16 s (it was .43 until the interpolation went by 32 voxels at a time; 96 % of the voxels are the same, the others one grey off).
+  Boxes stay open, 22 of them (`--fine-keep`, 1.1 GB each): the windows come from 16 by turns, eight from each, an eighth of the boxes changes at a time, and the next ones are opened beforehand. .22 s a step on 8 cores that others use too, where it was .30 to .40, 1.2 at worst.
+  The first loader went through 40 boxes with room for 22 and so opened a box anew for every window; it was read as "from .3 to 3 s a window" and not looked into for half a day.
 - *The first run,* from random weights, 1,325 of its 3,112 real boxes with a view of their own, share of pairs over half a turn off at .61 mm on the 34 held-back boxes: 42.5 % after 5,000 windows, 34.4 after 10,000, 29.8 after 15,000. What the view itself gives is not to be seen yet: 34.4 with it, 34.8 with the picture enlarged in its place (9 of the 34 boxes have one).
 - `cube tiles` gives such a net the picture enlarged; it does not read a scan at 2.4 um yet.
 
