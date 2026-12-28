@@ -184,3 +184,24 @@ A run that is killed leaves its boxes (`cube-PID-N`) in CUBE_TMP, and its render
     NWC=.. MCCDIR=.. MAX=.. V3=.. sh tools/canary.sh OUT NEW      # 60,000 steps, side 192, batch 2, w 32, the arms, then the ladder
 
 Side 192, batch 2 took 5.4 GB and .17 s a step on a laptop's RTX 5080 (300 steps on 24 simple and painted boxes of `make.sh`, loss 4.28 to 3.25, 25 December): 2.8 h an arm. **A 5090 has not been run.** The whole plan: docs/next.md.
+
+## A start taught by the scans alone (`--self`, 28 December 2026)
+
+`cube train LIST OUT --side 224 --self 192 --ema .996` learns no label. Out of each window drawn it cuts two of 192^3, each moved by whole cells of 77 um by itself. The teacher, the running mean of the weights, sees the first whole; the net sees the
+second in another look with 65 % of it hidden, in cubes of 154 to 307 um. For every hidden cell it has to name which of 4,096 learnt kinds the teacher makes of that ground (the head of `selfloss()` in src/cube.c). This is iBOT, the part of DINOVOL that
+hides patches, rebuilt here and begun on random weights; no weights of the team's are in it. The way down, the blocks and the first step up are taught; `--from` takes them, and the rest of the new net starts at random. The log's `known`, over 0, says
+how much more than the plain mix of kinds the net knows of a hidden cell. Test: tests/cubeself.sh.
+
+**The question.** Does the cube net learn the turns better from such a start than from random weights?
+
+**The rule, written before any net of this test was read on turns:**
+
+- One self-taught run S: 30,000 steps of two windows (60,000 windows) on 400 packed boxes of real scans at 9.6 um, `forbid.py` asked under `wind` by the loader for each. Its settings may still be changed by its own figures (kinds in use, `known`, spread),
+  never by a reading of turns. It stops if after 10,000 steps fewer than 410 of the 4,096 kinds are in use, or `known` is under .1.
+- Four runs on turns, 10,000 steps of two windows on the same 400 boxes, saves at 2,500, 5,000 and 10,000: A1, A2 begin on S, N1, N2 on random weights. The digit is the seed, so A1 and N1 see the same windows in the same order.
+- The reading: the middle window of the 34 held-back boxes, share of pairs over half a turn off at .23, .61 and 1.23 mm. A box's difference A less N is averaged over the two seeds, then over each scroll's boxes; the error is the spread of the scrolls.
+- **It helps** if at 10,000 steps, at .61 mm, A is better than N by at least 3 points and by two errors, in both seeds, and at 1.23 mm not worse by more than one error. If the error is over 1.5 points and the gain under four errors: not decided.
+  Anything else: it does not help.
+- **It pays** only if A also beats a net from random weights that was given the whole card time of S and A together, on the same 400 boxes, by two errors at .61 mm. That run (NL) is made only if the start helps. v3 labels any box we like, so labels are not
+  what we lack, card time is.
+- The saves at 2,500 and 5,000 are told beside it and decide nothing. A null here speaks for this net (12.6 M weights, 9.6 um) and this much teaching, not for a larger one.
