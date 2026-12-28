@@ -23,6 +23,7 @@
      cube field CKPT LIST [--val-n 4] [--blank 1] how far it sees: what changes in the middle when all beyond a distance is another box's (blank: nothing), and what the next sheet costs then
      cube dump LIST OUT [N]                       windows as training sees them
      cube leak LIST --side N --self N [--fine DIR] does a --self student see anything of what is hidden from it? Exit 0: not one bit
+     cube grow OUT.nwc CKPT                       a net of the 9.6 um picture alone gets the maps for --fine: they come in by weights of 0, so it answers as before until it is taught on (train --from OUT.nwc --fine DIR). net.txt is written beside it
      cube mean OUT.nwc CKPT CKPT ..               a net whose weights are the plain mean of the others' (saves of one run, same sizes; net.txt is written beside it), and how far each lies from it
      cube tiles CKPT SRC NZ NY NX OUTDIR [--org Z,Y,X] [--side 192] [--overlap 38] [--shift Z,Y,X] [--batch 1] [--tta LIST] [--minfg .001] [--zt A,B] [--only FILE] [--dry N] [--mag SIDE] [--sure 0|1] [--axis Y0,X0,Y1,X1]
         SRC: a u8 zarr's directory, or a raw u8 file that is the box; the options and the files are those of max's `wsm tiles` (the head of its src/wsm.c). --sure 1: the band times how sure the net is.
@@ -2737,6 +2738,56 @@ static int cmd_tiles(int argc, char **argv)
     for (int k = 0; k < 48; k++) if (r.tsv[k]) { const int bad = ferror(r.tsv[k]); if (fclose(r.tsv[k]) || bad) die("cannot write all of a table: is the disk full?", nullptr); }
     return rc;
 }
+/* ---- the 2.4 um view joins a net that has learnt without it ---- */
+static void once(void)   /* the net built, so that its parameters are there */
+{
+    uint8_t *u = calloc((size_t)S3, 1);
+    const float ms[2] = {0};
+    float *sink = xm(4 * (size_t)H3);
+    nt fg;
+    nt_step_begin(), nt_out(net(u, nullptr, ms, nullptr, 1, &fg).ph, sink), nt_step_end(), free(sink), free(u);
+}
+static int cmd_grow(int argc, char **argv)
+{
+    if (argc != 4) return fprintf(stderr, "usage: cube grow OUT.nwc CKPT\n"), 2;
+    const char *const in = argv[3];
+    struct stat sb;
+    netconf(in);
+    if (FINE) die("it has the maps for --fine:", in);
+    side(64), once();   /* (no weight's size depends on the window's) */
+    for (int j = 0; j < NR; j++) { float *h = xm(4 * (size_t)nt_numel(REG[j].p)); for (int64_t q = 0; q < nt_numel(REG[j].p); q++) h[q] = NAN; nt_param_set(REG[j].p, h), free(h); }
+    if (stat(in, &sb) || nt_load(in)) die("cannot load", in);
+    const int n = NR;
+    struct { char *nm; float *v; int64_t n; } *W = xm(sizeof *W * (size_t)n);
+    for (int j = 0; j < n; j++) {
+        W[j].nm = REG[j].nm, W[j].n = nt_numel(REG[j].p), W[j].v = xm(4 * (size_t)W[j].n), nt_param_get(REG[j].p, W[j].v);
+        for (int64_t q = 0; q < W[j].n; q++) if (!isfinite(W[j].v[q])) die("lacks weights:", in);
+    }
+    nt_free_all(), NR = 0, FINE = "", once();
+    int same = 0, wide = 0;
+    for (int j = 0; j < NR; j++) {
+        const nt p = REG[j].p;
+        int k = 0;
+        while (k < n && strcmp(W[k].nm, REG[j].nm)) k++;
+        if (k == n) continue;   /* (the view's own maps: random) */
+        if (nt_numel(p) == W[k].n) { nt_param_set(p, W[k].v), same++; continue; }
+        if (strcmp(REG[j].nm, "in.w")) die("another size:", REG[j].nm);   /* [out][in][3^3]: the picture's channels come first, then the view's */
+        const int64_t co = nt_dim(p, 0), a = nt_numel(p) / co, b = W[k].n / co;
+        float *h = calloc((size_t)nt_numel(p), sizeof *h);
+        for (int64_t c = 0; c < co; c++) memcpy(h + c * a, W[k].v + c * b, 4 * (size_t)b);
+        nt_param_set(p, h), free(h), wide++;
+    }
+    if (same + wide != n || wide != 1) die("not every weight found its place:", in);
+    if (nt_save(argv[2])) die("cannot write", argv[2]);
+    char p[1200], q[1200], l[4096];
+    for (int i = 0; i < 2; i++) { char *o = i ? q : p; snprintf(o, 1200, "%s", argv[2 + i]); char *e = strrchr(o, '/'); snprintf(e ? e + 1 : o, 16, "net.txt"); }
+    FILE *f = fopen(q, "r");
+    const size_t len = f ? fread(l, 1, sizeof l, f) : 0;
+    if (f) fclose(f);
+    if (!(f = fopen(p, "w")) || fprintf(f, "fine 1\n") < 0 || fwrite(l, 1, len, f) != len || fclose(f)) die("cannot write", p);
+    return printf("%s: %d arrays of %s and %d new ones for the view at 2.4 um\n", argv[2], n, in, NR - n), 0;
+}
+
 /* ---- the mean of several saves ---- */
 static int cmd_mean(int argc, char **argv)
 {
@@ -2807,5 +2858,6 @@ int main(int argc, char **argv)
     if (!strcmp(c, "leak")) return cmd_leak(argc, argv);
     if (!strcmp(c, "tiles")) return cmd_tiles(argc, argv);
     if (!strcmp(c, "mean")) return cmd_mean(argc, argv);
-    return fprintf(stderr, "usage: cube train|check|judge|part|field|dump|tiles|mean ... (the head of src/cube.c)\n"), 2;
+    if (!strcmp(c, "grow")) return cmd_grow(argc, argv);
+    return fprintf(stderr, "usage: cube train|check|judge|part|field|dump|tiles|mean|grow ... (the head of src/cube.c)\n"), 2;
 }

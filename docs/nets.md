@@ -234,6 +234,7 @@ labels are the old ones. DIR/NAME.fine is box NAME's view (`boxpack fine`); a sc
 - *A fault of 28 December, 06:20 to 08:10 UTC:* a plane or row of a view that falls on a whole voxel came out white (a weight of 128 in eight bits is -128). In training that was one row in 250; `cube middle`, which reads at the box's own size, got nothing but white views, and a net
   read through it looked as if the 2.4 um scan hurt it (34.5 % wrong on boxes it had learnt from, 19.5 once mended). `cube fine` now looks at such a window too. Readings of whole boxes at 2.4 um made in those two hours are void.
 - `cube tiles` gives such a net the picture enlarged; it does not read a scan at 2.4 um yet.
+- *A net can begin at 9.6 um and get the view later:* `cube grow OUT.nwc CKPT` gives a net that has learnt without it the three new layers, joined by weights of 0. It answers as before to the last bit until it is taught on with `--from OUT.nwc --fine DIR`. A window at 9.6 um alone costs less than half as much.
 
 ## The scroll's middle as a hint (`--centre`, 28 December 2026)
 
