@@ -1,0 +1,3 @@
+# the measures of a hand, a line a style. Lengths in mm, slants in degrees. Until tools/text/measure.py has written the scrolls' own: by eye
+name	height	width	gap	line	col	cgap	rows	slant	lean	pen	contrast	nib	shape	wobble	bob	tilt	hand
+plain	2.0	1	.20	5.0	55	10	34	2	1.5	.34	.25	35	.035	.020	.05	0	11
