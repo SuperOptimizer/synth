@@ -26,7 +26,7 @@ Nothing here is settled unless it says so.
 
 | | question | kind | how it gets settled |
 |---|---|---|---|
-| C1 | Can 20 million points in contact be simulated without sheets passing through each other? | B | **works so far:** 3.5 million points (69 turns, 84 mm high) crushed without a crossing by the exact test. Full size (22 million, 119 turns) is rolled and its crush begun, not finished: docs/next.md |
+| C1 | Can 20 million points in contact be simulated without sheets passing through each other? | B | **works so far:** 3.5 million points (69 turns, 84 mm high) crushed without a crossing by the exact test. Full size (22 million, 119 turns) is rolled and its crush begun, not finished: docs/runs-december.md |
 | C2 | How stiff is papyrus, along and across, and when does it fold rather than bend? | M, B | bend radii and fold shapes on real scans; stiffness is chosen so that the simulated ones match |
 | C3 | Was it soft (wet, hot) when it was crushed? | B | both ways, compared with real sections: soft gives round folds, brittle gives cracks |
 | C4 | What pressed it, from where? | M | outlines and tilt by height of whole real scrolls; loads drawn at random over that range |

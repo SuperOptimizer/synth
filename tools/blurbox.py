@@ -1,4 +1,4 @@
-# blurbox.py LIST [K 3] [SEED 1]: beside each box's ct.u8 K copies ct.1.u8 .. smoothed by the picture's own sheet directions (for cube train --blurred K; docs/next.md, "blurred"): across the sheets by sd 0 to 1.5 voxels, then in their plane by sd 0 to 6, both even draws; blur.txt holds the draws
+# blurbox.py LIST [K 3] [SEED 1]: beside each box's ct.u8 K copies ct.1.u8 .. smoothed by the picture's own sheet directions (for cube train --blurred K; docs/runs-december.md, "blurred"): across the sheets by sd 0 to 1.5 voxels, then in their plane by sd 0 to 6, both even draws; blur.txt holds the draws
 import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import boxes
 import sys, os, numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from measure import Dirs

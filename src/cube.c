@@ -39,7 +39,7 @@
    --warp W: each window is bent by a smooth map of its own, one to one, CT and labels together: along the sheets' mean normal it is stretched by exp(g), g smooth and random with a spread of W, never over 1.7 or under 1 / 1.7, in waves of 30 to 200 voxels
    along the normal and more slowly along the sheets; the window's mean scale stays --scale's. A turn stays a turn, only its width changes.
    --blurred K: every box holds K smoothed copies of its CT, ct.1.u8 to ct.K.u8 (tools/blurbox.py: across the sheets and in their plane, by random widths). Half of the windows read one of them in place of ct.u8. Place, turns and greys are drawn
-   as without it, so the windows are the same but for that. Thin lines are then no longer always there to be trusted (docs/next.md, "blurred").
+   as without it, so the windows are the same but for that. Thin lines are then no longer always there to be trusted (docs/runs-december.md, "blurred").
    --way W: a head of its own learns the way a layer's fibres run, as a line in space (f f', no sign), on papyrus only, with weight W. Across the pile it goes round, along, round, along: where the line inside a sheet is as dark as
    the line between two, it alone tells them apart. The truth is uv.f32's: on a sheet's inner side (w.f32 < 0) they run along u, on the outer along v. Only training and check use that head.
    The grain is the picture's own direction across its layers: the main direction of the grey steps, smoothed with 8 voxels (sd). In a roll whose layers all run along their sheet it is the sheet's normal, and a net that follows it is right; where
@@ -51,7 +51,7 @@
    where it will, and this answer it does not help: each sheet has to be put where it is. The sin's sign goes with the hand the running phase has. `cube middle` writes both, x 127 in eight bits, behind the band and the papyrus.
    --whole W: the step from one sheet's middle to the next, the second and the third is asked for as a whole one, whatever its width, with weight W, in full after a tenth of the steps: for a net that already counts (--from).
    Without --real the nets of this program never see a real scan while they learn: a box without a synthetic scroll's name, its seed and its exact turns is refused.
-   --real 1 --forbidden FILE (docs/next.md, "the same real boxes at 9.6 um"): boxes of real scans may stand in LIST: box.txt with `real SCROLL/SCAN`, `at`, `n`, `step`, ct.u8, ph.i16 (the turn x 512 at half resolution, running on through the
+   --real 1 --forbidden FILE (docs/runs-december.md, "the same real boxes at 9.6 um"): boxes of real scans may stand in LIST: box.txt with `real SCROLL/SCAN`, `at`, `n`, `step`, ct.u8, ph.i16 (the turn x 512 at half resolution, running on through the
    box, -32768: not known), m.u8, see.u8; or the same in one packed file, NAME.syn (src/boxpack.c). Every box, drawn ones too, is asked about in the file of forbidden places (src/forbid.h) before anything is read.
    A line `share X` in LIST: of the windows a part in proportion to X is drawn from the boxes after it, up to the next such line. */
 #include <math.h>

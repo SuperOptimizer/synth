@@ -1,4 +1,4 @@
-"""across.py NAME=LIST ..     what a scan shows across a sheet, on drawn boxes and on boxes of real scans alike (docs/next.md, "What a scan shows across a sheet"). LIST: a file of box folders with exact or known turns (docs/interfaces.md)
+"""across.py NAME=LIST ..     what a scan shows across a sheet, on drawn boxes and on boxes of real scans alike (docs/runs-december.md, "What a scan shows across a sheet"). LIST: a file of box folders with exact or known turns (docs/interfaces.md)
 
 From points on the labels' middle lines straight along the labels' slope, .75 of a turn either way: the bright run at the point (over half way from the box's air to its papyrus): is it closed on both sides, how wide is it, and how dark
 is its own middle (0: as bright as the brighter parts beside it, 1: air). Then the mean grey by the labels' turns, which the labels' jitter smears, and the grey against itself so many turns further along the line, which needs only their

@@ -1,4 +1,4 @@
-"""hold.py: does a net hold one sheet over 1.15 mm on the ladder's three hard boxes? 120 cubes of 128 voxels a box, each about the middle of a traced way, so a net needs to see no more than 1.23 mm (docs/next.md, "The view"; gate R of docs/ladder.md)
+"""hold.py: does a net hold one sheet over 1.15 mm on the ladder's three hard boxes? 120 cubes of 128 voxels a box, each about the middle of a traced way, so a net needs to see no more than 1.23 mm (docs/runs-december.md, "The view"; gate R of docs/ladder.md)
 hold.py prep LADDER DIR                    DIR/BOX.at, the cubes' middles, for `bignet tiles .. --at DIR/BOX.at --tile 128 --um U`; DIR/BOX.u8, the cubes themselves in one row, for nets of the scan's own voxel:
                                            `cube tiles` or `wsm tiles .. DIR/BOX.u8 15360 128 128 OUT --side 128 --overlap 0 --minfg 0`
 hold.py run NET.nwc LADDER DIR OUT [--side 512] [--bignet out/bignet]     a net of `bignet --cell 4` on all of them
@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ladder as L
 from scipy.ndimage import map_coordinates
 from scipy.spatial import cKDTree
-B, M, EDGE = ("r3-0009B", "r4-0814", "r5-0841"), 120, (.29, .40, .47, .55)   # (the fifths' edges: those of all ways on the three boxes, docs/next.md, "steps")
+B, M, EDGE = ("r3-0009B", "r4-0814", "r5-0841"), 120, (.29, .40, .47, .55)   # (the fifths' edges: those of all ways on the three boxes, docs/runs-december.md, "steps")
 rows = {r["name"]: r for r in L.rows()}
 def base(D, name):
     r = rows[name]; n = tuple(int(r[c]) for c in ("nz", "ny", "nx")); F = np.load(f"{D}/{name}/fib.npz"); O = F["off"]

@@ -8,7 +8,7 @@
    So nothing wider than that can change but by a trace, whatever the critics say; lock 1 (tune.h) holds the rest of it, locks 2 and 3 as for the painter. It keeps the drawing's own greys: where the net says 0 the bytes are the drawing's.
    Two critics of tune.h's kind learn beside it, each from nothing:
      0  sees the pictures as they are
-     1  sees both kinds only after a gaussian of --lp voxels (1.6: half of a wave of 80 um is left), so that it can only be pleased by what is coarser: there our unrolling nets were seen to fail (docs/next.md, "what in the look?")
+     1  sees both kinds only after a gaussian of --lp voxels (1.6: half of a wave of 80 um is left), so that it can only be pleased by what is coarser: there our unrolling nets were seen to fail (docs/runs-december.md, "what in the look?")
    Drawn boxes, looks, matching of real patches to ours, weights, guards and the store: as in tune.h. --push: the critics' weight against locks of fixed weights; --keep: the price of the change's mean square.
    --seconds: ends in good order after so long, exit code 3 while steps are left. The store is kept in DIR/store.u8, so that stopping forgets nothing. */
 static nt refine_net(nt z, nt ad, nt tn, nt ss, nt sc)   /* [B][1][P^3] of relative grey -> what is added */

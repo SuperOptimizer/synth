@@ -7,7 +7,7 @@ say: in the 144^3 both have read, the second's sign and zero are brought onto th
   steps    pairs of places 60 to 100 voxels apart: the share whose step in turns differs by over half a turn. This is the figure to go by, the first hangs on one zero for the whole cube.
 Boxes with labels (ph.f32) get a third: how often the first reading's step is wrong, and how often the second disagrees where it is wrong and where it is right: what a disagreement is worth.
 Errors: scrolls (the name up to its first _) drawn anew. Greys: a box's own `grey` line (drawn), else LEVELS, a file of STYLE AIR PAPYRUS (a style is the box's name without _rN or _sROLL_N).
-WSM v3, 27 December 2026, steps: real scans at chance places 35 +- 5, 22 +- 3, 20 +- 3 % (solid, rich, loose; 92 boxes, 30 scrolls). A drawn set ought to come out there (docs/next.md)."""
+WSM v3, 27 December 2026, steps: real scans at chance places 35 +- 5, 22 +- 3, 20 +- 3 % (solid, rich, loose; 92 boxes, 30 scrolls). A drawn set ought to come out there (docs/runs-december.md)."""
 import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import boxes
 import glob, os, re, sys
 import numpy as np

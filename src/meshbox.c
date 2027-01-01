@@ -298,7 +298,7 @@ int main(int argc, char **argv)
         const int64_t n0[3] = {n[0], n[1], n[2]}, p[3] = {N, N, N};
         uint8_t *v = xm((size_t)(n0[0] * n0[1] * n0[2]));
         if (fread(v, 1, (size_t)(n0[0] * n0[1] * n0[2]), f) != (size_t)(n0[0] * n0[1] * n0[2])) die("short:", argv[2]);
-        enlarge(v, n0, CT_, p, at, st, 4, th), free(v);
+        enlarged(v, n0, CT_, p, at, st, 4, th), free(v);
     } else if (fread(CT_, 1, (size_t)(N * N * N), f) != (size_t)(N * N * N)) die("short:", argv[2]);
     fclose(f);
     CM = xm(4 * (size_t)C3);

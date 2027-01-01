@@ -1,4 +1,4 @@
-"""grain.py LIST [SEED 1]: beside each box's ct.u8 four altered copies for `cube train --blurred 4`, so that a net must learn the fibres (docs/next.md, "fibres asked for"). On the card (torch); DEV=cpu without; TO=DIR writes into DIR/BOX instead
+"""grain.py LIST [SEED 1]: beside each box's ct.u8 four altered copies for `cube train --blurred 4`, so that a net must learn the fibres (docs/runs-december.md, "fibres asked for"). On the card (torch); DEV=cpu without; TO=DIR writes into DIR/BOX instead
 ct.1..3.u8: the broad grey of the layers taken away, wholly or partly: the picture less k times (its mean in the layers' plane less the mean round about). In the plane by sd 5 to 10 voxels, a draw a box; round about by sd 8 to 20, a draw a copy.
             1: k = 1. 2: k from a field that wavers from place to place, about .6 to 1. 3: the same about .1 to .9
             The wavering is smooth noise of sd 4 to 20 voxels that knows nothing of the labels: how much is taken away tells nothing of where a layer or a sheet ends

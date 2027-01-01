@@ -68,6 +68,25 @@ What the renderer makes of this where it leaves room:
 - **NaN in `T` and `ph`:** outside the last turn, in the core inside the first, beyond the ends, in flakes. A hole keeps its turn (`m` 128). The air between parted layers has a turn and `m` 16 without 1.
 - **Many boxes in one run:** `--list FILE`, a line each: `OUTDIR Z,Y,X NZ,NY,NX [STYLE]` (a style file for this box alone). `--ct 0`: labels only. `m`'s bits have names in `include/labels.h`, the look's keys are in `docs/style.md`.
 
+# From a text to a scroll
+
+The stages of docs/next.md. What stage 1 writes is settled with the people who write it; this is what stages 2 to 4 read.
+
+**An ink strip** is NAME.ink, NAME.pen and NAME.txt (and NAME.letters, which no later stage needs):
+
+| file | type | |
+|---|---|---|
+| `NAME.ink` | u8 [H][W], raw | ink as the readers' maps show it, worn: 1 + 254 p, 0 not known |
+| `NAME.pen` | the same | the same strokes before wear: what the scribe wrote. The teaching ink nets need this one, for a letter that has faded is still a letter |
+| `NAME.txt` | text | `um 18.724`, `n H W`, `hand NAME`, `like SCROLL`, `text SOURCE`, `seed N`, one a line |
+
+- **Row 0 is the upper edge. Column 0 is the left end of the strip as one reads it**, which is the roll's *outer* end: a book begins outside. A scroll file counts u from the *inner* end, so column c lies at u = L - (c + .5) 18.724 um, and row r at v = V - (r + .5) 18.724 um if v grows upwards. One program in stage 3 is to turn this round, and nowhere else (not written yet); its test reads a made-up strip of letters back out of a crushed roll.
+- **The written face is recto,** towards the core: w = -.5.
+
+**A flat sheet** (stage 2) is a bank as `flat2d pack` of SuperOptimizer/max writes it: windows of 640 x 640 pixels of 9.362 um (two of the strip's pixels to a side), 32 layers, papyrus first, the written face at layer 16; the maps in it are the ink that was asked for. Made ones have `made` in their name.
+
+**A box of a scroll with ink** (stage 4) has one array more: `ink.u8`, u8 [n/2], on the cells of the winding volume: 1 + 254 p of the pen's strokes where the cell lies in the ink's depth (`box.txt`: `ink NAME DEPTH_UM`), 1 elsewhere on papyrus and in air, 0 where the strip does not say.
+
 # Accepted when
 
 - **roll:** no crossings; length and area of the sheet within .1 % of flat; T rises by 1 from a turn to the next; same seed, same bytes.

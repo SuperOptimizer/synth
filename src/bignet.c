@@ -145,22 +145,22 @@ static outs bnetf(fold in, fold look, int64_t B)
 static outs bnet(const uint8_t *u, const float *ms, int64_t B, nt *fg) { if (LOOK) die("a net with a wide look has no answer without it", nullptr); const fold f = folded(u, ms, B, S); *fg = nt_max(f.fg, nt_const(0)); return bnetf(f, (fold){0}, B); }
 
 static int OLD;   /* the net at hand is one of cube.c's */
-static outs anet(const uint8_t *u, const float *ms, int64_t B, nt *fg) { return OLD ? net(u, ms, B, fg) : bnet(u, ms, B, fg); }
+static outs anet(const uint8_t *u, const float *ms, int64_t B, nt *fg) { return OLD ? net(u, nullptr, ms, nullptr, B, fg) : bnet(u, ms, B, fg); }
 
 /* ---- windows: cube.c's, their weights and marks in bytes (a window of 768^3 would else take 4 GB), and the blobs where nothing can be read ---- */
 enum { L_W, L_TB, L_TS, L_WB, L_WQ, L_Q, NLAB = L_Q + 6 };   /* w in 1/40, the rest in 1/255, q (-1 .. 1) as 1 + 127 (q + 1) */
 typedef struct { uint8_t *u, *lab, *pap, *tch, *crk, *hot; int8_t *n; float *ms, *t, *pen; double dir[3]; } bwin;   /* lab [NLAB][B][H^3]; crk: crushed; hot: 1 blank 2 blurred 3 fused; dir: the normals' mean, for pen */
 static double HOT = .08, HOTW = 2, CUT = .2, FAR = 1;
-static pthread_mutex_t HMU = PTHREAD_MUTEX_INITIALIZER;   /* (nwc's list of page-locked blocks has no lock of its own) */
+static pthread_mutex_t PINMU = PTHREAD_MUTEX_INITIALIZER;   /* (nwc's list of page-locked blocks has no lock of its own) */
 static bwin bwalloc(int64_t B)
 {
     const size_t h = (size_t)(B * H3);
-    pthread_mutex_lock(&HMU);
+    pthread_mutex_lock(&PINMU);
     const bwin w = {nt_host_alloc((size_t)(B * S3)), nt_host_alloc(NLAB * h), xm(h), xm(h), xm(h), xm(h), xm(3 * h), calloc((size_t)B, 8), nt_host_alloc(4 * h), calloc((size_t)B, 8), {0}};
-    pthread_mutex_unlock(&HMU);
+    pthread_mutex_unlock(&PINMU);
     return w;
 }
-static void bwfree(bwin *w) { pthread_mutex_lock(&HMU), nt_host_free(w->u), nt_host_free(w->lab), nt_host_free(w->t), pthread_mutex_unlock(&HMU), free(w->pap), free(w->tch), free(w->crk), free(w->hot), free(w->n), free(w->ms), free(w->pen); }
+static void bwfree(bwin *w) { pthread_mutex_lock(&PINMU), nt_host_free(w->u), nt_host_free(w->lab), nt_host_free(w->t), pthread_mutex_unlock(&PINMU), free(w->pap), free(w->tch), free(w->crk), free(w->hot), free(w->n), free(w->ms), free(w->pen); }
 /* the price on the sign along which the turns fall, while the net has not settled on one (cube.c) */
 static void signpen(bwin *w, double conv_)
 {
@@ -1403,7 +1403,7 @@ static void *blower(void *x_)
     }
     return free(g), free(h), nullptr;
 }
-static void enlarge(const uint8_t *v, const int64_t n[3], uint8_t *o, const int64_t p[3], const double at[3], double st, int taps, int threads)
+static void enlarged(const uint8_t *v, const int64_t n[3], uint8_t *o, const int64_t p[3], const double at[3], double st, int taps, int threads)
 {
     blow b = {.v = v, .n = n, .p = p, .taps = taps, .o = o, .a = xm(4 * (size_t)(n[0] * n[1] * p[2]))};
     for (int a = 0; a < 3; a++) {   /* up24_axis has a row for every voxel, nearly all of it nothing: only its taps are kept */
@@ -1440,7 +1440,7 @@ static int cmd_enlarge(int argc, char **argv)
         float *w = xm(4 * 128 * 40), *m = xm(4 * 128 * 40);
         uint64_t r = 7;
         for (int i = 0; i < 64000; i++) r = r * 6364136223846793005ull + 1442695040888963407ull, v[i] = (r >> 40) % 9 ? (uint8_t)(r >> 33) : 0;
-        up24_axis(w, 128, 40, at, st, 4), up24_axis(m, 128, 40, at, st, 1), enlarge(v, n, o, p, (double[]){at, at, at}, st, 4, 3), nt_step_begin();
+        up24_axis(w, 128, 40, at, st, 4), up24_axis(m, 128, 40, at, st, 1), enlarged(v, n, o, p, (double[]){at, at, at}, st, 4, 3), nt_step_begin();
         nt W = nt_input_ref(NT_F32, 2, (int64_t[]){128, 40}, w), N = nt_input_ref(NT_F32, 2, (int64_t[]){128, 40}, m), raw = nt_cast(nt_input_ref(NT_U8, 3, n, v), NT_F32);
         nt f = nt_reshape(up24_apply(nt_cast(nt_gt(raw, nt_const(0)), NT_F32), (nt[]){N, N, N}), 5, s5);
         nt_out_u8(nt_cast(nt_mul(round8(nt_reshape(up24_apply(raw, (nt[]){W, W, W}), 5, s5)), f), NT_U8), q), nt_step_end();
@@ -1461,8 +1461,8 @@ static int cmd_enlarge(int argc, char **argv)
         if (at[a] < 1 || at[a] + (double)(f.n[a] - 1) * f.um / c.um > (double)c.n[a] - 3) die("the coarse box does not reach two voxels beyond the fine one:", argv[2]);
     }
     uint8_t *v = bfile(argv[2], "ct.u8", c.n[0] * c.n[1] * c.n[2]), *o = xm((size_t)N), *s = bfile(argv[2], "see.u8", cs[0] * cs[1] * cs[2]), *t = xm((size_t)M), *e = bfile(argv[3], "see.u8", M);
-    enlarge(v, c.n, o, f.n, at, f.um / c.um, 4, th), wr(argv[3], "ct.u8", o, (size_t)N);
-    enlarge(s, cs, t, fs, as, f.um * (double)f.cell / (c.um * (double)c.cell), 2, th);
+    enlarged(v, c.n, o, f.n, at, f.um / c.um, 4, th), wr(argv[3], "ct.u8", o, (size_t)N);
+    enlarged(s, cs, t, fs, as, f.um * (double)f.cell / (c.um * (double)c.cell), 2, th);
     double was = 0, is = 0;
     for (int64_t i = 0; i < M; i++) was += e[i], e[i] = t[i] < e[i] ? t[i] : e[i], is += e[i];
     wr(argv[3], "see.u8", e, (size_t)M);

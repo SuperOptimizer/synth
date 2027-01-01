@@ -1,0 +1,48 @@
+# Made-up CT of flat sheets
+
+`src/sheet.c`: a diffusion net that draws the CT of a flattened sheet with ink where it is asked for, in the look of a given scroll and scanner. Stage 2 of "From a text to a scroll" (docs/next.md). Everything it makes is marked as made: `made` in the file's name, "MADE UP" in the picture.
+
+## What it is
+
+- **A window:** 256 x 256 pixels of 9.362 um by 24 layers while it learns, whole pieces of 640 x 640 when it draws; papyrus first, the written face at layer 16 of 32.
+- **What it is told:** the ink (the mean of three readers' maps, Reader V3, V4 and Studio; left out one time in ten, with holes in it .15 of the time), the sheet's own shape blurred by 1.5 to 12 voxels (left out .4 of the time), the scroll and the scanner (each left out now and then).
+- **How a scan becomes another:** noise is put on the scan part of the way and taken off again while the net is told other ink. How far is the one dial, `FROM`: the noise over the picture. At .5 only the grain is drawn anew, at 4 little but broad shades of the scan is left, `inf` draws from nothing. With `INVERT 1` the noise is not drawn by lot but found, by walking the net's steps backwards with the scan's own ink.
+- **Strength of the ink:** `GUIDE`, 1 as learnt, more for stronger. Its faint end is to be held against real faint ink before it is used for teaching (docs/next.md).
+- **The ground it learns from:** sheets of 16 free scrolls; never the reserved thirds, never the scrolls that ink or winding nets are tested on. PHerc0139 and PHerc0814 are closed to every painter, so they are its test.
+
+`sheet.c`'s head has the commands; `tools/sheetjudge.py` reads and scores.
+
+## The test, written on 1 January 2027, 21:05 UTC, after a trial of 300 steps that only showed that the program runs, before any number of a trained net
+
+**Ground:** 24 windows each of PHerc0139 and PHerc0814, drawn by lot among the hundred of each with the most ink that the three readers agree on. Each window of the one is scan A for a window B of the other: 48 pairs, both ways. The net has never seen either scroll, so it is told the scanner and no scroll.
+
+**Pieces:** for each pair A with B's ink at noise .5, 1, 2, 4 and from nothing; and at the middle step (2): A with its own ink, A told "no ink", A told nothing, and A with B's ink by found noise. All with the same seed rule, guide 1, no shape told.
+
+**Judges:** Reader V5, which gave no hint and teaches nothing here, decides. Our small 2D net is the second. Reader V3, V4 and Studio are reported and decide nothing: the net was taught their maps, so that they find them again is no proof.
+Ink asked for: pixels where the three readers' mean on the real scan is .5 or more; blank: .1 or less; the rest does not count. Numbers are AUC over the pixels of all pairs, spread by drawing pairs again.
+
+**What is held against what:**
+
+| | compared with |
+|---|---|
+| *asked*: a judge's map of the made piece against B's ink | *its ceiling*: the same judge's map of B's **real** scan against the same ink |
+| | *turned*: the same map against B's ink turned by 180 degrees and shifted: chance |
+| *left of A*: the map of the made piece against A's ink, only where B has none | *A on A*: the same on A's real scan |
+| *level on ink*: the judge's mean answer on the asked ink | the same on B's real scan |
+
+**Marks,** for V5, at one and the same step of the ladder:
+
+1. **The asked ink is there:** *asked* at most .05 under *its ceiling*, and *turned* between .45 and .55.
+2. **The old ink is gone:** *left of A* at most .55.
+3. **It is not plainer than real ink:** *level on ink* at most 1.15 times the real one, and *asked* not more than .02 above *its ceiling*. Ink that is easier to find than real ink teaches a net nothing about finding more.
+4. **The net did not just copy:** told "no ink", *left of A* at most .55; told its own ink, *asked* within .05 of the ceiling.
+
+All four at one step: the swap works on sheets of scrolls the net has not seen. One or two missing: said so, with the step where each holds. The ladder's two ends are there to show that the test can fail: at .5 the old ink should still be there, and from nothing nothing of A is left.
+
+**A real one or a made one?** Then a small net is taught to tell real windows from made ones, on scrolls of the learning ground, and asked on PHerc0139 and PHerc0814: its AUC by scroll, and for the same scan at every step of the ladder. No mark: it says what gives the made ones away, and that decides what is mended next. Real windows go through the same cutting, layers and compression as made ones, or the critic learns that instead.
+
+**What this test does not say:** whether made sheets help to find more ink in real scrolls. That is the deciding test of docs/next.md.
+
+## Results
+
+None yet.

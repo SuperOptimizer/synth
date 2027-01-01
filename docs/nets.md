@@ -75,7 +75,7 @@ In every net trained for 60,000 steps on this program's scrolls (`simple-1`, `fr
 | `--eps 1e-15` | 76 % | .742 | .742 | .075 | .075 |
 | `--bridge 1` | 0 % | .828 | .745 | .052 | .066 |
 
-With both, `--bridge 1 --eps 1e-15`, to step 4,434: 0 % dead, next sheet right .871, .794 with the way up cut out. This is what the arms `frayedm` and `pressedm` are trained with (docs/next.md). In the attention some 15 % of the weights stay under 1e-7 either way, most of them in the last blocks' feed-forward layers; with the small eps
+With both, `--bridge 1 --eps 1e-15`, to step 4,434: 0 % dead, next sheet right .871, .794 with the way up cut out. This is what the arms `frayedm` and `pressedm` are trained with (docs/runs-december.md). In the attention some 15 % of the weights stay under 1e-7 either way, most of them in the last blocks' feed-forward layers; with the small eps
 they still move.
 
 One seed, and a twentieth of a run: it shows that the way up lives and is used, not yet how much a whole run gains. `--bridge` is off unless asked for, so that the arms of 25 December stay comparable.
@@ -183,7 +183,7 @@ A run that is killed leaves its boxes (`cube-PID-N`) in CUBE_TMP, and its render
 
     NWC=.. MCCDIR=.. MAX=.. V3=.. sh tools/canary.sh OUT NEW      # 60,000 steps, side 192, batch 2, w 32, the arms, then the ladder
 
-Side 192, batch 2 took 5.4 GB and .17 s a step on a laptop's RTX 5080 (300 steps on 24 simple and painted boxes of `make.sh`, loss 4.28 to 3.25, 25 December): 2.8 h an arm. **A 5090 has not been run.** The whole plan: docs/next.md.
+Side 192, batch 2 took 5.4 GB and .17 s a step on a laptop's RTX 5080 (300 steps on 24 simple and painted boxes of `make.sh`, loss 4.28 to 3.25, 25 December): 2.8 h an arm. **A 5090 has not been run.** The whole plan: docs/runs-december.md.
 
 ## A start taught by the scans alone (`--self`, 28 December 2026)
 

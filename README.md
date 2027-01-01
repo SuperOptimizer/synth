@@ -32,7 +32,7 @@ throughout, so the labels are exact. There is no ink in here.
 | slice net | | not begun |
 | ladder | five real boxes, a frozen rule, WSM v3's figures | our nets' figures |
 
-What comes next, with commands, hours and costs: [docs/next.md](docs/next.md).
+What comes next, with the marks it is held to: [docs/next.md](docs/next.md). The runs of December 2026: [docs/runs-december.md](docs/runs-december.md). Made-up CT of flat sheets with ink: [docs/sheet.md](docs/sheet.md).
 
 [docs/design.md](docs/design.md) is the design, [docs/questions.md](docs/questions.md) every open question, how it gets settled, and what still looks wrong, [docs/interfaces.md](docs/interfaces.md) the files and programs, [docs/ladder.md](docs/ladder.md) how nets are judged,
 [docs/painter.md](docs/painter.md) and [docs/nets.md](docs/nets.md) the nets, [docs/style.md](docs/style.md) and [docs/style-measured.md](docs/style-measured.md) the look and what real scrolls measure.

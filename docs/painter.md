@@ -76,7 +76,7 @@ finds sheets by itself, which is less sure.
 
 ## The real training (26 December 2026)
 
-Settings of docs/next.md, 9.6 um, 8 x 96^3 a step on a 5060 Ti (.47 s). Ended by hand at step 24,000 of 40,000: the loss had been flat since step 18,000 (.226, .207, .197, .191, .187 over each 4,000 steps from 4,000 on, .188 at the end), and the boxes' likeness had not come nearer from 10,000 to 20,000.
+Settings of docs/runs-december.md, 9.6 um, 8 x 96^3 a step on a 5060 Ti (.47 s). Ended by hand at step 24,000 of 40,000: the loss had been flat since step 18,000 (.226, .207, .197, .191, .187 over each 4,000 steps from 4,000 on, .188 at the end), and the boxes' likeness had not come nearer from 10,000 to 20,000.
 
 23 boxes of two crushed rolls (131, 132), solid places among them, each painted in the look of the scan it was fitted to:
 
@@ -110,7 +110,7 @@ Only the first set gains, by two errors, and it is the one that failed `paintche
 
 ## The second painter (marks written 27 December 2026, 02:35 UTC, before a step of it)
 
-**Why.** Our nets hold a sheet on our own drawing and lose it on the real picture of the same sheets (4.6 against 26.0 % wrong, docs/next.md, "shape or look?"). The first painter hands everything wider than a voxel or two through unchanged,
+**Why.** Our nets hold a sheet on our own drawing and lose it on the real picture of the same sheets (4.6 against 26.0 % wrong, docs/runs-december.md, "shape or look?"). The first painter hands everything wider than a voxel or two through unchanged,
 so it could mend none of that. The user's decision: more weight on painting; the sheets may shift a little; it should fool the critic.
 
 **What is new**
@@ -120,7 +120,7 @@ so it could mend none of that. The user's decision: more weight on painting; the
   v3 only says where sheets lie in the painter's pictures; no unrolling net learns from it.
 - *The noisy end counts more.* With even angles all that is wide is settled in the first of 8 steps, before the net has seen anything of it, and comes out as a mean. Every other patch now has 8 times the noise, and in use the noise falls by the same factor each step.
 - *Patches of 128^3, eight a step.* The net is the same (26.9 M).
-- *How coarse in use:* what breaks our nets lies between 40 and 160 um (docs/next.md, "what in the look?"). A blur of s voxels leaves half of a wave of 5.3 s: at s 1.5, the first painter's, all of 80 to 160 um went through; at s 6 a twelfth of the waves of 160 um is left. So s 6 is where the choice begins.
+- *How coarse in use:* what breaks our nets lies between 40 and 160 um (docs/runs-december.md, "what in the look?"). A blur of s voxels leaves half of a wave of 5.3 s: at s 1.5, the first painter's, all of 80 to 160 um went through; at s 6 a twelfth of the waves of 160 um is left. So s 6 is where the choice begins.
 - *The two levels of a scan, mended at step 7,000.* Air is the lower peak of its smoothed histogram, papyrus the middle of what is over half way. Before, air was the lowest .3 %, which for ten of the new reconstructions was the smeared rim of masked ground: 1 to 7 instead of 41 to 48. Masked ground (blocks of 4^3 that are 0 throughout, and those beside them) is out of it; a lone 0 is dark air.
   By this rule solid ground, smoothed by 6 voxels, lies at 1.07 of the way from air to papyrus (51 scans, four of five within 1.03 to 1.16). The drawing's own line `grey` names papyrus without a pore, and its solid ground lies at .87 by it: the painter was told that solid papyrus is a sixth too thin. Its papyrus now counts as .81 of the way.
 - *Out of the data:* 20 of the 517 boxes, looked at one by one: the scroll's case, foam packing, bare air, a masked corner with nothing but noise.
@@ -172,7 +172,7 @@ so it could mend none of that. The user's decision: more weight on painting; the
 
   The error on boxes kept back does not show it (.44 to .50 all along). The finest waves first move at 60,000. From step 54,000 on PHerc1451 is left out (`--skip`: its 18 boxes give no patch any more, its number stays), since other nets are to be judged there.
   **Stopped at 76,200 of 90,000 steps** (27 December, 11:50 UTC) by the rule set before, no gain from one save to the next: the falling rate was at 6 % of its top, so little was still to come. The state of step 76,000 is kept and can go on.
-- *What the painter has met of the scrolls that judge the nets:* ground of all 20 scrolls of the 40 real boxes, and in 14 of the boxes the very voxels (docs/next.md). The ladder's five scrolls and PHerc0500P2 it has never met.
+- *What the painter has met of the scrolls that judge the nets:* ground of all 20 scrolls of the 40 real boxes, and in 14 of the boxes the very voxels (docs/runs-december.md). The ladder's five scrolls and PHerc0500P2 it has never met.
 - *What counts as a wrong sheet:* the seams and the turn field, never the layers inside a sheet: those are meant to lead off. A shift of under half a sheet's spacing is allowed.
 - *Not harder by damage:* where `blurm-1` fails more, v3 must not. A box on which both fail alike is spoilt, not realistic.
 - **What decides in the end:** a net trained on painted boxes against the same net, steps and seed trained on drawn ones, on the real boxes outside the ladder (solid places, two traces) and on the ladder. Better by over two paired errors.

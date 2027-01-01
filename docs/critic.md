@@ -75,7 +75,7 @@ It is always given by a critic trained afresh on the version in question, with t
 06:45 UTC, before its result: 5. *A guard that can fail.* The critics of test 1 never left the start (their loss stayed at .693), so their .484 proves less than it seems. Again, each started from the weights of a critic that has learned ours from real on the same parts (`--from`), and first with something planted that no guard hides: small shallow holes, 40 a mm^3, in one of the two groups (`--plant holes40`).
 There it must reach .65, else the test says nothing and is given more holes until it does. Only then does .5 within two errors on the plain deal mean that these groups do not differ by anything a critic can learn from this many boxes.
 
-**From 06:30 UTC on, the figure for the drawing is the score in solid places (over 95 % papyrus),** beside the overall one: there our unrolling nets hold a sheet in our boxes and lose it in real ones (docs/next.md).
+**From 06:30 UTC on, the figure for the drawing is the score in solid places (over 95 % papyrus),** beside the overall one: there our unrolling nets hold a sheet in our boxes and lose it in real ones (docs/runs-december.md).
 
 ## Commands
 
@@ -290,7 +290,7 @@ One real box is not what it is taken for: in PHercMANB_20260323_L2_r4 the solid 
 - The rule for stuck critics stands: under .6 on seen boxes, again with the next seed.
 - What it goes by: every shape measure of the same places, ours less real by scan, with how often a fault occurs and not from the worst places alone.
 
-*Not trained to the end (20:45 UTC).* Two of the eight critics had their first 1500 steps; the drawing is about to change (docs/next.md: our nets do not see the sheets in solid real papyrus), so the rest would have judged what is replaced. No score of this set is given. The boxes stay, for the reading below.
+*Not trained to the end (20:45 UTC).* Two of the eight critics had their first 1500 steps; the drawing is about to change (docs/runs-december.md: our nets do not see the sheets in solid real papyrus), so the rest would have judged what is replaced. No score of this set is given. The boxes stay, for the reading below.
 
 ### Where in the sheet does a drawn solid place give itself away? (what counts, written 20:55 UTC, before a net has answered)
 
@@ -302,7 +302,7 @@ Our unrolling nets find the sheets in our solid ground by something real ground 
 - **Pieces:** of the 62 boxes of 9b66387 the 37 in which a cube of 192 voxels has over a fifth of its places solid; one piece a box, chosen by the picture alone. Only places over 95 % papyrus in the unaltered picture count, the same ones for every change. c1c1561's own boxes have next to no solid ground (6 of 62 pieces over a twentieth), so they are not read.
 - **Nothing to read** if these critics do not tell the places from real solid ones: AUC under .75.
 - **They go by the seams** if the answer falls more when `both` is done round the seam (bands 3 to 5) than round the joint (7, 0, 1), by over two errors (rolls and scans drawn anew) and 1.5 times or more, and still does when each fall is divided by how much grey was changed. **By the inside** the other way round. **Depth does not matter** if the difference with two errors to either side stays within a third of the mean fall. Else open.
-- *What it cannot say:* a changed band is itself something no papyrus has, at every depth alike; so only the differences between depths count. And what gives ours away to a critic need not be what our unrolling nets hold on to: that is asked of the nets themselves (docs/next.md, "both ends of it").
+- *What it cannot say:* a changed band is itself something no papyrus has, at every depth alike; so only the differences between depths count. And what gives ours away to a critic need not be what our unrolling nets hold on to: that is asked of the nets themselves (docs/runs-december.md, "both ends of it").
 
 *Answer (22:18 UTC): nothing to read.* On the solid places of 9b66387 the four finished critics score **.736 +- .057** (parts .55, .81, .87, .72), under the .75 set before. They learned the drawing before this one, on whose solid places they score .895. Two of the four are over the mark; to read only those would be to choose after looking. So the critics there are do not say which part of a solid sheet looks drawn; one trained on the drawing in question is needed.
 
@@ -356,8 +356,8 @@ Every scan is brought to air 0 and papyrus 1 by two greys found in its boxes. Th
 - **Ours says too much, by the rule:** .08 over real solid papyrus, over six errors. What our seams have more of, real seams have not; if anything it lies at real joints.
 - **It is not the seam's dark line alone.** Boxes whose seams are drawn at nothing give .539 +- .029, those at .25 give .572; the slope is +.13 +- .18. The grey itself, no net: our seams are darker than our joints by .020 +- .003 of papyrus less air, in all eight rolls; real ones by -.009 +- .009. That alone tells .524.
 - **It is not the bend.** In bent ground the way outward shows, and with it the order of the layers, which would give a seam away without a mark (the rule above had overlooked it). By the exact labels the figure is .543 where the sheets are flat, .562 and .542 where they bend most, the one way and the other.
-- *Looked at afterwards, no rule for it:* the trace adds up. One mean over a whole piece of 1.8 mm puts seams over joints in 31 of our 37 pieces (.84 +- .07), in 8 of 26 real boxes. A net that sees far could use it in ours. Whether ours do is asked of them, not of this meter (docs/next.md: evening the seams costs them little).
-- *Read once more, on the altered copies of the agent that trains the short net* (docs/next.md; roll 21, the layers' broad grey taken away; the same places in every copy, paired by box): plain .563, wholly taken away -.051 +- .019, partly -.037 +- .012 and -.018 +- .010 in solid places, and further down in loose ones (plain .673, -.180 +- .022, -.133 +- .019, -.061 +- .024). None says more than the plain one. A new kind of mark could go unseen: these nets know only the plain drawing's.
+- *Looked at afterwards, no rule for it:* the trace adds up. One mean over a whole piece of 1.8 mm puts seams over joints in 31 of our 37 pieces (.84 +- .07), in 8 of 26 real boxes. A net that sees far could use it in ours. Whether ours do is asked of them, not of this meter (docs/runs-december.md: evening the seams costs them little).
+- *Read once more, on the altered copies of the agent that trains the short net* (docs/runs-december.md; roll 21, the layers' broad grey taken away; the same places in every copy, paired by box): plain .563, wholly taken away -.051 +- .019, partly -.037 +- .012 and -.018 +- .010 in solid places, and further down in loose ones (plain .673, -.180 +- .022, -.133 +- .019, -.061 +- .024). None says more than the plain one. A new kind of mark could go unseen: these nets know only the plain drawing's.
 - *Not seen by it:* a mark that only real papyrus has; anything over .43 mm; sheets thinner than 120 um a turn.
 
 ### The next drawing: a lean plan (26 December 2026, 21:30 UTC; not begun)
@@ -731,7 +731,7 @@ In pressed ground the layers one sees do not keep to the sheet. *Lead:* how far 
 
 ### The refiner (rule written 28 December 2026, 14:01 UTC, before a step of it)
 
-The painter draws a box anew; the refiner (`paint refine`, src/refine.h) is given our drawing and only adds to it. Why, and why once more with a critic as the teacher: three drawings changed by hand each mended one property and broke another (docs/style-measured.md), and what our unrolling nets lose real sheets by lies between 40 and 160 um (docs/next.md, "what in the look?"), which is what a small change can reach.
+The painter draws a box anew; the refiner (`paint refine`, src/refine.h) is given our drawing and only adds to it. Why, and why once more with a critic as the teacher: three drawings changed by hand each mended one property and broke another (docs/style-measured.md), and what our unrolling nets lose real sheets by lies between 40 and 160 um (docs/runs-december.md, "what in the look?"), which is what a small change can reach.
 
 **What it is.** The painter's U-Net at half the width (6.7 M weights), from random weights: drawing, turn, noise and look in, one pass, out comes r. The refined picture is the drawing + r - r blurred by 3 voxels, |r| under .7 of the way from air to papyrus. The blur lets half of a wave of .15 mm through, so what is wider stays by construction; a net wild on purpose changes a box by 20 greys and by .12 after a blur of 8 voxels (tests/refine.sh). Locks 1 to 3 as for the painter.
 - *Two critics,* both from random weights, each .43 mm wide, with the guards and the store of part B, two steps to one of the refiner's (three were planned: 1.0 s a step of the refiner on the laptop's RTX 5080, two .68; changed for the time alone, after 100 steps). One sees the pictures as they are. The other sees both kinds only after a blur that leaves half of a wave of 80 um, a third of 65 um and a tenth of 45 um: it can only be pleased by what is coarse.
@@ -750,7 +750,7 @@ The painter draws a box anew; the refiner (`paint refine`, src/refine.h) is give
    | `proof-1` | 17.0 +- 3.8 | 25.6 (120 cubes) |
    | WSM v3 | 1.3 +- .6 | 1.5 |
 
-   The 4.6 % of docs/next.md belongs to the drawing of 27 December laid on real sheets; Y2 is already harder for our nets. **It passes** if the mean of the two nets rises by 5 points or more, half the way to real, and by over two paired errors, while v3 is wrong on at most 1.5 points more than on Y2 and counts at least .95 of the turns (now .99). (First written as 3 points; made 1.5 at 14:18 UTC, before anything refined was read: real CT costs v3 1.5 % and Y2 1.3, and at 4.3 the refiner would be moving or closing sheets, not dressing them.) Loose ways stand beside it and decide nothing.
+   The 4.6 % of docs/runs-december.md belongs to the drawing of 27 December laid on real sheets; Y2 is already harder for our nets. **It passes** if the mean of the two nets rises by 5 points or more, half the way to real, and by over two paired errors, while v3 is wrong on at most 1.5 points more than on Y2 and counts at least .95 of the turns (now .99). (First written as 3 points; made 1.5 at 14:18 UTC, before anything refined was read: real CT costs v3 1.5 % and Y2 1.3, and at 4.3 the refiner would be moving or closing sheets, not dressing them.) Loose ways stand beside it and decide nothing.
    *A rise alone is not likeness* (added before anything refined was read): a net gets worse on any strange texture. So it is asked where it goes wrong. `blurm-1`, equal turns; real: 14 boxes of 7 scrolls, those that forbid.py leaves open for aims, wrong by two traced fibres the same way:
 
    | | real: share of the ways, % | wrong, % | share of the errors, % | Y2: ways | wrong | errors |
