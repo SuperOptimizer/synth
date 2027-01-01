@@ -2,7 +2,7 @@
 
      ink2d judge train --set DIR --out DIR [--steps N --batch B --aug A]      a small classifier of windows into the hands of the set (pieces marked learn). A critic is the same with two hands, real and made
      ink2d judge score --set DIR --net FILE [--use judge|learn --n 64]        for every piece: how often a window is taken for each hand; with two hands also the area under the curve
-     ink2d reader train --set DIR --out DIR [--steps N --rough 1 --start FILE]  where letters stand and which: pieces with NAME.let. --rough: blur, fading, specks and streaks laid over clean strokes
+     ink2d reader train --set DIR --out DIR [--steps N --rough 1 --ground SET --start FILE]  where letters stand and which: pieces with NAME.let. --rough: blur, fading, specks and streaks laid over clean strokes
      ink2d reader read IN.u8 NY NX OUT.let --net FILE                           class y0 x0 y1 x1 sure, and OUT.let.p with the 24 chances of each */
 static nt judge_net(nt x, nt m, int64_t C)
 {
@@ -13,18 +13,39 @@ static nt judge_net(nt x, nt m, int64_t C)
     h = norm(h);
     return lin(nt_mean(h, 12, 0), C, 1e-2);
 }
-/* clean strokes made rough, as a map might show them: a plain recipe of our own that no net has a part in */
-static void roughen(float *x, const float *m, rng *r)
+/* clean strokes made rough, as a map might show them: a plain recipe of our own that no net has a part in. With real maps at hand (--ground SET: GD) the strokes are laid on a place of one where little is marked, with its grain and holes */
+static typeof(DS) GD;
+static int ground_at(rng *r, float *g, float *gm)
 {
-    float a[P * P], n[P * P], f[P * P];
-    const double s = .5 + 1.3 * ru(r), lev = .55 + .4 * ru(r), fade = .5 * ru(r), sn = 1.5 + 5 * ru(r), amp = .02 + .16 * ru(r) * ru(r) * 2, ground = .12 + .15 * ru(r);
-    for (int i = 0; i < P * P; i++) a[i] = p_of(x[i]), n[i] = (float)rn(r), f[i] = (float)rn(r);
+    const warp A = {{ru(r) < .5 ? 1 : -1, 0, 0, ru(r) < .5 ? 1 : -1}};
+    for (int t = 0; t < 12; t++) {
+        const piece *q = &GD.p[(int)(ru(r) * GD.n)];
+        cut(q, P / 2 + ru(r) * (double)(q->h - P), P / 2 + ru(r) * (double)(q->w - P), &A, g, gm, nullptr, nullptr, nullptr, 2);
+        int n = 0, k = 0;
+        for (int i = 0; i < P * P; i++) n += gm[i] > 0, k += gm[i] > 0 && g[i] > x_of(.55f);
+        if (n > P * P * 6 / 10 && k < n * (t < 8 ? .015 : .04)) return 1;
+    }
+    return 0;
+}
+static void roughen(float *x, float *m, rng *r)
+{
+    float a[P * P], n[P * P], f[P * P], h[P * P], g[P * P], gm[P * P];
+    const int real = GD.n && ru(r) < .75 && ground_at(r, g, gm);
+    const double s = .5 + 1.3 * ru(r), lev = .55 + .4 * ru(r), fade = .6 * ru(r), sn = 1.5 + 5 * ru(r), amp = .02 + .16 * ru(r) * ru(r) * 2, ground = .12 + .15 * ru(r), sh = 3 + 9 * ru(r), lose = ru(r) < .5 ? 1.3 - 2.2 * ru(r) * ru(r) : 9;
+    for (int i = 0; i < P * P; i++) a[i] = p_of(x[i]), n[i] = (float)rn(r), f[i] = (float)rn(r), h[i] = (float)rn(r);
     ALONE = 1;
-    blur(a, P, P, s), blur(n, P, P, sn), blur(f, P, P, 24);
+    blur(n, P, P, sn), blur(f, P, P, 24), blur(h, P, P, sh);
+    for (int i = 0; lose < 5 && i < P * P; i++) { const float q = (float)(2 + 3 * (lose + h[i] * 2 * sqrt(PI) * sh)); a[i] *= q < 0 ? 0 : q > 1 ? 1 : q; }   /* parts of strokes are lost */
+    blur(a, P, P, s);
     ALONE = 0;
     const float nk = (float)(amp * 2 * sqrt(PI) * sn), fk = (float)(fade * 2 * sqrt(PI) * 24);
-    for (int i = 0; i < P * P; i++) { float g = 1 - fabsf(f[i] * fk); g = g < .1f ? .1f : g; const float v = (float)ground + (float)(lev - ground) * a[i] * g + n[i] * nk; x[i] = m[i] > 0 ? x_of(v < 0 ? 0 : v > 1 ? 1 : v) : 0; }
-    for (int q = (int)(ru(r) * 14); q > 0; q--) {   /* specks, and streaks along the fibres */
+    for (int i = 0; i < P * P; i++) {
+        float e = 1 - fabsf(f[i] * fk), b = real ? p_of(g[i]) : (float)ground + n[i] * nk; e = e < .1f ? .1f : e;
+        if (real) m[i] *= gm[i];
+        const float v = b + ((float)lev - b) * a[i] * e;
+        x[i] = m[i] > 0 ? x_of(v < 0 ? 0 : v > 1 ? 1 : v) : 0;
+    }
+    for (int q = real ? 0 : (int)(ru(r) * 14); q > 0; q--) {   /* specks, and streaks along the fibres */
         const double y = ru(r) * P, xx = ru(r) * P, ly = 1.2 + 1.5 * ru(r), lx = ru(r) < .5 ? ly : 6 + 30 * ru(r), v = .7 * ru(r), c = ru(r) < .5;
         const int ry = (int)(3 * (c > 0 ? ly : lx)) + 1, rx = (int)(3 * (c > 0 ? lx : ly)) + 1;
         for (int b = -ry; b <= ry; b++) for (int d = -rx; d <= rx; d++) { const int i = (int)y + b, j = (int)xx + d; if ((unsigned)i < P && (unsigned)j < P && m[i * P + j] > 0) { const double e = exp(-.5 * (b * b / (c > 0 ? ly * ly : lx * lx) + d * d / (c > 0 ? lx * lx : ly * ly))); const float w = x_of((float)(v * e)); if (w > x[i * P + j]) x[i * P + j] = w; } }
@@ -89,7 +110,9 @@ static int judge_train(int reader)
 {
     const char *out = opt("--out", nullptr), *set = opt("--set", nullptr), *from = opt("--start", nullptr);
     if (!out || !set) die("train needs --set and --out", nullptr);
-    mkdir(out, 0755), qt_init(), set_load(set, 0);
+    mkdir(out, 0755), qt_init();
+    if (reader && opt("--ground", nullptr)) set_load(opt("--ground", nullptr), 0), GD = DS, memset(&DS, 0, sizeof DS);
+    set_load(set, 0);
     TR.B = (int)optd("--batch", 32), TR.seed = (uint64_t)optd("--seed", 1), TR.aug = optd("--aug", reader ? 1 : .3), TR.sure = optd("--sure", .5);
     if (!reader) { DS.tot = 0; for (int i = 0; i < DS.nh; i++) DS.hw[i] = 1, DS.tot++; }   /* every hand alike */
     NP.W = (int)optd("--width", reader ? 48 : 32);

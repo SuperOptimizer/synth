@@ -586,7 +586,7 @@ static int cmd_draw(void)
     long long oy = 0, ox = 0;
     sscanf(og, "%lld,%lld", &oy, &ox);
     if (!nf || !set) die("draw needs --net and --set", nullptr);
-    if (h < 2 || w < 2 || h % 2 || w % 2) die("NY and NX have to be even", nullptr);
+    if (h < 2 || w < 2 || h % 2 || w % 2 || oy % 2 || ox % 2) die("NY, NX and --org have to be even", nullptr);
     FILE *f = net_head(nf, "ink2d");
     build_params(), params_read(f, nf);
     set_load(set, 2);
@@ -596,7 +596,19 @@ static int cmd_draw(void)
     stj j = {.h = h, .w = w};
     if (strcmp(AV[2], "-")) { uint8_t *u = slurp(AV[2], (size_t)N); j.ln = xm((size_t)N * 4); for (int64_t i = 0; i < N; i++) j.ln[i] = (float)u[i] / 255; free(u); }
     if (lf) let_maps(lf, h, w, oy, ox, &j.id, &j.uv);
-    if (sf) { uint8_t *u = slurp(sf, (size_t)N); j.sg[0] = xm((size_t)(hh * hw) * 4); for (int64_t y = 0; y < hh; y++) for (int64_t x = 0; x < hw; x++) j.sg[0][y * hw + x] = x_of((float)u[2 * y * w + 2 * x] / 255); free(u); }
+    if (sf) {   /* as low_maps makes it in training: along the lines only, over about a millimetre, and the same value where no line is near */
+        uint8_t *u = slurp(sf, (size_t)N);
+        const int64_t ch = (h + 7) / 8, cw = (w + 7) / 8;
+        float *v = calloc((size_t)(ch * cw), 4), *c = calloc((size_t)(ch * cw), 4);
+        if (!v || !c) die("no memory", nullptr);
+        for (int64_t i = 0; i < N; i++) if (!j.ln || j.ln[i] > .7f) { const int64_t q = i / w / 8 * cw + i % w / 8; v[q] += x_of((float)u[i] / 255), c[q]++; }
+        double k0 = 0;
+        for (int i = -6; i <= 6; i++) k0 += exp(-.5 * i * i / 4.);
+        blur(v, ch, cw, 2), blur(c, ch, cw, 2);   /* blur's weights add up to one, those of low_maps to k0 a side */
+        j.sg[0] = xm((size_t)(hh * hw) * 4);
+        for (int64_t y = 0; y < hh; y++) for (int64_t x = 0; x < hw; x++) { const int64_t q = y / 4 * cw + x / 4; j.sg[0][y * hw + x] = (float)((v[q] * k0 * k0 + 3 * 1.5) / (c[q] * k0 * k0 + 3)); }
+        free(u), free(v), free(c);
+    }
     if (opt("--ground", nullptr)) { j.sg[1] = xm((size_t)(hh * hw) * 4); for (int64_t i = 0; i < hh * hw; i++) j.sg[1][i] = x_of((float)optd("--ground", .22)); }
     j.x = xm((size_t)N * 4), j.v = xm((size_t)N * 4), j.x0 = calloc((size_t)N, 4);
     if (!j.x0) die("no memory", nullptr);
@@ -618,7 +630,8 @@ static int cmd_draw(void)
         double G = 0;
         if (k > 1 && k + 1 < K) { const double pp = k == 1 ? PI / 2 : atan(2 * K * pow(.25 / K / K, (k - 2.) / (K - 2))), dl = log(tan(p) / tan(q1)), d0 = log(tan(pp) / tan(p)); G = dl / (2 * d0) * (cos(q1) - sin(q1) * cos(p) / sin(p)); }
         rng r = {mix(seed * 31 + (uint64_t)k)};
-        const int64_t ly = -halo - 2 * (int64_t)(ru(&r) * (double)(S / 2)), lx = -halo - 2 * (int64_t)(ru(&r) * (double)(S / 2));
+        /* the lattice belongs to the strip, not to this window of it: two windows that overlap are drawn alike but near their edges */
+        const int64_t zy = 2 * (int64_t)(ru(&r) * (double)(S / 2)), zx = 2 * (int64_t)(ru(&r) * (double)(S / 2)), ly = -((oy - zy) % S + S) % S - halo, lx = -((ox - zx) % S + S) % S - halo;
         int64_t m = 0;
         for (int64_t a = ly; a + halo < h; a += S) for (int64_t c = lx; c + halo < w; c += S) o[m][0] = a, o[m++][1] = c;
         for (int64_t i = m; i < m + B; i++) memcpy(o[i], o[m - 1], sizeof *o);
@@ -631,7 +644,7 @@ static int cmd_draw(void)
                 d[0] = j.ln != nullptr, d[1] = j.id != nullptr, d[2] = j.sg[0] != nullptr, d[3] = j.sg[1] != nullptr;
                 b.rk[t] = strcmp(st[0].nm, "any") != 0;
                 for (int64_t q = 0; q < R; q++) {   /* which windows: by the tile's place, so that a place keeps its sample from step to step as far as the lattice lets it */
-                    rng s = {h3(seed + 5, (o[i + t][0] + P) / (8 * P), (o[i + t][1] + P) / (8 * P), q)};
+                    rng s = {h3(seed + 5, (o[i + t][0] + oy + 64 * P) / (8 * P), (o[i + t][1] + ox + 64 * P) / (8 * P), q)};
                     double c = ru(&s) * wt; int z = 0, hd = 0, pj; double yy, xx;
                     while (z + 1 < ns && (c -= st[z].w) > 0) z++;
                     if (!b.rk[t]) { memset(b.r + (t * R + q) * P * P, 0, P * P * 4), memset(b.rm + (t * R + q) * P * P, 0, P * P * 4), memset(b.rid + (t * R + q) * Q * Q, 0, Q * Q * 4), memset(b.ruv + (t * R + q) * 2 * Q * Q, 0, 2 * Q * Q * 4); continue; }
