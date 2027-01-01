@@ -1,4 +1,36 @@
-# Next: one rented RTX 5090
+# Next
+
+## The goal, and the judge that decides (1 January 2027, written before any number of it)
+
+**Synthetic scrolls and synthetic ink are to be real enough that nets trained on them reveal more ink in the real scrolls.** That a painted sheet looks real, and that today's ink nets read it, are steps on the way and decide nothing.
+
+**The judge is an ink net.** The same small flat net (2.8 M numbers, random start weights) is taught twice over: on real ground alone, and on the same real ground with made ground added. Same steps, same rate plan, two seeds each. Both are read on ink that was drawn by hand or photographed, on eight scrolls that neither this net nor any net that made the ground (painter, stroke net) ever saw:
+PHerc0841, 0009B, 1667, 0500P2, 0172, 0846A, 0846B and Paris 4. **These eight are therefore closed to the painter and to the stroke net too**, plain as the writing on some of them is, and so are their looks: no made sheet wears the style of one.
+
+| | measured | the mark |
+|---|---|---|
+| A, all places | AUC of drawn ink against the written face's blank, mean over the eight scrolls. One run's error is about .007, so the difference of two means of two seeds has about .007 as well | a gain of .014 or more, and up on at least 6 of 8 |
+| **B, weak places** | the same, but only squares where the mean of today's three readers stays under the cut that marks a tenth of the blank; ink **and** blank are taken from such squares alone, so a net that knows no more than the readers' "nothing here" gets .5 | a gain over the real-ground net of two standard errors over the scrolls, while A does not fall by more than .007 |
+
+- **B is the one the goal asks for.** B reached: made ground shows ink that today's nets miss. A alone: more of what they see already. Neither: this made ground teaches nothing, and that is what will be said.
+- Taking blank from weak squares too is what keeps B honest: if only the ink were picked by the readers' misses, any net that merely disagrees with them at random would seem to gain.
+- How many weak squares each scroll has is counted before any net is trained. A scroll with fewer than 30 of ink does not vote in B; if fewer than five scrolls vote, B cannot decide and that is said before the run, not after it.
+- If B is reached, one control before it is believed: the same share of made ground with the ink drawn at full strength only. It says whether the faint ink did it.
+
+**The trap.** A net that learns ink only where today's readers mark it makes ink that they can see already, and teaches nothing new. Two ways out, both to be tested:
+
+1. *Ink known without a net that reads scans.* Fragments with infrared photographs, and hand-drawn labels, as the hint for a part of the painter's training: there the scan also shows ink that the readers miss. Only what the tables of forbidden ground and of the ink nets' hold-outs leave free, and none of the bench's squares.
+2. *A dial for the ink's strength.* We know where we put the ink, so the same letters can be made fainter step by step until today's nets lose them, in the look of scrolls that show little. The faint end is held against real faint ink (photographed or drawn ink at which the readers' answer is weak) in numbers: how far the greys and the grain of inked papyrus lie from bare papyrus beside it, by depth. Not by eye.
+
+**What may be the seed.** As the scan a made sheet starts from, and as the ink put into it: all our published unwraps, all our maps by Reader V3, V4, Studio and the small net, drawn labels that are free to learn from, and sheets with photographs. Reader V5 stays the judge, so its maps are never a hint. Out of made ground that is meant for training, as scan, as ink and as look: the prize's reserved thirds, PHerc0332, 0343, 1218 and 0175A, whatever the ink nets' hold-outs name, and the judge's eight scrolls. They may be looked at in a test that teaches nothing; anything more would carry them into an ink net by the back door.
+
+**Limits.** Small test nets may learn from made ground for this judge. They and their maps stay private and are named "taught on made-up ground". The 3D ink net for the prize takes none of it. Everything made up says so in its file name and in the picture.
+
+**Order.** Flat sheets first. Then the same on the sheets of whole synthetic scrolls in 3D. So every format is chosen now so that an ink volume lies beside the winding volume: same box, same voxels, same axes, one more file.
+
+*(The plan below this line is the one of 25 December 2026 for a rented RTX 5090. It is being replaced step by step today.)*
+
+## The plan of 25 December 2026: one rented RTX 5090
 
 Three things, in this order: a full-size crush, the painter's real training, the canary with three arms. **Budget: at most $90 at $.75 an hour; the plan below is about $23, and stops at $37 if every step hits its limit** (a second seed of the canary: $7 more, $11 at its limit).
 
