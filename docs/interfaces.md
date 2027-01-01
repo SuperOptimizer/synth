@@ -10,7 +10,7 @@ One file type for scrolls, `NAME.scr` (`include/scroll.h`), and one for boxes. C
     render IN.scr OUTDIR --um 9.6|2.4 --org Z,Y,X --n NZ,NY,NX [--style FILE --seed N] [--labels 1]
     rollvol ROLL.scr OUT LIST [--name N]                                     boxes drawn side by side as the winding net reads a scroll: one picture, one winding volume, the middle line; `rollvol grid ROLL.scr UM SIDE` names the boxes that cover a roll
     rollink STRIP ROLL.scr LIST [--depth UM]                                 a strip of ink laid on a roll's written face: ink.u8 beside the labels (below, "From a text to a scroll")
-    sheet  train|make|cut ..                                                 made-up CT of flat sheets with ink where it is asked for (docs/sheet.md)
+    sheet  train|make|page|cut ..                                            made-up CT of flat sheets with ink where it is asked for (docs/sheet.md); `page`: a piece of an ink strip as one sheet of any size
     boxes  IN.scr DIR --n COUNT --um U --side VOXELS --seed N                where to render: lines for render --list, each box round a random place of the sheet
     paint  SIMPLEDIR OUTDIR --net FILE --style NAME [--seed N]               the look of real CT on a simple render; the seed is the scroll's own unless given
     critic train|score|maps LIST ..                                          real or ours, for every place of a box (docs/critic.md); it sees real CT, so no unrolling net learns from it
@@ -86,7 +86,7 @@ The stages of docs/next.md. What stage 1 writes is settled with the people who w
 - **Row 0 is the upper edge. Column 0 is the left end of the strip as one reads it**, which is the roll's *outer* end: a book begins outside. A scroll file counts u from the *inner* end, so column c lies at u = L - (c + .5) 18.724 um. Which way is up depends on the roll's hand, or the book comes out as its mirror image: with hand +1 row r lies at v = V - (r + .5) 18.724 um, with hand -1 at v = (r + .5) 18.724 um (less the bare papyrus above the strip). `src/rollink.c` turns this round, and nothing else does. Its test (in `tests/rollvol.sh`) asks by geometry alone what a reader at the middle of a spiral sees; the one through a crushed roll is still to come.
 - **The written face is recto,** towards the core: w = -.5.
 
-**A flat sheet** (stage 2) is a bank as `flat2d pack` of SuperOptimizer/max writes it: windows of 640 x 640 pixels of 9.362 um (two of the strip's pixels to a side), 32 layers, papyrus first, the written face at layer 16; the maps in it are the ink that was asked for. Made ones have `made` in their name.
+**A flat sheet** (stage 2) is a bank as `flat2d pack` of SuperOptimizer/max writes it: windows of 640 x 640 pixels of 9.362 um (two of the strip's pixels to a side), 32 layers, papyrus first, the written face at layer 16; the maps in it are the ink that was asked for. Made ones have `made` in their name. `sheet page NET STRIP OUT --style S --top MM --left MM --high MM --wide MM` draws any piece of a strip as one sheet without seams, OUT.made.raw (one such piece, of its own height and width) and OUT.made.txt.
 
 **A box of a scroll with ink** (stage 4) has one array more: `ink.u8`, u8 [n/2], on the cells of the winding volume: 1 + 254 p of the pen's strokes where the cell lies in the ink's depth (`box.txt`: `ink NAME DEPTH_UM`), 1 elsewhere on papyrus and in air, 0 where the strip does not say. Written by `rollink STRIP ROLL.scr LIST` into boxes that were drawn with labels.
 

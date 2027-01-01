@@ -10,6 +10,8 @@
          GUIDE   how strongly the ink is followed: 1 as learnt, 0 as if not told, over 1 stronger. G:X leads away from the scan's own ink besides, X strong: new strokes need a G of 2 to 4 to come out, old ones are gone with a smaller X; with too much of it they show as places less inked than blank papyrus
          S       the scan's shape is told, blurred by S voxels; 0: not told
          INVERT  1: the noise is not drawn but found, by turning the steps round with the CT's own ink; what is no ink stays nearer to the scan
+     sheet page NET STRIP OUT --style S --guide G [--top MM --left MM --high MM --wide MM --steps 24 --seed 1 --tile 640 --over 128]    a piece of an ink strip (STRIP.ink, STRIP.txt: docs/interfaces.md) as one made sheet of any size, from noise alone.
+         The net looks at a tile at a time; where tiles lie over one another their answers are blended at every step, and the lattice is moved from step to step, so that no seam is drawn. OUT.made.raw: one piece as `make` writes it, sides multiples of 128 pixels; OUT.made.txt
      sheet styles NET
      sheet cut WINDOWS OUT --data DIR     a line a window, BANK@WINDOW: as `flat2d pack` takes them
 
@@ -889,6 +891,121 @@ static int cmd_make(const char *nf, const char *jobs, const char *out)
     printf("%d pieces in %.1f s, %.1f of them in the net\n", made, now() - T0, tn);
     return 0;
 }
+/* ---- a sheet of any size ---- */
+static struct { int64_t H, W, T, O, y0, x0; float *X, *P, *N, *D, *ink, *t, *pc; double a, c, g, cp, sp; uint64_t seed; int64_t ay, ax; } PG;   /* ay, ax: the page's corner on the strip, pixels: the noise belongs to the place */
+static void pg_noise(void *u, int64_t y) { (void)u; for (int64_t z = 0; z < LD; z++) for (int64_t x = 0; x < PG.W; x++) PG.X[(z * PG.H + y) * PG.W + x] = qg(mix(PG.seed + 0x9e3779b97f4a7c15u * (uint64_t)((((PG.ay + y) << 26) + PG.ax + x) * LD + z + 1))); }
+static void pg_take(void *u, int64_t z) { (void)u; for (int64_t y = 0; y < PG.T; y++) memcpy(PG.t + (z * PG.T + y) * PG.T, PG.X + (z * PG.H + PG.y0 + y) * PG.W + PG.x0, 4 * (size_t)PG.T); }
+static inline float pg_ramp(int64_t i) { const int64_t d = i < PG.T - 1 - i ? i : PG.T - 1 - i; return d >= PG.O ? 1 : ((float)d + .5f) / (float)PG.O; }
+static void pg_give(void *u, int64_t z)
+{
+    (void)u;
+    for (int64_t y = 0; y < PG.T; y++) {
+        float *n = PG.N + (z * PG.H + PG.y0 + y) * PG.W + PG.x0, *d = PG.D + (PG.y0 + y) * PG.W + PG.x0;
+        const float *v = PG.pc + (z * PG.T + y) * PG.T, wy = pg_ramp(y);
+        for (int64_t x = 0; x < PG.T; x++) { const float w = wy * pg_ramp(x); n[x] += w * v[x]; if (!z) d[x] += w; }
+    }
+}
+static void pg_step(void *u, int64_t j)   /* x at angle p, and what the net takes the picture for, to x at the next angle: as in `make` */
+{
+    (void)u;
+    const int64_t y = j % PG.H, i0 = j * PG.W;
+    for (int64_t x = 0; x < PG.W; x++) {
+        const double pc = PG.N[i0 + x] / PG.D[y * PG.W + x], v = (PG.cp * PG.X[i0 + x] - pc) / PG.sp;
+        PG.X[i0 + x] = (float)(PG.a * PG.X[i0 + x] + PG.c * v + PG.g * (pc - PG.P[i0 + x])), PG.P[i0 + x] = (float)pc;
+    }
+}
+static int starts(int64_t n, int64_t t, int64_t o, int64_t shift, int64_t *s)   /* tiles of t, o over one another, that cover 0 .. n, the lattice moved back by shift */
+{
+    int k = 0;
+    for (int64_t a = -shift; ; a += t - o) {
+        const int64_t b = a < 0 ? 0 : a > n - t ? n - t : a;
+        if (!k || b != s[k - 1]) { if (k == 4096) die("too large a page", nullptr); s[k++] = b; }
+        if (a >= n - t) return k;
+    }
+}
+static int cmd_page(const char *nf, const char *strip, const char *out)
+{
+    net_load(nf, 1);
+    const int KS = (int)optd("--steps", 24);
+    if (KS > 128 || KS < 3) die("--steps: 3 to 128", nullptr);
+    const double guide = optd("--guide", 1), px = 9.362e-3, big = 64, tmin = 1. / 64, T0 = now();
+    char nm[1100], ln[400], word1[64];
+    snprintf(nm, sizeof nm, "%s.txt", strip);
+    FILE *f = fopen(nm, "r");
+    if (!f) die("cannot read", nm);
+    double um = 0; long long h = 0, w = 0;
+    while (fgets(ln, sizeof ln, f)) if (sscanf(ln, "%63s", word1) == 1) { if (!strcmp(word1, "um")) sscanf(ln, "um %lf", &um); else if (!strcmp(word1, "n")) sscanf(ln, "n %lld %lld", &h, &w); }
+    fclose(f);
+    if (!(um > 1) || h < 1 || w < 1) die("no `um` or `n H W` in", nm);
+    const double r = px * 1e3 / um, top = optd("--top", 0), left = optd("--left", 0);   /* strip pixels a pixel */
+    const int64_t H = PG.H = 128 * (int64_t)lrint(optd("--high", (double)h * um * 1e-3) / px / 128), W = PG.W = 128 * (int64_t)lrint(optd("--wide", (double)w * um * 1e-3) / px / 128), T = PG.T = (int64_t)optd("--tile", 640), A = H * W, TA = T * T, TN = TA * LD;
+    PG.O = (int64_t)optd("--over", 128), PG.seed = mix((uint64_t)optd("--seed", 1) + 9001), PG.ay = (int64_t)floor(top / px), PG.ax = (int64_t)floor(left / px);
+    if (H < T || W < T) die("the page is smaller than a tile", nullptr);
+    if (PG.O < 1 || 2 * PG.O > T || T % 32) die("--tile: a multiple of 32; --over: at most half of it", nullptr);
+    /* the ink of this place, drawn up to the net's pixels */
+    PG.ink = xm(4 * (size_t)A); uint8_t *kn = xm((size_t)A), *m = xm((size_t)(h * w));
+    snprintf(nm, sizeof nm, "%s.ink", strip);
+    f = fopen(nm, "rb");
+    if (!f || fread(m, 1, (size_t)(h * w), f) != (size_t)(h * w)) die("cannot read all of", nm);
+    fclose(f);
+    for (int64_t y = 0; y < H; y++) for (int64_t x = 0; x < W; x++) {
+        const double v = ((double)(PG.ay + y) + .5) * r - .5, u = ((double)(PG.ax + x) + .5) * r - .5, fv = floor(v), fu = floor(u), b = v - fv, a = u - fu;
+        double s = 0, q = 0;
+        for (int k = 0; k < 4; k++) { const int64_t yy = (int64_t)fv + (k >> 1), xx = (int64_t)fu + (k & 1); if (yy < 0 || xx < 0 || yy >= h || xx >= w || !m[yy * w + xx]) continue; const double z = (k >> 1 ? b : 1 - b) * (k & 1 ? a : 1 - a); s += z * (m[yy * w + xx] - 1) / 254., q += z; }
+        PG.ink[y * W + x] = q > .5 ? (float)(2 * s / q - 1) : 0, kn[y * W + x] = q > .5;
+    }
+    free(m);
+    PG.X = xm(4 * (size_t)(A * LD)), PG.P = xm(4 * (size_t)(A * LD)), PG.N = xm(4 * (size_t)(A * LD)), PG.D = xm(4 * (size_t)A);
+    memset(PG.P, 0, 4 * (size_t)(A * LD));
+    pfor(H, pg_noise, nullptr);
+    TR.T = (int)T;
+    const int64_t N = TN, s5[5] = {1, 1, LD, T, T}, sf[5] = {1, 1, 1, T, T}, s1[5] = {1, 1, 1, 1, 1};
+    float *x = nt_host_alloc(4 * (size_t)N), *y = nt_host_alloc(4 * (size_t)N), *x0 = nt_host_alloc(4 * (size_t)N), *y0 = nt_host_alloc(4 * (size_t)N), *c = nt_host_alloc(4 * (size_t)N), ss[MAXSTY], sc[MAXSTY], rp[2][NRP], zz[LD], *hint[2], *known[2];
+    memset(x0, 0, 4 * (size_t)N), memset(c, 0, 4 * (size_t)N);
+    for (int i = 0; i < 2; i++) hint[i] = nt_host_alloc(4 * (size_t)TA), known[i] = nt_host_alloc(4 * (size_t)TA), memset(hint[i], 0, 4 * (size_t)TA), memset(known[i], 0, 4 * (size_t)TA);
+    double air, pap, ph[130];
+    style_of(opt("--style", "any"), nullptr, ss, sc, &air, &pap);
+    rp_ct(0, 1, rp[1]), rp_ct(0, 0, rp[0]);
+    for (int z = 0; z < LD; z++) zz[z] = (float)(z + L0 - NL / 2) / 8;
+    ph[0] = PI / 2; for (int k = 1; k < KS; k++) ph[k] = atan(big * pow(tmin / big, (double)(k - 1) / (KS - 2)));
+    ph[KS] = 0;
+    static int64_t sy[4096], sx[4096];
+    rng rg = {PG.seed ^ 0x517cc1b727220a95u}; long tiles = 0;
+    for (int k = 0; k < KS; k++) {
+        const double p0 = ph[k], q1 = ph[k + 1], dl = k && k + 1 < KS ? log(tan(p0) / tan(q1)) : 0, r2 = dl > 0 && k > 1 ? dl / (2 * log(tan(ph[k - 1]) / tan(p0))) : 0;
+        const int ny = starts(H, T, PG.O, H > T ? (int64_t)(ru(&rg) * (double)(T - PG.O)) : 0, sy), nx = starts(W, T, PG.O, W > T ? (int64_t)(ru(&rg) * (double)(T - PG.O)) : 0, sx);
+        memset(PG.N, 0, 4 * (size_t)(A * LD)), memset(PG.D, 0, 4 * (size_t)A);
+        for (int i = 0; i < ny * nx; i++) {
+            PG.y0 = sy[i / nx], PG.x0 = sx[i % nx], PG.t = x, pfor(LD, pg_take, nullptr);
+            for (int64_t v = 0; v < T; v++) { memcpy(hint[1] + v * T, PG.ink + (PG.y0 + v) * W + PG.x0, 4 * (size_t)T); for (int64_t u = 0; u < T; u++) known[1][v * T + u] = kn[(PG.y0 + v) * W + PG.x0 + u]; }
+            ASK(1, p0, guide, 0, ss, sc, 1, 0, 0);
+            PG.pc = y0, pfor(LD, pg_give, nullptr);   /* the weights are added up by the first layer alone */
+            tiles++;
+        }
+        PG.a = cos(p0 - q1), PG.c = -sin(p0 - q1), PG.g = r2 * (cos(q1) - sin(q1) * cos(p0) / sin(p0)), PG.cp = cos(p0), PG.sp = sin(p0);
+        pfor(LD * H, pg_step, nullptr);
+        fprintf(stderr, "sheet: step %d of %d, %d x %d tiles, %.0f s\n", k + 1, KS, ny, nx, now() - T0);
+    }
+    snprintf(nm, sizeof nm, "%s.made.raw", out);
+    f = fopen(nm, "wb");
+    if (!f) die("cannot write", nm);
+    uint8_t *row = xm((size_t)(W * NL)), *mp = xm((size_t)A);
+    for (int64_t v = 0; v < H; v++) {
+        memset(row, 0, (size_t)(W * NL));
+        for (int64_t u = 0; u < W; u++) for (int z = 0; z < LD; z++) { const double g = air + a_of(PG.X[(z * H + v) * W + u]) * (pap - air); row[u * NL + L0 + z] = (uint8_t)(g < 1 ? 1 : g > 255 ? 255 : lrint(g)); }
+        if (fwrite(row, NL, (size_t)W, f) != (size_t)W) die("cannot write", nm);
+    }
+    for (int h3 = 0; h3 < CH; h3++) {   /* the ink that was asked for, as `make` writes it */
+        for (int64_t i = 0; i < A; i++) mp[i] = h3 < 3 ? kn[i] ? (uint8_t)(1.5f + 127 * (PG.ink[i] + 1)) : 0 : h3 == MASK ? 2 : 0;
+        if (fwrite(mp, 1, (size_t)A, f) != (size_t)A) die("cannot write", nm);
+    }
+    if (fclose(f)) die("cannot write", nm);
+    snprintf(nm, sizeof nm, "%s.made.txt", out);
+    f = fopen(nm, "w");
+    if (!f || fprintf(f, "made-up scan: no real scroll looks or says this\num 9.362\nn %lld %lld %d\nstrip %s\nfrom %.3f %.3f mm\nstyle %s\nguide %g\nsteps %d\nseed %s\n", (long long)H, (long long)W, NL, strip, (double)PG.ay * px, (double)PG.ax * px, opt("--style", "any"), guide, KS, opt("--seed", "1")) < 0 || fclose(f)) die("cannot write", nm);
+    printf("%lld x %lld pixels, %.1f x %.1f mm, %ld tiles in %.0f s\n", (long long)H, (long long)W, (double)H * px, (double)W * px, tiles, now() - T0);
+    return 0;
+}
 static int cmd_cut(const char *list, const char *out)
 {
     FILE *f = fopen(list, "r"), *o = fopen(out, "wb");
@@ -923,7 +1040,8 @@ int main(int argc, char **argv)
     qt_init();
     if (argc > 2 && !strcmp(argv[1], "train")) return cmd_train(argv[2]);
     if (argc > 4 && !strcmp(argv[1], "make")) return cmd_make(argv[2], argv[3], argv[4]);
+    if (argc > 4 && !strcmp(argv[1], "page")) return cmd_page(argv[2], argv[3], argv[4]);
     if (argc > 2 && !strcmp(argv[1], "styles")) { net_load(argv[2], 0); for (int i = 0; i < ST.nk; i++) printf("%s:%s\tair %.0f papyrus %.0f\n", ST.s[ST.k[i].s].nm, ST.c[ST.k[i].c].nm, ST.k[i].air, ST.k[i].pap); return 0; }
     if (argc > 3 && !strcmp(argv[1], "cut")) return cmd_cut(argv[2], argv[3]);
-    die("train | make | cut | styles (see the head of src/sheet.c)", nullptr);
+    die("train | make | page | cut | styles (see the head of src/sheet.c)", nullptr);
 }

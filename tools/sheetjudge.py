@@ -3,6 +3,7 @@
   plan TESTS OUT --from 4,8,16,32,inf --mid 16 [--guide 1] [--ladder G:X,..] [--shape 0] [--seed 1]    TESTS: lines "A B", BANK@WINDOW each: the scan and the window whose ink it is to show. OUT.jobs for `sheet make`, OUT.tsv what each piece is. --guide: G or G:X, as `sheet make` takes it; --ladder: several, each at every noise, for a choice on kept-back windows of the learning scrolls
   read OUT.raw OUT [--nets v5,small,v3,v4,st] [--dir f]                    the readers on every piece: OUT.NET.u8, u8 [n][H][W], 1 + 254 p, 0 not read. INKSDK: nwc's program, WEIGHTS: the folder with the readers' files
   score OUT OUT.raw [--by scroll]                                          the table of docs/sheet.md
+  threads OUT OUT.raw [--by scroll]                                        how far the papyrus' threads run, made against real, and how much of the scan is still there (no net)
   pics OUT OUT.raw DIR [--net v5] [--rows N]                               pictures: for every test the ladder side by side, CT over the reader's map over what was asked
 
 A piece: u8 [H][W][32], then u8 [5][H][W] (V3, V4, Studio, mask, hand), H = W = 640; the maps of a made piece are the ink that was asked for."""
@@ -74,6 +75,22 @@ def score(out, raw, o):
                 H.append(hist(v, want)); C.append(hist(np.asarray(M[b if new else a]), want)); U.append(hist(v, W(want))); own = np.where(want == 0, L[a], 2) if new else L[a]; Q.append(hist(v, own)); Z.append(hist(v0, own))
             f = lambda X: float(auc(np.sum(X, 0)))
             print(f"{net}\t{s}\t{kind}\t{fr}\t{len(I)}\t{f(H):.3f}\t{spread(H, auc):.3f}\t{f(C):.3f}\t{f(U):.3f}\t{f(Q):.3f}\t{f(Z):.3f}\t{lev(np.sum(H, 0)):.3f}\t{lev(np.sum(C, 0)):.3f}")
+def threads(out, raw, o):   # the eight layers under the written face, their mean; less what is wider than 6 px, so that strokes and shades do not count; its likeness with itself some way along the threads (level or upright, the better one; 8 px of slope allowed)
+    from scipy.ndimage import gaussian_filter as gf
+    T, R = table(out), pieces(raw); real = {t["a"]: i for i, t in enumerate(T) if t["kind"] == "real"}; LAG = (16, 48, 128); K, F = {}, {}
+    def fine(p):
+        v = ct(p)[..., 9:17].astype("f4"); k = v > 0; n = k.sum(-1); ok = n > 3; a = (v * k).sum(-1) / np.maximum(n, 1); w = ok.astype("f4"); lo = gf(a * w, 6) / np.maximum(gf(w, 6), 1e-3); return np.where(ok, gf(np.where(ok, a - lo, 0), .8), 0), ok
+    def run(x, ok):
+        f = lambda u: np.fft.rfft2(u, (2 * P, 2 * P)); X, M = f(x), f(ok.astype("f4")); c = np.fft.irfft2(abs(X) ** 2) / np.maximum(np.fft.irfft2(abs(M) ** 2), 1e3); c /= c[0, 0]; j = np.arange(-8, 9); return [max(c[j, l].max(), c[l, j].max()) for l in LAG]
+    for i, t in enumerate(T): K.setdefault((t["a"].split("/")[-1].split("@")[0] if o["by"] == "scroll" else "all", t["kind"], t["from"] + ("" if t["kind"] in ("real", "untold") else " " + t["guide"])), []).append(i)
+    print("scans\tkind\tfrom\tn\t" + "\t".join(f"like itself {l} px on" for l in LAG) + "\tcontrast against the scan's\tlike the scan in place")
+    for (s, kind, fr), I in K.items():
+        Q = []
+        for i in I:
+            x, ok = fine(R[i]); r = real[T[i]["a"]]
+            if r not in F: F[r] = fine(R[r])
+            y, oy = F[r]; k = ok & oy; Q.append(run(x, ok) + [x[k].std() / max(y[k].std(), 1e-6), np.corrcoef(x[k], y[k])[0, 1]])
+        print(f"{s}\t{kind}\t{fr}\t{len(I)}\t" + "\t".join(f"{v:.3f}" for v in np.mean(Q, 0)))
 def pics(out, raw, d, o):
     from PIL import Image, ImageDraw, ImageFont
     os.makedirs(d, exist_ok=True); T, R = table(out), pieces(raw); M = np.memmap(f"{out}.{o['net']}.u8", "u1", "r", shape=(len(R), P, P)) if os.path.exists(f"{out}.{o['net']}.u8") else None; real = {t["a"]: i for i, t in enumerate(T) if t["kind"] == "real"}; G = {}
@@ -96,4 +113,4 @@ def pics(out, raw, d, o):
         dr.text((pad, im.size[1] - 16), f"rows: the papyrus under its written face; a cut across the sheet, 3 x as high; {o['net']}'s ink on it; the ink it was told (for real scans: the three readers' own)", fill=0); im.save(f"{d}/made-{os.path.basename(out)}-{n:02d}.png"); print(f"{d}/made-{os.path.basename(out)}-{n:02d}.png", im.size)
 if __name__ == "__main__":
     a, o = opts(sys.argv[2:], {"from": "4,8,16,32,inf", "guide": "1", "shape": "0", "seed": "1", "mid": "16", "ladder": "", "style": "own", "nets": "v5,small,v3,v4,st", "dir": "f", "by": "all", "net": "v5", "rows": "6"}); c = sys.argv[1]
-    plan(*a, o) if c == "plan" else read(*a, o) if c == "read" else score(*a, o) if c == "score" else pics(*a, o) if c == "pics" else sys.exit(__doc__)
+    plan(*a, o) if c == "plan" else read(*a, o) if c == "read" else score(*a, o) if c == "score" else threads(*a, o) if c == "threads" else pics(*a, o) if c == "pics" else sys.exit(__doc__)

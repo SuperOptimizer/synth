@@ -3,7 +3,7 @@
 # It proves the machinery, not the look: that needs a trained net (docs/sheet.md).
 set -e
 cd "$(dirname "$0")/.."
-: "${NWC:?a built nwc}" "${T:=out/tsheet}"
+: "${NWC:?a built nwc}" "${T:=out/tsheet}" "${PY:=python3}"
 export NWC_BACKEND=cpu MCUDA_BACKEND=cpu NWC_TUNE=0 NWC_SEARCH=0 NWC_THREADS="${NWC_THREADS:-4}"
 case $(uname -s) in Linux) H=linux-x64 X= L=build ;; *) H=windows-x64 X=.exe L=out ;; esac
 ok() { n=$((${n:-0} + 1)); echo "ok $n: $1"; }
@@ -31,3 +31,6 @@ $M "$T/j1" "$T/m1.raw" --data "$T" --steps 4 --high 256 --wide 256 > "$T/make.lo
 "$B" - "$T/m1.raw" 5 > "$T/m1"; cat "$T/m1"; ok "ink of another window, no ink, another look, found noise, and a sheet from nothing are drawn"
 $M "$T/j1" "$T/m2.raw" --data "$T" --steps 4 --high 256 --wide 256 > /dev/null 2>&1; cmp "$T/m1.raw" "$T/m2.raw" || fail "the same job, other bytes"; ok "the same job gives the same bytes"
 if $S make "$T/run/sheet.net" "$T/win" "$T/x.raw" --data "$T" > /dev/null 2>&1 && [ -s "$T/x.raw" ]; then fail "a list that is no list of jobs was taken"; fi; ok "a list that is no list of jobs makes nothing"
+"$PY" tests/page_check.py strip "$T/strip"
+for t in "128 32 a" "384 32 b" "128 32 c"; do set -- $t; $S page "$T/run/sheet.net" "$T/strip" "$T/pg$3" --style one --guide 2 --steps 6 --tile $1 --over $2 --top 1 --left .5 --high 3.6 --wide 3.6 > /dev/null 2>&1 || fail "page"; done
+cmp "$T/pga.made.raw" "$T/pgc.made.raw" || fail "the same page, other bytes"; "$PY" tests/page_check.py same "$T/pga.made" "$T/pgb.made" "$T/strip" || fail "a page drawn in tiles is not the page drawn in one"; ok "a page drawn in tiles is the page drawn in one, without seams, and its ink is the strip's"
