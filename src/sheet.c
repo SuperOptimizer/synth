@@ -655,6 +655,8 @@ static int cmd_train(const char *list)
     const int64_t s1[5] = {B, 1, 1, 1, 1};
     double sum[4] = {0}, cnt[4] = {0}, tl = now(), wait = 0;
     int dead = -1;
+    const char *gout = opt("--gradout", nullptr);
+    float *gb[640];
     for (int64_t step = FD.taken; step < steps; step++) {
         slot *q = &FD.s[step % SLOTS];
         const double w0 = now();
@@ -681,6 +683,7 @@ static int cmd_train(const char *list)
             nt d = nt_square(nt_sub(y.v, nt_sub(nt_mul(a, y.e), nt_mul(s, y.x))));
             nt li = nt_div(nt_sum(nt_mul(d, y.w), 30, 0), nt_adds(nt_sum(y.w, 30, 0), 1)), loss = nt_mean_all(li);
             nt_grad(loss, NP.n, NP.p, g);
+            if (gout) for (int i = 0; i < NP.n; i++) gb[i] = xm(4 * (size_t)nt_numel(NP.p[i])), nt_out(nt_cast(g[i], NT_F32), gb[i]);
             nt G = nt_const(0);
             for (int i = 0; i < NP.n; i++) { nt n2 = nt_sum_all(nt_square(g[i])); if (look) nt_out(n2, zero + i); G = nt_add(G, n2); }
             G = nt_sqrt(G);
@@ -691,6 +694,12 @@ static int cmd_train(const char *list)
             for (int i = 0; i < NP.n; i++) nt_assign(ema[i], nt_add(ema[i], nt_mul(nt_sub(NP.p[i], ema[i]), nt_sub(nt_const(1), dc))));
             nt_out(loss, &l), nt_out(G, &gn), nt_out(li, per);
             nt_step_end();
+            if (gout) {   /* --gradout FILE: the first step's gradient before it is clipped, every parameter's f32 in the order they are made, a count before each, and the end: for a change of number formats, its cosine with f32's (NWC_GEMM=f32 NWC_PREC=f32) */
+                FILE *f = fopen(gout, "wb");
+                if (!f) die("cannot write", gout);
+                for (int i = 0; i < NP.n; i++) { const int64_t m = nt_numel(NP.p[i]); fwrite(&m, 8, 1, f), fwrite(gb[i], 4, (size_t)m, f); }
+                fclose(f), printf("gradient at step %lld, loss %.7f, norm %.6f\n", (long long)step, (double)l, (double)gn), fflush(stdout), _Exit(0);
+            }
             if (!(l < 1e6f)) die("the loss blew up", nullptr);
             if (look) { dead = 0; for (int i = 0; i < NP.n; i++) if (!(zero[i] > 0)) dead++, printf("no gradient reaches %s\n", NP.nm[i]); printf("%d of %d parameters without a gradient at step 200\n", dead, NP.n); }
             for (int64_t i = 0; i < B; i++) { int k = (int)(ph[i] / (PI / 8)); k = k > 3 ? 3 : k; sum[k] += per[i], cnt[k]++; }
@@ -910,6 +919,7 @@ int main(int argc, char **argv)
     AC = argc, AV = argv;
     NTH = (int)optd("--threads", 8), NTH = NTH < 1 ? 1 : NTH > 64 ? 64 : NTH;
     setenv("NWC_TUNE", "0", 0), setenv("NWC_SEARCH", "0", 0), setenv("NWC_GEMM", "bf16", 0), setenv("NWC_PREC", "off", 0);
+    setenv("NWC_STORE_BF16", "16", 0);   /* maps of 16 MB and more in bf16, as the convs read them: a training step in 521 ms for 608 and in half the memory, its gradient as near f32's as before (cosine .9998 and .99999 on two batches) */
     qt_init();
     if (argc > 2 && !strcmp(argv[1], "train")) return cmd_train(argv[2]);
     if (argc > 4 && !strcmp(argv[1], "make")) return cmd_make(argv[2], argv[3], argv[4]);
