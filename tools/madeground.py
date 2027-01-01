@@ -1,7 +1,7 @@
 """madeground.py: which made windows are to be drawn for a net's lessons, and pieces marked real or made for a critic (docs/sheet.md, docs/next.md).
 
-  plan LIST DIR OUT.jobs --n 1200 --from 16 --guide .5,3 [--seed 1]     LIST, DIR: as `sheet train` has them; only its banks for learning. OUT.jobs for `sheet make --away 1`: a real scan A by lot (every window that is fit for it alike), the ink of a window
-                                                                        of another scroll B by lot, and a guidance by lot between the two numbers, even in its logarithm. FROM may be several, by lot. OUT.tsv: what each one is
+  plan LIST DIR OUT.jobs --n 1200 --from 16 --guide .5,3 [--off 1] [--seed 1]     LIST, DIR: as `sheet train` has them; only its banks for learning. OUT.jobs for `sheet make`: a real scan A by lot (every window that is fit for it alike), the ink of a window
+                                                                        of another scroll B by lot, and a guidance by lot between the two numbers, even in its logarithm; --off: how strongly it is led away from A's own ink, the same for all. FROM may be several, by lot. OUT.tsv: what each one is
   alike OUT.jobs OUT.win                                                the same scans A as they are, for `sheet cut`: the real side of a critic's lessons
   mark IN.raw OUT.raw real|made                                         the pieces with their maps overwritten by one word, so that `flat2d` learns to tell real from made: 0 real, 1 made
   split IN.raw OUT.raw FROM TO                                          some of the pieces
@@ -23,7 +23,7 @@ def plan(a):
     W = np.array([float(len(b[3])) for b in B]); W /= W.sum(); I = np.flatnonzero([len(b[4]) >= 5 for b in B]); J, T = [], ["i\ta\tb\tfrom\tguide"]
     for i in range(n):
         x = B[g.choice(len(B), p=W)]; y = B[g.choice([j for j in I if B[j][1] != x[1]])]; p, q = f"{x[0]}@{g.choice(x[3])}", f"{y[0]}@{g.choice(y[4])}"; gd = round(float(np.exp(g.uniform(np.log(g0), np.log(g1)))), 3); f = g.choice(fr)
-        J.append(f"{p} {q} self {f} {gd} 0 0 {1000 + i}"); T.append(f"{i}\t{p}\t{q}\t{f}\t{gd}")
+        J.append(f"{p} {q} self {f} {gd}:{opt(a, '--off', 0)} 0 0 {1000 + i}"); T.append(f"{i}\t{p}\t{q}\t{f}\t{gd}")
     open(out, "w").write("\n".join(J) + "\n"); open(out.rsplit(".", 1)[0] + ".tsv", "w").write("\n".join(T) + "\n"); print(n, "jobs; ink from", len(I), "banks")
 def mark(a):
     v = {"real": 1, "made": 255}[a[2]]; n, r = divmod(os.path.getsize(a[0]), REC); assert not r

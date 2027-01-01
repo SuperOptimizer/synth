@@ -1,6 +1,6 @@
 """sheetjudge.py: do ink readers find in a made sheet the ink that was asked for (docs/sheet.md, with the marks)?
 
-  plan TESTS OUT --from .5,1,2,4,inf [--guide 1] [--shape 0] [--seed 1]    TESTS: lines "A B", BANK@WINDOW each: the scan and the window whose ink it is to show. OUT.jobs for `sheet make`, OUT.tsv what each piece is
+  plan TESTS OUT --from 4,8,16,32,inf --mid 16 [--guide 1] [--ladder G:X,..] [--shape 0] [--seed 1]    TESTS: lines "A B", BANK@WINDOW each: the scan and the window whose ink it is to show. OUT.jobs for `sheet make`, OUT.tsv what each piece is. --guide: G or G:X, as `sheet make` takes it; --ladder: several, each at every noise, for a choice on kept-back windows of the learning scrolls
   read OUT.raw OUT [--nets v5,small,v3,v4,st] [--dir f]                    the readers on every piece: OUT.NET.u8, u8 [n][H][W], 1 + 254 p, 0 not read. INKSDK: nwc's program, WEIGHTS: the folder with the readers' files
   score OUT OUT.raw [--by scroll]                                          the table of docs/sheet.md
   pics OUT OUT.raw DIR [--net v5] [--rows N]                               pictures: for every test the ladder side by side, CT over the reader's map over what was asked
@@ -27,7 +27,9 @@ def plan(tests, out, o):
         a, b = l.split()[:2]; st = o["style"]
         for w in (a, b):
             if w not in seen: seen.add(w); add("real", w, w, "self", "own", 0, 1, 0, 0)
-        for f in o["from"].split(","): add("other", a, b, b, st, f, o["guide"], o["shape"], 0)
+        for f in o["from"].split(","):
+            for g in (o["ladder"] or o["guide"]).split(","): add("other", a, b, b, st, f, g, o["shape"], 0)
+        if o["ladder"]: continue
         m = o["mid"]; add("self", a, b, "self", st, m, o["guide"], o["shape"], 0); add("blank", a, b, "blank", st, m, o["guide"], o["shape"], 0); add("untold", a, b, "none", st, m, 1, o["shape"], 0); add("turned", a, b, b, st, m, o["guide"], o["shape"], 1)
     open(out + ".jobs", "w").write("\n".join(J) + "\n"); open(out + ".tsv", "w").write("i\tkind\ta\tb\tfrom\tguide\tshape\tinvert\n" + "\n".join(T) + "\n"); print(len(J), "pieces")
 def pieces(raw): n, r = divmod(os.path.getsize(raw), REC); assert not r, raw; return np.memmap(raw, "u1", "r", shape=(n, REC))
@@ -59,7 +61,7 @@ def spread(H, f, n=400):   # windows drawn again
 def score(out, raw, o):
     T, R = table(out), pieces(raw); assert len(T) == len(R); real = {t["a"]: i for i, t in enumerate(T) if t["kind"] == "real"}; L = [ink_of(maps(p)) for p in R]; W = lambda l: np.roll(l[::-1, ::-1], 40, 1)
     K = {}
-    for i, t in enumerate(T): K.setdefault((t["a"].split("/")[-1].split("@")[0] if o["by"] == "scroll" and t["kind"] != "real" else "all", t["kind"], t["from"]), []).append(i)
+    for i, t in enumerate(T): K.setdefault((t["a"].split("/")[-1].split("@")[0] if o["by"] == "scroll" and t["kind"] != "real" else "all", t["kind"], t["from"] + ("" if t["kind"] in ("real", "untold") else " " + t["guide"])), []).append(i)
     lev = lambda h: float((h[1] * np.arange(256)).sum() / max(h[1].sum(), 1) - 1) / 254
     print("net\tscans\tkind\tfrom\tn\tasked\t+-\tits ceiling\tturned\tleft of A\tA on A\tlevel on ink\tin real")
     for net in o["nets"].split(","):
@@ -93,5 +95,5 @@ def pics(out, raw, d, o):
             y += S + pad; m = maps(R[i]); q = (m[:3].astype("f4").mean(0)); im.paste(Image.fromarray(zoom(255 - dark(q))), (x, y))
         dr.text((pad, im.size[1] - 16), f"rows: the papyrus under its written face; a cut across the sheet, 3 x as high; {o['net']}'s ink on it; the ink it was told (for real scans: the three readers' own)", fill=0); im.save(f"{d}/made-{os.path.basename(out)}-{n:02d}.png"); print(f"{d}/made-{os.path.basename(out)}-{n:02d}.png", im.size)
 if __name__ == "__main__":
-    a, o = opts(sys.argv[2:], {"from": ".5,1,2,4,inf", "guide": "1", "shape": "0", "seed": "1", "mid": "2", "style": "own", "nets": "v5,small,v3,v4,st", "dir": "f", "by": "all", "net": "v5", "rows": "6"}); c = sys.argv[1]
+    a, o = opts(sys.argv[2:], {"from": "4,8,16,32,inf", "guide": "1", "shape": "0", "seed": "1", "mid": "16", "ladder": "", "style": "own", "nets": "v5,small,v3,v4,st", "dir": "f", "by": "all", "net": "v5", "rows": "6"}); c = sys.argv[1]
     plan(*a, o) if c == "plan" else read(*a, o) if c == "read" else score(*a, o) if c == "score" else pics(*a, o) if c == "pics" else sys.exit(__doc__)

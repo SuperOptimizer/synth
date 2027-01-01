@@ -26,7 +26,7 @@ printf 'v@0\nv@1\n' > "$T/win"; $S cut "$T/win" "$T/cut.raw" --data "$T" 2> /dev
 M="$S make $T/run/sheet.net"
 echo 'v@0 self own 0 1 0 0 1' > "$T/j0"; $M "$T/j0" "$T/m0.raw" --data "$T" --steps 3 > /dev/null 2>&1
 "$B" - "$T/m0.raw" 1 > "$T/m0"; head -c $((256 * 256 * 37 * 2)) "$T/cut.raw" > "$T/cut2.raw"; "$B" - "$T/cut2.raw" 2 > "$T/c0"; [ "$(cut -d' ' -f3 "$T/m0")" = "$(head -1 "$T/c0" | cut -d' ' -f3)" ] || fail "no noise, but another scan"; ok "without noise the scan comes back as it is"
-printf 'v@0 v@1 own .5 1 0 0 1\nv@0 v@1 two inf 2 4 0 1\nv@0 blank own 1 1 0 1 1\nv@0 none any:scan9um 1 1 0 0 1\n- v@1 one inf 1 0 0 1\n' > "$T/j1"
+printf 'v@0 v@1 own .5 2:.5 0 0 1\nv@0 v@1 two inf 2 4 0 1\nv@0 blank own 1 1 0 1 1\nv@0 none any:scan9um 1 1 0 0 1\n- v@1 one inf 1 0 0 1\n' > "$T/j1"
 $M "$T/j1" "$T/m1.raw" --data "$T" --steps 4 --high 256 --wide 256 > "$T/make.log" 2>&1 || { cat "$T/make.log"; fail "make"; }
 "$B" - "$T/m1.raw" 5 > "$T/m1"; cat "$T/m1"; ok "ink of another window, no ink, another look, found noise, and a sheet from nothing are drawn"
 $M "$T/j1" "$T/m2.raw" --data "$T" --steps 4 --high 256 --wide 256 > /dev/null 2>&1; cmp "$T/m1.raw" "$T/m2.raw" || fail "the same job, other bytes"; ok "the same job gives the same bytes"
