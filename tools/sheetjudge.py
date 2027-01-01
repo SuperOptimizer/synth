@@ -28,7 +28,7 @@ def plan(tests, out, o):
         for w in (a, b):
             if w not in seen: seen.add(w); add("real", w, w, "self", "own", 0, 1, 0, 0)
         for f in o["from"].split(","): add("other", a, b, b, st, f, o["guide"], o["shape"], 0)
-        m = o["mid"]; add("self", a, a, "self", st, m, o["guide"], o["shape"], 0); add("blank", a, b, "blank", st, m, o["guide"], o["shape"], 0); add("untold", a, b, "none", st, m, 1, o["shape"], 0); add("turned", a, b, b, st, m, o["guide"], o["shape"], 1)
+        m = o["mid"]; add("self", a, b, "self", st, m, o["guide"], o["shape"], 0); add("blank", a, b, "blank", st, m, o["guide"], o["shape"], 0); add("untold", a, b, "none", st, m, 1, o["shape"], 0); add("turned", a, b, b, st, m, o["guide"], o["shape"], 1)
     open(out + ".jobs", "w").write("\n".join(J) + "\n"); open(out + ".tsv", "w").write("i\tkind\ta\tb\tfrom\tguide\tshape\tinvert\n" + "\n".join(T) + "\n"); print(len(J), "pieces")
 def pieces(raw): n, r = divmod(os.path.getsize(raw), REC); assert not r, raw; return np.memmap(raw, "u1", "r", shape=(n, REC))
 def ct(p): return np.asarray(p[:A * NL]).reshape(P, P, NL)
@@ -47,8 +47,8 @@ def read(raw, out, o):
                 M[i] = np.fromfile(t + ("/o/forward.u8" if d == "f" else "/o/reverse.u8"), "u1").reshape(P, P)
             sdk.stdin.close(); sdk.wait()
         M.tofile(f"{out}.{net}.u8"); print(f"{net}: {len(R)} pieces in {time.time() - t0:.0f} s", flush=True)
-def ink_of(m):   # the mean of the three readers: 1 ink, 0 blank, 2 neither or unknown
-    k = (m[:3] > 0).all(0) & (m[3] > 0); q = (m[:3].astype("f4").sum(0) - 3) / 762; return np.where(k & (q >= .5), 1, np.where(k & (q <= .1), 0, 2)).astype("u1")
+def ink_of(m):   # the mean of the three readers: 1 ink, 0 blank, 2 neither or unknown (on blank ground the mean says .24)
+    k = (m[:3] > 0).all(0) & (m[3] > 0); q = (m[:3].astype("f4").sum(0) - 3) / 762; return np.where(k & (q >= .5), 1, np.where(k & (q <= .3), 0, 2)).astype("u1")
 def hist(v, l): ok = v > 0; return np.stack([np.bincount(v[ok & (l == c)], minlength=256) for c in (0, 1)]).astype("f8")
 def auc(h):   # h [..][2][256]: blank, ink
     b, i = h[..., 0, :], h[..., 1, :]; nb, ni = b.sum(-1), i.sum(-1); c = np.cumsum(b, -1) - b / 2
@@ -68,8 +68,8 @@ def score(out, raw, o):
         for (s, kind, fr), I in K.items():
             H, C, U, Q, Z = [], [], [], [], []
             for i in I:
-                t = T[i]; b, a = real[t["b"]], real[t["a"]]; v = np.asarray(M[i]); want = L[b] if kind in ("other", "turned", "untold", "blank") else L[a]; v0 = np.asarray(M[a])
-                H.append(hist(v, want)); C.append(hist(np.asarray(M[b if kind in ("other", "turned", "untold", "blank") else a]), want)); U.append(hist(v, W(want))); own = np.where(want == 0, L[a], 2) if kind != "real" and t["a"] != t["b"] else L[a]; Q.append(hist(v, own)); Z.append(hist(v0, own))
+                t = T[i]; b, a = real[t["b"]], real[t["a"]]; v = np.asarray(M[i]); new = kind in ("other", "turned", "untold", "blank"); want = L[b] if new else L[a]; v0 = np.asarray(M[a])
+                H.append(hist(v, want)); C.append(hist(np.asarray(M[b if new else a]), want)); U.append(hist(v, W(want))); own = np.where(want == 0, L[a], 2) if new else L[a]; Q.append(hist(v, own)); Z.append(hist(v0, own))
             f = lambda X: float(auc(np.sum(X, 0)))
             print(f"{net}\t{s}\t{kind}\t{fr}\t{len(I)}\t{f(H):.3f}\t{spread(H, auc):.3f}\t{f(C):.3f}\t{f(U):.3f}\t{f(Q):.3f}\t{f(Z):.3f}\t{lev(np.sum(H, 0)):.3f}\t{lev(np.sum(C, 0)):.3f}")
 def pics(out, raw, d, o):
@@ -77,7 +77,8 @@ def pics(out, raw, d, o):
     os.makedirs(d, exist_ok=True); T, R = table(out), pieces(raw); M = np.memmap(f"{out}.{o['net']}.u8", "u1", "r", shape=(len(R), P, P)) if os.path.exists(f"{out}.{o['net']}.u8") else None; real = {t["a"]: i for i, t in enumerate(T) if t["kind"] == "real"}; G = {}
     for i, t in enumerate(T):
         if t["kind"] != "real": G.setdefault((t["a"], t["b"]), []).append(i)
-    S = 320; pad = 8; top = 46; zoom = lambda a: np.asarray(Image.fromarray(a).resize((S, S), Image.BOX))
+    S = 320; pad = 8; top = 46; dark = lambda m: np.where(m > 0, np.clip((m.astype("f4") - 51) / (216 - 51), 0, 1) * 255, 0).astype("u1")   # .2 (the readers on blank ground) white, .85 black
+    zoom = lambda a: np.asarray(Image.fromarray(a).resize((S, S), Image.BOX))
     def face(p, g=None):   # the mean of the eight layers under the written face
         v = ct(p)[..., 9:17].astype("f4"); k = v > 0; a = (v * k).sum(-1) / np.maximum(k.sum(-1), 1); g = g or np.percentile(a[a > 0], (1, 99)) if (a > 0).any() else (0, 1); return (np.clip((a - g[0]) / max(g[1] - g[0], 1), 0, 1) * 255).astype("u1"), g
     def side(p): v = ct(p)[P // 2, :, :].T; return np.repeat(v, 3, 0)[:, ::2]   # a cut across the sheet, three times as high
@@ -88,8 +89,8 @@ def pics(out, raw, d, o):
             t = T[i]; x = pad + c * (S + pad); y = top; name = "REAL scan A" if c == 0 else "REAL scan B" if c == len(I) - 1 else {"other": f"MADE UP: A, B's ink, noise {t['from']}", "self": f"MADE UP: A, its own ink, noise {t['from']}", "blank": f"MADE UP: A, told no ink, noise {t['from']}", "untold": f"MADE UP: A, told nothing, noise {t['from']}", "turned": f"MADE UP: A, B's ink, noise found, {t['from']}"}[t["kind"]]
             dr.text((x, 6), name, fill=0); dr.text((x, 22), t["a"].split("/")[-1], fill=90)
             f, _ = face(R[i]); im.paste(Image.fromarray(zoom(f)), (x, y)); y += S + pad; im.paste(Image.fromarray(side(R[i])[:96]), (x, y)); y += 96 + pad
-            if M is not None: im.paste(Image.fromarray(zoom(255 - np.asarray(M[i]))), (x, y))
-            y += S + pad; m = maps(R[i]); q = (m[:3].astype("f4").mean(0)); im.paste(Image.fromarray(zoom((255 - q).astype("u1"))), (x, y))
+            if M is not None: im.paste(Image.fromarray(zoom(255 - dark(np.asarray(M[i])))), (x, y))
+            y += S + pad; m = maps(R[i]); q = (m[:3].astype("f4").mean(0)); im.paste(Image.fromarray(zoom(255 - dark(q))), (x, y))
         dr.text((pad, im.size[1] - 16), f"rows: the papyrus under its written face; a cut across the sheet, 3 x as high; {o['net']}'s ink on it; the ink it was told (for real scans: the three readers' own)", fill=0); im.save(f"{d}/made-{os.path.basename(out)}-{n:02d}.png"); print(f"{d}/made-{os.path.basename(out)}-{n:02d}.png", im.size)
 if __name__ == "__main__":
     a, o = opts(sys.argv[2:], {"from": ".5,1,2,4,inf", "guide": "1", "shape": "0", "seed": "1", "mid": "2", "style": "own", "nets": "v5,small,v3,v4,st", "dir": "f", "by": "all", "net": "v5", "rows": "6"}); c = sys.argv[1]

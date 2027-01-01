@@ -15,7 +15,22 @@ PHerc0841, 0009B, 1667, 0500P2, 0172, 0846A, 0846B and Paris 4. **These eight ar
 - **B is the one the goal asks for.** B reached: made ground shows ink that today's nets miss. A alone: more of what they see already. Neither: this made ground teaches nothing, and that is what will be said.
 - Taking blank from weak squares too is what keeps B honest: if only the ink were picked by the readers' misses, any net that merely disagrees with them at random would seem to gain.
 - How many weak squares each scroll has is counted before any net is trained. A scroll with fewer than 30 of ink does not vote in B; if fewer than five scrolls vote, B cannot decide and that is said before the run, not after it.
+- **Counted on 1 January, 22:20 UTC,** before any net: squares of 16 pixels (.15 mm) in the middle of each bench slab; ink if half of it is drawn ink, blank if nine tenths of it is the written face's blank. Weak ink / all ink: 0841 285 / 1137, 0009B 176 / 1223, 1667 788 / 1443, 0500P2 568 / 856, 0172 344 / 1269, 0846A 250 / 406, Paris 4 149 / 1469, 0846B 16 / 286. So seven scrolls vote in B, 0846B does not. The size of .15 mm stands from here on.
 - If B is reached, one control before it is believed: the same share of made ground with the ink drawn at full strength only. It says whether the faint ink did it.
+
+**The first run, written on 1 January, 22:30 UTC, before any made ground or any of its nets exists:**
+
+| | |
+|---|---|
+| net | the small flat net, 2.8 M numbers, random start weights, 17 layers; 20,000 steps of 16 windows of 256, rate 1e-3 falling by a cosine, two seeds an arm |
+| arm *real* | the painter's own learning ground: 16 scrolls and pieces, some 1,200 cm2, taught with the mean of Reader V3, V4 and Studio |
+| arm *real + made* | the same, and made windows as every third window. A made window: a real scan from that learning ground, with the ink of a window of another scroll of it, in the settings that the two-sided test chose. Taught is the ink that was asked for, at full strength |
+| the dial | the guidance of each made window is drawn by lot, from so weak that V5 hardly finds the ink up to the chosen strength. What is taught stays the same, so the net must learn to answer on faint ink |
+| read | the bench's slabs, one view, by the same program for all four nets |
+
+- As many steps in both arms, so *real + made* sees a third less real ground. If that alone costs it A, this shows.
+- The painter's hints came from the three readers, and so does the ink that is asked for. So no letter in the made ground is one that the readers could not read in some scan; new is only the ground it lies on and how faint it is.
+- This run tests the whole chain once. A "no" here says: not with this painter, this much ground, this recipe.
 
 **The trap.** A net that learns ink only where today's readers mark it makes ink that they can see already, and teaches nothing new. Two ways out, both to be tested:
 

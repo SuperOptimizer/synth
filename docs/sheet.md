@@ -18,8 +18,15 @@
 
 **Pieces:** for each pair A with B's ink at noise .5, 1, 2, 4 and from nothing; and at the middle step (2): A with its own ink, A told "no ink", A told nothing, and A with B's ink by found noise. All with the same seed rule, guide 1, no shape told.
 
+*Changed on 1 January, 22:15 UTC, after looks at kept-back windows of the learning scrolls and before a window of the two test scrolls was made or read:*
+- **The ladder is 4, 8, 16, 32 and from nothing.** At 4 the old ink still stands: strokes are fifty pixels wide, and their mean outlives much more noise than a pixel does.
+- **The guidance leads away from the scan's own ink** (`--away 1`), which the net can be told since the readers' map of A is there. Its strength and the middle step are chosen on kept-back windows of the learning scrolls when the training has ended, and written here before the test, which is run once.
+- **Two base arms stand beside it:** guidance 1, as first planned; and no net at all: the mean grey that ink adds in A's own scroll, layer by layer, pasted on for B's ink and taken off for A's. PHerc0139 and PHerc0814 are in no fit, so there the mean of all learning scrolls is pasted.
+- **Marks 2 and 4 have a lower bound as well,** .45: a look at the learning scrolls gave .24, which the old wording would have passed.
+- **The grey that made ink adds** is measured beside the readers' answers: the slope of the grey against the asked ink, layer by layer, less the same slope before the change, as a share of real ink's. Guidance over 1 could simply draw ink too strongly.
+
 **Judges:** Reader V5, which gave no hint and teaches nothing here, decides. Our small 2D net is the second. Reader V3, V4 and Studio are reported and decide nothing: the net was taught their maps, so that they find them again is no proof.
-Ink asked for: pixels where the three readers' mean on the real scan is .5 or more; blank: .1 or less; the rest does not count. Numbers are AUC over the pixels of all pairs, spread by drawing pairs again.
+Ink asked for: pixels where the three readers' mean on the real scan is .5 or more; blank: .3 or less; the rest does not count. *(First written as .1, and changed on 1 January, 21:45 UTC, before a trained net had made anything: the readers never say so little; on blank ground their mean is .24, and two thirds of all ground lie under .3.)* Numbers are AUC over the pixels of all pairs, spread by drawing pairs again.
 
 **What is held against what:**
 
@@ -33,9 +40,9 @@ Ink asked for: pixels where the three readers' mean on the real scan is .5 or mo
 **Marks,** for V5, at one and the same step of the ladder:
 
 1. **The asked ink is there:** *asked* at most .05 under *its ceiling*, and *turned* between .45 and .55.
-2. **The old ink is gone:** *left of A* at most .55.
-3. **It is not plainer than real ink:** *level on ink* at most 1.15 times the real one, and *asked* not more than .02 above *its ceiling*. Ink that is easier to find than real ink teaches a net nothing about finding more.
-4. **The net did not just copy:** told "no ink", *left of A* at most .55; told its own ink, *asked* within .05 of the ceiling.
+2. **The old ink is gone:** *left of A* between .45 and .55. Under .45 the old strokes still show, as places that look less inked than blank papyrus.
+3. **It is not plainer than real ink:** *level on ink* at most 1.15 times the real one (and the grey it adds, measured as below, is given beside it), and *asked* not more than .02 above *its ceiling*. Ink that is easier to find than real ink teaches a net nothing about finding more.
+4. **The net did not just copy:** told "no ink", *left of A* between .45 and .55; told its own ink, *asked* within .05 of the ceiling.
 
 All four at one step: the swap works on sheets of scrolls the net has not seen. One or two missing: said so, with the step where each holds. The ladder's two ends are there to show that the test can fail: at .5 the old ink should still be there, and from nothing nothing of A is left.
 

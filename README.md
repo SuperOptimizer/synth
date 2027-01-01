@@ -28,6 +28,8 @@ throughout, so the labels are exact. There is no ink in here.
 | render | exact labels, tested against formulas; 256^3 at 9.6 um in 1 - 1.6 s on the laptop | |
 | paint | trains, draws, moves no sheet in 12 of 12 crushed boxes | trained for minutes only; its pictures are still told from real ones at once |
 | critic | tells ours from real CT place by place, shows the worst places and scores versions: .89 now, .5 would be not at all | its guards not tested to the end; 2.4 um |
+| sheet | draws the CT of a flat sheet with ink where it is asked for; in training | its test (docs/sheet.md) has not been run |
+| rollvol, rollink | a roll as one picture and one winding volume, and a strip of ink laid on its written face, both checked on a perfect spiral | read back out of a crushed roll |
 | cube net | trains on these boxes, .17 s a step; writes the tiles max's unroller reads | no real training on crushed scrolls yet, so **nothing here has unwrapped anything real** |
 | slice net | | not begun |
 | ladder | five real boxes, a frozen rule, WSM v3's figures | our nets' figures |

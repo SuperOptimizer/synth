@@ -2,12 +2,12 @@
 
      sheet train LIST --data DIR --out RUN
          [--steps N --batch 8 --win 256 --width 64 --lr 2e-4 --warm 1000 --save 1000 --threads 8 --stop MIN --noink .1 --hole .15 --noR .4 --smin 1.5 --smax 12 --probe 1000]
-     sheet make NET JOBS OUT --data DIR [--steps 24]      a line a job: CT INK STYLE FROM GUIDE S INVERT SEED; OUT: a piece after another, as `flat2d pack BANK H W` takes them: u8 [H][W][32], then u8 [5][H][W]
+     sheet make NET JOBS OUT --data DIR [--steps 24] [--away 0]      a line a job: CT INK STYLE FROM GUIDE S INVERT SEED; OUT: a piece after another, as `flat2d pack BANK H W` takes them: u8 [H][W][32], then u8 [5][H][W]
          CT      BANK@WINDOW, or - (nothing: the sheet is drawn from noise alone)
-         INK     BANK@WINDOW, or FILE@I (u8 [..][H][W], 1 + 254 p, 0 unknown), self (the CT's own), none (the net is not told), blank (told that there is none)
+         INK     BANK@WINDOW, or FILE@I (u8 [..][H][W], 1 + 254 p as the readers say it, so some .24 on blank ground; 0 unknown), self (the CT's own), none (the net is not told), blank (told that there is none)
          STYLE   SCROLL, SCROLL:SCANNER, any, or own (the CT's)
          FROM    how much noise the scan is taken to before it is taken away again: noise over picture, .25 .. 8; inf: all noise, the scan is then gone but for S; 0: the scan as it is, with the layers a made one has
-         GUIDE   how strongly the ink is followed: 1 as learnt, 0 as if not told, over 1 stronger
+         GUIDE   how strongly the ink is followed: 1 as learnt, 0 as if not told, over 1 stronger. With --away 1 what it leads away from is not "not told" but the scan's own ink: old strokes are then taken out as strongly as new ones are put in
          S       the scan's shape is told, blurred by S voxels; 0: not told
          INVERT  1: the noise is not drawn but found, by turning the steps round with the CT's own ink; what is no ink stays nearer to the scan
      sheet styles NET
@@ -33,7 +33,7 @@
 #include "../third_party/volcomp/volcomp.h"   /* nwc's */
 
 #define PI 3.14159265358979323846
-enum { NL = 32, SQ = 128, CH = 5, V3 = 0, V4, ST3, MASK, HAND, MAXSTY = 64, FOUR = 32, NRP = 4, L0 = 4, LD = 24, NIN = 5, MAXB = 1024 };
+enum { NL = 32, SQ = 128, CH = 5, V3 = 0, V4, ST3, MASK, HAND, MAXSTY = 64, FOUR = 32, NRP = 4, L0 = 4, LD = 24, NIN = 5, MAXB = 1024, BLANK = 61 };   /* BLANK: what the three readers' mean says where there is no ink, .24 of 254: no map ever says 0, so the net is never told it */
 static const int64_t MAGIC = 0x3230443254414c46;
 [[noreturn]] static void die(const char *a, const char *b) { fprintf(stderr, "sheet: %s%s%s\n", a, b ? ": " : "", b ? b : ""); exit(1); }
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec + 1e-9 * (double)t.tv_nsec; }
@@ -553,7 +553,7 @@ static graph step_graph(const slot *q, int64_t B, const float *four, const float
     static float zz[LD];
     for (int z = 0; z < LD; z++) zz[z] = (float)(z + L0 - NL / 2) / 8;
     nt one = nt_full(NT_F32, 5, s5, 1), kn = nt_cast(nt_input_ref(NT_U8, 5, sf, q->kn), NT_F32), ink = nt_muls(nt_cast(nt_input_ref(NT_U8, 5, sf, q->ink), NT_F32), 2 / 254.);
-    g.in = nt_concat(NIN, (nt[]){xt, c, nt_mul(one, nt_sub(ink, kn)), nt_mul(one, kn), nt_mul(one, nt_input(NT_F32, 5, (int64_t[]){1, 1, LD, 1, 1}, zz))}, 1);   /* ink: -1 none, 1 ink, 0 not told */
+    g.in = nt_concat(NIN, (nt[]){xt, c, nt_mul(one, nt_sub(ink, kn)), nt_mul(one, kn), nt_mul(one, nt_input(NT_F32, 5, (int64_t[]){1, 1, LD, 1, 1}, zz))}, 1);   /* ink: 1 for certain, -.52 blank ground, 0 not told */
     g.v = net(g.in, nt_input(NT_F32, 2, (int64_t[]){B, FOUR}, four), nt_input(NT_F32, 2, (int64_t[]){B, NRP}, q->rp), nt_input(NT_F32, 2, (int64_t[]){B, MAXSTY}, q->ss), nt_input(NT_F32, 2, (int64_t[]){B, MAXSTY}, q->sc));
     return g;
 }
@@ -595,7 +595,7 @@ static void probe(FILE *L, int64_t step)
             for (int64_t i = 0; i < B; i++) {
                 const uint8_t *a = PB.ink[n] + (h == 3 ? (i + 1) % B : i) * t, *k = PB.kn[n] + (h == 3 ? (i + 1) % B : i) * t;
                 if (h == 1) memset(s->ink + i * t, 0, (size_t)t), memset(s->kn + i * t, 0, (size_t)t);
-                else if (h == 2) memset(s->ink + i * t, 0, (size_t)t), memcpy(s->kn + i * t, k, (size_t)t);
+                else if (h == 2) memset(s->ink + i * t, BLANK, (size_t)t), memcpy(s->kn + i * t, k, (size_t)t);
                 else memcpy(s->ink + i * t, a, (size_t)t), memcpy(s->kn + i * t, k, (size_t)t);
                 s->rp[i * NRP + 2] = h == 1 ? -1 : 1;
             }
@@ -772,7 +772,7 @@ static int cmd_make(const char *nf, const char *jobs, const char *out)
 {
     net_load(nf, 1);
     const char *dir = opt("--data", ".");
-    const int KS = (int)optd("--steps", 24);
+    const int KS = (int)optd("--steps", 24), away = optd("--away", 0) != 0;
     FILE *J = fopen(jobs, "r"), *O = fopen(out, "wb");
     char ct[512], ink[512], sty[200], from[32];
     double guide, S, T0 = now(), tn = 0;
@@ -804,7 +804,7 @@ static int cmd_make(const char *nf, const char *jobs, const char *out)
         if (b) { TELL(0, p.m); }
         int told = 1;
         if (!strcmp(ink, "none")) told = 0;
-        else if (!strcmp(ink, "blank")) for (int64_t i = 0; i < A; i++) known[1][i] = !b || known[0][i] > 0, hint[1][i] = -known[1][i];
+        else if (!strcmp(ink, "blank")) for (int64_t i = 0; i < A; i++) known[1][i] = !b || known[0][i] > 0, hint[1][i] = known[1][i] * (2 * BLANK / 254.f - 1);
         else if (!strcmp(ink, "self")) memcpy(hint[1], hint[0], 4 * (size_t)A), memcpy(known[1], known[0], 4 * (size_t)A);
         else {
             char *e = strrchr(ink, '@');
@@ -834,12 +834,12 @@ static int cmd_make(const char *nf, const char *jobs, const char *out)
         const double tt = now();
         /* one answer of the net: x at angle p -> A x + C v + G (x0 - the last x0). g: how strongly the ink h is followed */
         #define ASK(h, p_, g_, sty_s, sty_c, A_, C_, G_) do { \
-            float fr[FOUR], cp = (float)cos(p_), sp = (float)sin(p_), fa = (float)(A_), fc = (float)(C_), fg = (float)(G_), gd = (float)(g_); \
+            float fr[FOUR], cp = (float)cos(p_), sp = (float)sin(p_), fa = (float)(A_), fc = (float)(C_), fg = (float)(G_), gd = (float)(g_); const int aw = away && b && told && (h); \
             fourier(p_, fr); \
             nt_step_begin(); \
             nt xt = nt_input_ref(NT_F32, 5, s5, x), one = nt_full(NT_F32, 5, s5, 1), ci = nt_input_ref(NT_F32, 5, s5, c), zi = nt_mul(one, nt_input(NT_F32, 5, (int64_t[]){1, 1, LD, 1, 1}, zz)), nul = nt_full(NT_F32, 5, s5, 0), \
                fi = nt_input(NT_F32, 2, (int64_t[]){1, FOUR}, fr), si = nt_input(NT_F32, 2, (int64_t[]){1, MAXSTY}, sty_s), sj = nt_input(NT_F32, 2, (int64_t[]){1, MAXSTY}, sty_c), v = nullptr, v1 = nullptr; \
-            if (gd != 1) v = net(nt_concat(5, (nt[]){xt, ci, nul, nul, zi}, 1), fi, nt_input(NT_F32, 2, (int64_t[]){1, NRP}, rp[0]), si, sj); \
+            if (gd != 1) v = net(nt_concat(5, (nt[]){xt, ci, aw ? nt_mul(one, nt_input_ref(NT_F32, 5, sf, hint[0])) : nul, aw ? nt_mul(one, nt_input_ref(NT_F32, 5, sf, known[0])) : nul, zi}, 1), fi, nt_input(NT_F32, 2, (int64_t[]){1, NRP}, rp[aw]), si, sj); \
             if (gd != 0) v1 = net(nt_concat(5, (nt[]){xt, ci, nt_mul(one, nt_input_ref(NT_F32, 5, sf, hint[h])), nt_mul(one, nt_input_ref(NT_F32, 5, sf, known[h])), zi}, 1), fi, nt_input(NT_F32, 2, (int64_t[]){1, NRP}, rp[1]), si, sj); \
             v = !v ? v1 : !v1 ? v : nt_add(v, nt_mul(nt_sub(v1, v), nt_input(NT_F32, 5, s1, &gd))); \
             nt pc = nt_sub(nt_mul(xt, nt_input(NT_F32, 5, s1, &cp)), nt_mul(v, nt_input(NT_F32, 5, s1, &sp))); \
