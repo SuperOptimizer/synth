@@ -7,6 +7,8 @@ if sys.argv[1] == "strip":
 elif sys.argv[1] == "keep":   # windows of 256 x 256
     n = 256 * 256; rd = lambda f: np.fromfile(f, "u1")[:n * 37]; k, j, c = (rd(f) for f in sys.argv[2:5]); V = lambda a: a[:n * 32].reshape(n, 32)[:, 4:28].astype(int); M = c[n * 32:].reshape(5, n); A = (M[:3].astype("f4").sum(0) - 3) / 762 > .4; B = (k[n * 32:].reshape(5, n)[:3].astype("f4").sum(0) - 3) / 762 > .4
     d, e = (V(k) != V(c)).any(1), (V(j) != V(c)).any(1); print(f"drawn anew: {d.mean():.3f} of the window with decoys, {e.mean():.3f} without; on the scan's own strokes {d[A].mean() if A.any() else 1:.3f}, on the asked ones {d[B].mean() if B.any() else 1:.3f}"); sys.exit(not (d[A | B].mean() > .95 and e.mean() < .9 and e.mean() <= d.mean() < 1))
+elif sys.argv[1] == "near":   # the same guidance said in two ways, and a third that differs
+    a, b, c = (np.fromfile(f, "u1")[:256 * 256 * 32].astype(int) for f in sys.argv[2:5]); print(f"the same said twice: {abs(a - b).max()} greys apart at most; other dials: {abs(a - c).mean():.2f} in the mean"); sys.exit(not (abs(a - b).max() <= 1 and abs(a - c).mean() > .05))
 else:
     (a, m, at), (b, _, _) = page(sys.argv[2]), page(sys.argv[3]); H, W = a.shape[:2]; d = a - b; r = np.corrcoef(a.ravel(), b.ravel())[0, 1]; s = np.fromfile(sys.argv[4] + ".ink", "u1").reshape(400, 500)
     i, j = (np.minimum(((np.arange(n) + .5) / 2 + o / 18.724e-3).astype(int), k - 1) for n, o, k in ((H, at[0], 400), (W, at[1], 500))); want = s[np.ix_(i, j)].astype("f4"); k = (want > 0) & (m[0] > 0); q = np.corrcoef(want[k], m[0][k])[0, 1]; flip = np.corrcoef(want[:, ::-1][k & k[:, ::-1]], m[0][k & k[:, ::-1]])[0, 1]

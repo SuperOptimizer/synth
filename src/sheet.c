@@ -9,11 +9,12 @@
          STYLE   SCROLL, SCROLL:SCANNER, any, or own (the CT's)
          FROM    how much noise the scan is taken to before it is taken away again: noise over picture, .25 .. 8; inf: all noise, the scan is then gone but for S; 0: the scan as it is, with the layers a made one has
          GUIDE   how strongly the ink is followed: 1 as learnt, 0 as if not told, over 1 stronger. G:X leads away from the scan's own ink besides, X strong: new strokes need a G of 2 to 4 to come out, old ones are gone with a smaller X; with too much of it they show as places less inked than blank papyrus
+                 G:X:B: each dial only where it has something to do: G on asked ink, X on the scan's own strokes where none is asked, B on all blank ground. One strong G everywhere makes blank ground blanker than any papyrus
          S       the scan's shape is told, blurred by S voxels; 0: not told
          INVERT  1: the noise is not drawn but found, by turning the steps round with the CT's own ink; what is no ink stays nearer to the scan
          --keep R    only strokes are drawn anew, with R pixels round them: the scan's own (they go), the asked ones, and the decoys, which are told blank. All other places stay the scan to the last grain. Without decoys a net taught on such sheets
                      could learn that ink is where somebody has been drawing
-     sheet page NET STRIP OUT --style S --guide G [--top MM --left MM --high MM --wide MM --steps 24 --seed 1 --tile 640 --over 128]    a piece of an ink strip (STRIP.ink, STRIP.txt: docs/interfaces.md) as one made sheet of any size, from noise alone.
+     sheet page NET STRIP OUT --style S --guide G [--calm B (the guidance on blank ground; else G too) --top MM --left MM --high MM --wide MM --steps 24 --seed 1 --tile 640 --over 128]    a piece of an ink strip (STRIP.ink, STRIP.txt: docs/interfaces.md) as one made sheet of any size, from noise alone.
          The net looks at a tile at a time; where tiles lie over one another their answers are blended at every step, and the lattice is moved from step to step, so that no seam is drawn. OUT.made.raw: one piece as `make` writes it, sides multiples of 128 pixels; OUT.made.txt
      sheet styles NET
      sheet cut WINDOWS OUT --data DIR     a line a window, BANK@WINDOW: as `flat2d pack` takes them
@@ -797,6 +798,15 @@ static float *keep_of(const float *const *hint, const float *const *known, const
     free(t);
     return m;
 }
+static void dials_of(float *const *hint, float *const *known, int64_t A, double g, double x, double b, float *const *cm)   /* three dials, place by place: g on asked ink, x on the scan's own where none is asked, b on blank ground; between .3 and .5 of the readers' scale from the one to the other */
+{
+    for (int64_t i = 0; i < A; i++) {
+        float in[2];
+        for (int h = 0; h < 2; h++) in[h] = known[h][i] > 0 ? fminf(1, fmaxf(0, ((hint[h][i] + 1) / 2 - .3f) / .2f)) : 0;
+        const float u = (float)(b + (g - b) * in[1]), o = (float)x * in[0] * (1 - in[1]);
+        cm[0][i] = 1 - u + o, cm[1][i] = u, cm[2][i] = -o;
+    }
+}
 static int cmd_make(const char *nf, const char *jobs, const char *out)
 {
     net_load(nf, 1);
@@ -804,12 +814,12 @@ static int cmd_make(const char *nf, const char *jobs, const char *out)
     const int KS = (int)optd("--steps", 24), KEEP = (int)optd("--keep", 0);
     FILE *J = fopen(jobs, "r"), *O = fopen(out, "wb");
     char ct[512], ink[512], sty[200], from[32];
-    double guide, off, S, T0 = now(), tn = 0; char gs[64];
+    double guide, off, calm, S, T0 = now(), tn = 0; char gs[64];
     int inv, made = 0;
     unsigned long long seed;
     if (!J || !O) die("cannot open", J ? out : jobs);
     while (fscanf(J, " %511s %511s %199s %31s %63s %lf %d %llu", ct, ink, sty, from, gs, &S, &inv, &seed) == 8) {
-        off = 0; if (sscanf(gs, "%lf:%lf", &guide, &off) < 1 || !isfinite(guide) || !isfinite(off)) die("GUIDE is a number, or two with a colon between", gs);
+        off = 0, calm = 1; const int dials = sscanf(gs, "%lf:%lf:%lf", &guide, &off, &calm); if (dials < 1 || !isfinite(guide) || !isfinite(off) || !isfinite(calm)) die("GUIDE is a number, or two or three with colons between", gs);
         piece p = {}, q = {};
         int64_t H = (int64_t)optd("--high", 640), W = (int64_t)optd("--wide", 640), wi = 0;
         bank *b = nullptr;
@@ -861,6 +871,12 @@ static int cmd_make(const char *nf, const char *jobs, const char *out)
         if (!b && !isinf(t0)) die("no scan: FROM has to be inf", nullptr);
         float *e = x, rp[2][NRP], zz[LD];
         rp_ct(S, 1, rp[1]), rp_ct(S, 0, rp[0]);
+        float *cm[3] = {};   /* three dials: each acts where it has something to do; the shares of the three answers, place by place */
+        if (dials == 3 && told) {
+            for (int w = 0; w < 3; w++) cm[w] = nt_host_alloc(4 * (size_t)A);
+            dials_of(hint, known, A, guide, b && !isinf(t0) ? off : 0, calm, cm);
+            guide = calm == 1 && guide == 1 ? 1 : 2, off = isinf(t0) || !b ? 0 : off;   /* only which answers are asked for hangs on these from here */
+        }
         for (int z = 0; z < LD; z++) zz[z] = (float)(z + L0 - NL / 2) / 8;
         double ph[130];
         if (KS > 128 || KS < 3) die("--steps: 3 to 128", nullptr);
@@ -872,12 +888,13 @@ static int cmd_make(const char *nf, const char *jobs, const char *out)
         #define ASK(h, p_, g_, o_, sty_s, sty_c, A_, C_, G_) do { \
             float fr[FOUR], cp = (float)cos(p_), sp = (float)sin(p_), fa = (float)(A_), fc = (float)(C_), fg = (float)(G_), ow = (float)(o_), cw[3] = {1 - (float)(g_) + ow, (float)(g_), -ow}; \
             fourier(p_, fr); \
+            float *const *CM = (h) ? cm : (float *const[3]){}; \
             nt_step_begin(); \
             nt xt = nt_input_ref(NT_F32, 5, s5, x), one = nt_full(NT_F32, 5, s5, 1), ci = nt_input_ref(NT_F32, 5, s5, c), zi = nt_mul(one, nt_input(NT_F32, 5, (int64_t[]){1, 1, LD, 1, 1}, zz)), nul = nt_full(NT_F32, 5, s5, 0), \
                fi = nt_input(NT_F32, 2, (int64_t[]){1, FOUR}, fr), si = nt_input(NT_F32, 2, (int64_t[]){1, MAXSTY}, sty_s), sj = nt_input(NT_F32, 2, (int64_t[]){1, MAXSTY}, sty_c), v = nullptr; \
             for (int w = 0; w < 3; w++) if (cw[w] != 0) { const int hh = w == 1 ? (h) : 0; \
                 nt vw = net(nt_concat(5, (nt[]){xt, ci, w ? nt_mul(one, nt_input_ref(NT_F32, 5, sf, hint[hh])) : nul, w ? nt_mul(one, nt_input_ref(NT_F32, 5, sf, known[hh])) : nul, zi}, 1), fi, nt_input(NT_F32, 2, (int64_t[]){1, NRP}, rp[w > 0]), si, sj); \
-                if (cw[w] != 1) vw = nt_mul(vw, nt_input(NT_F32, 5, s1, &cw[w])); v = v ? nt_add(v, vw) : vw; } \
+                if (CM[w]) vw = nt_mul(vw, nt_mul(one, nt_input_ref(NT_F32, 5, sf, CM[w]))); else if (cw[w] != 1) vw = nt_mul(vw, nt_input(NT_F32, 5, s1, &cw[w])); v = v ? nt_add(v, vw) : vw; } \
             nt pc = nt_sub(nt_mul(xt, nt_input(NT_F32, 5, s1, &cp)), nt_mul(v, nt_input(NT_F32, 5, s1, &sp))); \
             nt_out(nt_add(nt_add(nt_mul(xt, nt_input(NT_F32, 5, s1, &fa)), nt_mul(v, nt_input(NT_F32, 5, s1, &fc))), nt_mul(nt_sub(pc, nt_input_ref(NT_F32, 5, s5, x0)), nt_input(NT_F32, 5, s1, &fg))), y); \
             nt_out(pc, y0); \
@@ -911,6 +928,7 @@ static int cmd_make(const char *nf, const char *jobs, const char *out)
         made++, fprintf(stderr, "sheet: %d: %s@%lld ink %s style %s from %s guide %s shape %g invert %d\n", made, ct, (long long)wi, inks, sty, from, gs, S, inv);
         nt_host_free(x), nt_host_free(y), nt_host_free(x0), nt_host_free(y0), nt_host_free(c), free(pic), free(have), free(V), free(M);
         for (int i = 0; i < 2; i++) nt_host_free(hint[i]), nt_host_free(known[i]);
+        for (int w = 0; w < 3; w++) if (cm[w]) nt_host_free(cm[w]);
         free(kp), free(e0), free(dec.v), free(dec.m), free(dec.t), free(dec.c);
         free(p.v), free(p.m), free(p.t), free(p.c), free(q.v), free(q.m), free(q.t), free(q.c);
     }
@@ -956,7 +974,7 @@ static int cmd_page(const char *nf, const char *strip, const char *out)
     net_load(nf, 1);
     const int KS = (int)optd("--steps", 24);
     if (KS > 128 || KS < 3) die("--steps: 3 to 128", nullptr);
-    const double guide = optd("--guide", 1), px = 9.362e-3, big = 64, tmin = 1. / 64, T0 = now();
+    const double guide = optd("--guide", 1), calm = optd("--calm", guide), px = 9.362e-3, big = 64, tmin = 1. / 64, T0 = now();
     char nm[1100], ln[400], word1[64];
     snprintf(nm, sizeof nm, "%s.txt", strip);
     FILE *f = fopen(nm, "r");
@@ -991,6 +1009,8 @@ static int cmd_page(const char *nf, const char *strip, const char *out)
     float *x = nt_host_alloc(4 * (size_t)N), *y = nt_host_alloc(4 * (size_t)N), *x0 = nt_host_alloc(4 * (size_t)N), *y0 = nt_host_alloc(4 * (size_t)N), *c = nt_host_alloc(4 * (size_t)N), ss[MAXSTY], sc[MAXSTY], rp[2][NRP], zz[LD], *hint[2], *known[2];
     memset(x0, 0, 4 * (size_t)N), memset(c, 0, 4 * (size_t)N);
     for (int i = 0; i < 2; i++) hint[i] = nt_host_alloc(4 * (size_t)TA), known[i] = nt_host_alloc(4 * (size_t)TA), memset(hint[i], 0, 4 * (size_t)TA), memset(known[i], 0, 4 * (size_t)TA);
+    float *cm[3] = {};
+    if (calm != guide) for (int i = 0; i < 3; i++) cm[i] = nt_host_alloc(4 * (size_t)TA);
     double air, pap, ph[130];
     style_of(opt("--style", "any"), nullptr, ss, sc, &air, &pap);
     rp_ct(0, 1, rp[1]), rp_ct(0, 0, rp[0]);
@@ -1006,7 +1026,8 @@ static int cmd_page(const char *nf, const char *strip, const char *out)
         for (int i = 0; i < ny * nx; i++) {
             PG.y0 = sy[i / nx], PG.x0 = sx[i % nx], PG.t = x, pfor(LD, pg_take, nullptr);
             for (int64_t v = 0; v < T; v++) { memcpy(hint[1] + v * T, PG.ink + (PG.y0 + v) * W + PG.x0, 4 * (size_t)T); for (int64_t u = 0; u < T; u++) known[1][v * T + u] = kn[(PG.y0 + v) * W + PG.x0 + u]; }
-            ASK(1, p0, guide, 0, ss, sc, 1, 0, 0);
+            if (cm[0]) dials_of(hint, known, TA, guide, 0, calm, cm);
+            ASK(1, p0, cm[0] ? 2 : guide, 0, ss, sc, 1, 0, 0);
             PG.pc = y0, pfor(LD, pg_give, nullptr);   /* the weights are added up by the first layer alone */
             tiles++;
         }

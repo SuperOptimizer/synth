@@ -67,6 +67,16 @@ net fills strokes in, in tune with what stands round them, and the rest is the s
 
 **How far threads run** (`sheetjudge.py threads`): the papyrus under the written face, less all that is wider than 6 pixels, its likeness with itself 16, 48 and 128 pixels on along the threads; given for both ways and the real scans beside the results. No mark.
 
+## The third way: as the second, each dial only where it has something to do (written on 2 January 2027, 01:46 UTC, after the second way's choice on the kept-back pairs and before any number of this way)
+
+**Why.** The second way found no setting: on the kept-back pairs every guidance strong enough to bring out the asked ink left redrawn blank ground blanker than any papyrus (*on decoys* .14 to .33 at guidances of 3 and more). A strong G says "follow what you are told" everywhere, and blank ground is told blank. So: `G:X:B`, G on asked ink, X on the scan's own strokes where none is asked, B on all other ground.
+
+**The choice:** the same ten pairs, `--keep 12` with decoys; from nothing 4, 6, 8 each with B .5, .75, 1; noise 32 with 6:2 and 8:2, each with B .75 and 1. The second way's rule: *left of A* and *on decoys* both in .46 to .54, of these the best *asked*; none: the one whose worse of the two is nearest to .5; two within .01: the lower noise.
+
+**The test:** the same 48 pairs, once, marks 1 to 5. It is the third time that these pairs are asked, and nothing but this choice may be taken from them; a pass here counts as a pass on these two scrolls, no more.
+
+**If it meets marks 2 and 5** and its *asked* is not more than .05 under the first way's, the deciding test gets a third arm, real and made ground of this way, two seeds, same recipe, held against the same real arm.
+
 ## Results
 
 **The choice for the first way** (written on 2 January 2027, 01:06 UTC, before a number of the test was looked at). The net after its 60,000 steps; ten kept-back pairs of the learning scrolls, 18 settings, four of them with the old ink at chance. By the rule: **noise 32, dials 8:2**. There V5 finds the asked ink at .988 (the same ink in its own real scan: .988), A's ink at .469, and its answer on the ink is as strong as on real ink (.488 and .488).
@@ -96,3 +106,16 @@ Halfway through the training no setting had come near this (.906 and .464 at noi
 **So the swap does not pass on scrolls that the net has never seen.** What was asked is drawn, and on PHerc0814 nearly as well as real ink (.968), on PHerc0139 less well (.899). On the scrolls it has learnt from, kept-back windows, the same setting gave .988 and .469, with ink as strong as real: most of the gap is the strange scroll, not the setting.
 The small net says the same (.959, .364); Studio, which had taught it, less (.832). That leading away from A's ink costs more on a strange scroll was not foreseen: one dial chosen for all scrolls is too strong for some.
 
+**Beside it, the same 48 pairs:**
+
+| | asked | left of A |
+|---|---|---|
+| the net, the chosen dials, noise 32 | .935 | .392 |
+| the net, guidance 1, noise 32 | .642 | .612 |
+| no net: real ink's mean grey pasted on twice as strongly, A's taken off | .582 | .973 |
+
+- So the two dials do nearly all of it, and a mean profile does nearly nothing: what the readers see is not a brighter layer alone.
+- **Grey:** the chosen setting adds 1.29 times as much grey as real ink has (from nothing: 3.5 times). Ink that is brighter than real and still harder to find: another sign that its grain is not yet right on a strange scroll.
+- **Threads** (likeness with itself 16, 48 and 128 pixels on): real .184, .092, .035; noise 16 .103, .039, .018; noise 32 .079, .024, .014; from nothing .056, .017, .013. The first way cuts the threads, as the pictures show.
+
+**The second way's choice** (19 settings on the ten kept-back pairs): none had both the old ink and the decoys at chance. Nearest: from nothing, guidance 1, *asked* .668, *left of A* .386, *on decoys* .451; at guidance 6 *asked* .946, .290, .214. By the rule written before, this setting goes into the test, and the made ground of the deciding test is drawn the first way unless it passes there.
