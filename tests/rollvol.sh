@@ -16,4 +16,5 @@ for hand in 1 -1; do
   "$PY" tests/rollink_check.py make "$d/strip" 35.1 1.87
   "out/rollink$X" "$d/strip" "$d/S.scr" "$d/boxes.txt"
   "$PY" tests/rollink_check.py read "$d/strip" "$d/S.scr" "$d/boxes.txt" $hand
+  "$PY" tools/rollflat.py check "$d/S.scr" "$d/boxes.txt" --strip "$d/strip" --of pen --win 128 --least .95
 done

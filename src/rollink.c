@@ -1,8 +1,10 @@
 /* rollink: stages 3 and 4 of "From a text to a scroll" (docs/next.md): an ink strip laid on the written face of a roll, as a volume beside the winding volume.
 
-     rollink STRIP ROLL.scr LIST [--of pen] [--depth 30] [--top MM] [--out MM] [--threads 8]
+     rollink STRIP ROLL.scr LIST [--of pen] [--depth 30] [--top MM] [--out MM] [--into GREYS [--layer 22]] [--threads 8]
         STRIP   NAME of NAME.txt and NAME.pen (--of ink: NAME.ink), docs/interfaces.md: row 0 the upper edge, column 0 the outer end
         LIST    boxes of this roll, drawn by `render` with labels: a folder a line (a second word is left alone). Written into each: ink.u8, and the line `ink NAME DEPTH_UM` of its box.txt
+        --into  lays the ink into the pictures too: a line of LIST is then LABELS PICTURE, and the folder PICTURE.ink gets ct.u8 and box.txt: GREYS brighter where the strip is black, in a layer of so many um under the written face, its edge a
+                voxel wide. In real scans ink is a layer some 4 voxels thick there, 5 to 14 greys brighter (docs/sheet.md); blank ground (p .24) changes nothing. A first way, without a net: what ink does to the grain is not in it
         --depth the ink's depth under the written face, um        --top, --out   mm of bare papyrus over the strip's upper edge (left out: as much above as below), and outside its outer end (0)
    ink.u8, on the labels' cells: in the ink's depth what the strip says there (1 + 254 p, 0 not known); 1 in air and deeper in the papyrus; 0 in the depth where the strip does not reach, and in loose flakes, whose place on the sheet nobody knows.
 
@@ -15,13 +17,17 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include "scroll.h"
+#ifdef _WIN32
+#define mkdir(p, m) mkdir(p)
+#endif
 static _Noreturn void die(const char *m, const char *a) { fprintf(stderr, "rollink: %s %s\n", m, a ? a : ""); exit(1); }
 static void *xm(size_t n) { void *p = malloc(n ? n : 1); if (!p) die("no memory", nullptr); return p; }
 static FILE *op(const char *d, const char *f, const char *how) { char p[900]; if (snprintf(p, sizeof p, "%s%s", d, f) >= (int)sizeof p) die("too long a name", d); FILE *o = fopen(p, how); if (!o) die("cannot open", p); return o; }
 static void *whole(const char *d, const char *f, size_t n) { FILE *i = op(d, f, "rb"); void *b = xm(n); if (fread(b, 1, n, i) != n || fgetc(i) != EOF) die("not of the size that its text says:", d); fclose(i); return b; }
 
-static scr S; static uint8_t *P; static int64_t H, W; static double UM, DEPTH = 30, TOP = NAN, LEFT; static char (*DIRS)[400]; static int ND, MD; static const char *NAME; static _Atomic int NEXT; static _Atomic int64_t IN, INK, OFF;
+static scr S; static uint8_t *P; static int64_t H, W; static double UM, DEPTH = 30, TOP = NAN, LEFT; static char (*DIRS)[400], (*PICS)[400]; static double INTO, LAYER = 22; static int ND, MD; static const char *NAME; static _Atomic int NEXT; static _Atomic int64_t IN, INK, OFF;
 static uint8_t at(double u, double v)   /* the strip at a place of the flat sheet, mm; 0: it does not reach there. Between four pixels by distance, if all four are known */
 {
     const double L = (double)(S.h.nu - 1) * S.h.step, V = (double)(S.h.nv - 1) * S.h.step, c = (L - u - LEFT) * 1e3 / UM - .5, r = ((S.h.hand > 0 ? V - v : v) - TOP) * 1e3 / UM - .5;
@@ -30,6 +36,29 @@ static uint8_t at(double u, double v)   /* the strip at a place of the flat shee
     const double a = rr - (double)i, b = cc - (double)j; const uint8_t p = P[i * W + j], q = P[i * W + j1], s = P[i1 * W + j], t = P[i1 * W + j1];
     if (!p || !q || !s || !t) return P[(a < .5 ? i : i1) * W + (b < .5 ? j : j1)];
     return (uint8_t)lrint((1 - a) * ((1 - b) * p + b * q) + a * ((1 - b) * s + b * t));
+}
+static void into(const char *d, const char *pic, const long long *n, int cell, const float *uv, const float *w, const uint8_t *m, const char *keep, size_t nk)
+{
+    double um = 0; char l[460];
+    for (const char *c = keep; c < keep + nk; c = strchr(c, '\n') + 1) { if (sscanf(c, "um %lf", &um) == 1) break; if (!strchr(c, '\n')) break; }
+    if (!(um > 0)) die("no um in the box.txt of", d);
+    const int64_t Y = n[1] / cell, X = n[2] / cell; const size_t V = (size_t)(n[0] * n[1] * n[2]), N = V / (size_t)(cell * cell * cell);
+    uint8_t *ct = whole(pic, "/ct.u8", V); int8_t *nn = whole(d, "/n.i8", 3 * N);
+    for (int64_t z = 0; z < n[0]; z++) for (int64_t y = 0; y < n[1]; y++) for (int64_t x = 0; x < n[2]; x++) {
+        const size_t i = (size_t)((z / cell * Y + y / cell) * X + x / cell), v = (size_t)((z * n[1] + y) * n[2] + x);
+        if (!ct[v] || !(m[i] & 1) || (m[i] & 64) || !isfinite(w[i]) || !isfinite(uv[2 * i])) continue;
+        const int64_t a = (int64_t)fmin(fmax((double)uv[2 * i] / S.h.step + .5, 0), (double)(S.h.nu - 1)), b = (int64_t)fmin(fmax((double)uv[2 * i + 1] / S.h.step + .5, 0), (double)(S.h.nv - 1));
+        const double h = .5 * (cell - 1), o = ((double)(z % cell) - h) * nn[3 * i] + ((double)(y % cell) - h) * nn[3 * i + 1] + ((double)(x % cell) - h) * nn[3 * i + 2], t = ((double)w[i] + .5) * S.t[a * S.h.nv + b] * 1e3 + o * um / 127;   /* um under the written face */
+        if (t > LAYER + um) continue;
+        const uint8_t q = at((double)uv[2 * i], (double)uv[2 * i + 1]);
+        const double p = ((double)q - 62) / 192, e = fmin(1, (LAYER - t) / um + .5);
+        if (!q || p <= 0 || e <= 0) continue;
+        const double g = ct[v] + INTO * p * e; ct[v] = (uint8_t)(g > 255 ? 255 : g < 1 ? 1 : lrint(g));
+    }
+    snprintf(l, sizeof l, "%s.ink", pic), mkdir(l, 0777);
+    FILE *f = op(l, "/ct.u8", "wb"); if (fwrite(ct, 1, V, f) != V || fclose(f)) die("cannot write in", l);
+    f = op(l, "/box.txt", "w"); if (fwrite(keep, 1, nk, f) != nk || fprintf(f, "inked %s %g %g\n", NAME, INTO, LAYER) < 0 || fclose(f)) die("cannot write in", l);
+    free(ct), free(nn);
 }
 static void *work(void *)
 {
@@ -47,6 +76,7 @@ static void *work(void *)
             if (((double)w[i] + .5) * S.t[a * S.h.nv + b] * 1e3 > DEPTH) continue;
             o[i] = m[i] & 64 ? 0 : at(u, v), in++, off += !o[i], ink += o[i] > 128;
         }
+        if (INTO != 0) into(d, PICS[k], n, cell, uv, w, m, keep, nk);
         f = op(d, "/ink.u8", "wb"); if (fwrite(o, 1, N, f) != N || fclose(f)) die("cannot write in", d);
         f = op(d, "/box.txt", "w"); if (fwrite(keep, 1, nk, f) != nk || fprintf(f, "ink %s %g\n", NAME, DEPTH) < 0 || fclose(f)) die("cannot write in", d);
         atomic_fetch_add(&IN, in), atomic_fetch_add(&INK, ink), atomic_fetch_add(&OFF, off); free(uv), free(w), free(m), free(o), free(keep);
@@ -60,7 +90,7 @@ int main(int argc, char **argv)
         if (strncmp(argv[i], "--", 2)) { if (np == 3) die("too many words:", argv[i]); pos[np++] = argv[i]; continue; }
         if (i + 1 >= argc) die("a value is wanted after", argv[i]);
         const char *k = argv[i], *v = argv[++i];
-        if (!strcmp(k, "--of")) of = v; else if (!strcmp(k, "--depth")) DEPTH = atof(v); else if (!strcmp(k, "--top")) TOP = atof(v); else if (!strcmp(k, "--out")) LEFT = atof(v); else if (!strcmp(k, "--threads")) nt = atoi(v); else die("not known:", k);
+        if (!strcmp(k, "--of")) of = v; else if (!strcmp(k, "--depth")) DEPTH = atof(v); else if (!strcmp(k, "--top")) TOP = atof(v); else if (!strcmp(k, "--out")) LEFT = atof(v); else if (!strcmp(k, "--into")) INTO = atof(v); else if (!strcmp(k, "--layer")) LAYER = atof(v); else if (!strcmp(k, "--threads")) nt = atoi(v); else die("not known:", k);
     }
     if (np != 3 || (strcmp(of, "pen") && strcmp(of, "ink"))) die("STRIP ROLL.scr LIST [--of pen|ink] (see the head of src/rollink.c)", nullptr);
     char l[900], e[8]; long long h = 0, w = 0; FILE *f = op(pos[0], ".txt", "r");
@@ -71,7 +101,7 @@ int main(int argc, char **argv)
     const double L = (double)(S.h.nu - 1) * S.h.step, V = (double)(S.h.nv - 1) * S.h.step, hh = (double)H * UM / 1e3, ww = (double)W * UM / 1e3;
     if (isnan(TOP)) TOP = (V - hh) / 2;
     f = fopen(pos[2], "r"); if (!f) die("cannot open", pos[2]);
-    while (fgets(l, sizeof l, f)) { if (ND == MD) { MD = 2 * MD + 64, DIRS = realloc(DIRS, sizeof *DIRS * (size_t)MD); if (!DIRS) die("no memory", nullptr); } if (sscanf(l, "%399s", DIRS[ND]) == 1) ND++; }
+    while (fgets(l, sizeof l, f)) { if (ND == MD) { MD = 2 * MD + 64, DIRS = realloc(DIRS, sizeof *DIRS * (size_t)MD), PICS = realloc(PICS, sizeof *PICS * (size_t)MD); if (!DIRS || !PICS) die("no memory", nullptr); } const int c = sscanf(l, "%399s %399s", DIRS[ND], PICS[ND]); if (c == 1) strcpy(PICS[ND], DIRS[ND]); if (c >= 1) ND++; }
     fclose(f); if (!ND) die("no box in", pos[2]);
     printf("%s: %.1f mm of text, %.1f high, on a sheet %.1f mm long and %.1f high, hand %+.0f: the strip's upper edge at v = %.2f mm%s%s\n", NAME, ww, hh, L, V, S.h.hand, S.h.hand > 0 ? V - TOP : TOP, ww + LEFT > L ? "; its end does not fit on the sheet" : "", TOP < 0 || TOP + hh > V ? "; it is higher than the sheet" : "");
     pthread_t t[64]; nt = nt < 1 ? 1 : nt > 64 ? 64 : nt;
