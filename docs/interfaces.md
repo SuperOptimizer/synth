@@ -9,6 +9,10 @@ One file type for scrolls, `NAME.scr` (`include/scroll.h`), and one for boxes. C
     cross  IN.scr                                                            exact test: prints crossings, exit 1 if any
     render IN.scr OUTDIR --um 9.6|2.4 --org Z,Y,X --n NZ,NY,NX [--style FILE --seed N] [--labels 1]
     rollvol ROLL.scr OUT LIST [--name N]                                     boxes drawn side by side as the winding net reads a scroll: one picture, one winding volume, the middle line; `rollvol grid ROLL.scr UM SIDE` names the boxes that cover a roll
+    script lay|draw|say                                                     Greek text to the strokes of a made-up papyrus strip (docs/text.md)
+    ink2d  train|draw|judge|reader ..                                       pen strokes to ink as our ink maps show it; judges of made ink (docs/text.md)
+    python tools/text/strip.py TEXT OUT --style NAME ..                      from a text to OUT.ink, OUT.pen, OUT.letters, OUT.txt (below, "From a text to a scroll")
+    python tools/text/measure.py, fit.py ..                                  how a real scroll is written, without reading it, and the dials that write like it
     rollink STRIP ROLL.scr LIST [--depth UM]                                 a strip of ink laid on a roll's written face: ink.u8 beside the labels (below, "From a text to a scroll")
     rollink .. --into GREYS                                                  besides, the ink laid into the boxes' pictures, without a net: PICTURE.ink/ct.u8
     python tools/rollflat.py cut|check ROLL.scr LIST ..                      a made roll unrolled by its own surface: the flat windows that ink nets read, out of a crushed roll's picture; or the labels asked at the same places
@@ -77,13 +81,14 @@ What the renderer makes of this where it leaves room:
 
 The stages of docs/next.md. What stage 1 writes is settled with the people who write it; this is what stages 2 to 4 read.
 
-**An ink strip** is NAME.ink, NAME.pen and NAME.txt (and NAME.letters, which no later stage needs):
+**An ink strip** is NAME.ink, NAME.pen and NAME.txt (and NAME.letters, which no later stage needs). `tools/text/strip.py` writes all four (docs/text.md):
 
 | file | type | |
 |---|---|---|
 | `NAME.ink` | u8 [H][W], raw | ink as the readers' maps show it, worn: 1 + 254 p, 0 not known. Blank ground is not p = 0: the mean of our three readers says some .24 there, and the net of stage 2 has never been told less |
 | `NAME.pen` | the same | the same strokes before wear: what the scribe wrote. The teaching ink nets need this one, for a letter that has faded is still a letter |
-| `NAME.txt` | text | `um 18.724`, `n H W`, `hand NAME`, `like SCROLL`, `text SOURCE`, `seed N`, one a line |
+| `NAME.txt` | text | `um 18.724`, `n H W`, `hand NAME`, `like SCROLL`, `text SOURCE`, `seed N`, one a line; also `wear`, `grain`, `net`, and a first line that says it is made up |
+| `NAME.letters` | tab table | which letter stands where: its number, the letter in Unicode and Beta Code, place in the text, column, row, place in the row, box x0 y0 x1 y1 in pixels of the strip, form. Boxes are of the whole stroke, worn or not |
 
 - **Row 0 is the upper edge. Column 0 is the left end of the strip as one reads it**, which is the roll's *outer* end: a book begins outside. A scroll file counts u from the *inner* end, so column c lies at u = L - (c + .5) 18.724 um. Which way is up depends on the roll's hand, or the book comes out as its mirror image: with hand +1 row r lies at v = V - (r + .5) 18.724 um, with hand -1 at v = (r + .5) 18.724 um (less the bare papyrus above the strip). `src/rollink.c` turns this round, and nothing else does. Its test (in `tests/rollvol.sh`) asks by geometry alone what a reader at the middle of a spiral sees; the one through a crushed roll is still to come.
 - **The written face is recto,** towards the core: w = -.5.
