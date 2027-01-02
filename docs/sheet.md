@@ -119,3 +119,7 @@ The small net says the same (.959, .364); Studio, which had taught it, less (.83
 - **Threads** (likeness with itself 16, 48 and 128 pixels on): real .184, .092, .035; noise 16 .103, .039, .018; noise 32 .079, .024, .014; from nothing .056, .017, .013. The first way cuts the threads, as the pictures show.
 
 **The second way's choice** (19 settings on the ten kept-back pairs): none had both the old ink and the decoys at chance. Nearest: from nothing, guidance 1, *asked* .668, *left of A* .386, *on decoys* .451; at guidance 6 *asked* .946, .290, .214. By the rule written before, this setting goes into the test, and the made ground of the deciding test is drawn the first way unless it passes there.
+
+**The second way's test** (from nothing, guidance 1; 48 pairs, run once): asked .632, left of A .419, on decoys .373, level on ink .295. Marks 1, 2, 4 and 5 missed: **not passed**, as the choice had let one expect. Made ground is drawn the first way.
+
+**The third way's choice** (written at 01:57 UTC, before its test was read; 13 settings on the ten kept-back pairs): from nothing, dials **8:0:.5**: *asked* .946, *left of A* .455, *on decoys* .473, level on ink .485 (real .488). None had both in .46 to .54; this one is nearest. A gentle hand on blank ground does what it was meant to: with the same 6 everywhere the decoys stood at .214.
