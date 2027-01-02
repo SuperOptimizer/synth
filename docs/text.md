@@ -62,4 +62,16 @@ Places for judging lie apart from the places learnt from (other 50 cm of the str
 
 The reader of T1 to T3 is taught on letters of papyri photographed by others and on our own strokes, never on what nets A or B drew. T1 alone proves little, since both sides come from our letter shapes; what a reader loses from T1 to T2 is the nets' doing.
 
+### Marks for the net with the wider window, written before it was taught (1 January 2027)
+
+The old net sees 9.6 mm and decides each tile for itself. The new one sees 19 mm by 57 mm (three to four lines, nearly a column) and has attention along rows and columns (src/blocks.h). It starts from nothing, and learns neither from 0125 nor from 1203, which the old one still did. Old design and new get the same card time. The old net is measured with the same judges.
+
+| | asked | mark |
+|---|---|---|
+| N1 | a fresh critic on real places and the same places drawn back from their own lines, 9.6 mm wide | .85 at most |
+| N2 | the same at half size, 19 mm wide (`inkmap smaller`) | .85 at most, and not above the old design's |
+| N3 | real places drawn back from their lines alone, no strength told: how alike strength and breadth of the ink are 2.4, 4.8, 9.6 and 19 mm apart (`inkmap hold`) | each within .05 of the real places', spread within 10 % |
+| N4 | S, R and J above, on pages made from a text | as above; and better than the old design's |
+| N5 | the lines let go of early (`--loose`), so that strokes may bend, join and break as the hand's do | no mark: R and T2 are given for each setting; letters must not be lost for a better R |
+
 What the deciding judge is, stands in docs/next.md: does such ground teach an ink net to see more in real scrolls.

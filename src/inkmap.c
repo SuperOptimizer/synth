@@ -8,6 +8,8 @@
      inkmap holes MAP.u8 REAL.u8                                        the holes of a real place in a map of the same size, in place
      inkmap side SET HAND STRIP OUT.png                                 a real place of HAND beside a made strip (STRIP.ink, .txt, .letters), each with a line that says which it is
      inkmap aim MEASURED.tsv SCROLL HISTORY [--first 14 --more 8 --share .4 --scribe NAME]      a hand's dials, by drawing pages: tools/text/fit.sh
+     inkmap smaller SET OUTDIR K                                        a set K times smaller, for a critic that sees K times as wide
+     inkmap hold SET                                                    does the writing hold together: how alike strength and breadth of the ink are 2.4 to 19 mm apart
      inkmap measure NAME [--up 180] [--free PREFIX] MAP.png..           one line of measures; --head 1: the two lines above them. The MAPs end in -KKK.png and come in order, the scroll's last one last
 
    Closed ground (--free PREFIX): PREFIX.npy, u8, cells of 1.2 mm of the whole strip, 1 where it may be learnt from, PREFIX.cell the size of a cell in pixels; the rest of a map is as if it had not been read. A picture begins every 50 cm; the strip's own columns run from the core out.
@@ -340,9 +342,45 @@ static int cmd_aim(void)
 }
 static int cmd_open(void) { int64_t h, w, a, b; uint8_t *u = png_read(AV[2], &w, &h); free(png_read(AV[4], &a, &b)), closed(u, h, w, AV[2], AV[3], number(AV[4]), a), spit(AV[5], u, (size_t)(h * w)); return 0; }
 static int cmd_unseam(void) { const int64_t h = atoll(AV[3]), w = atoll(AV[4]); uint8_t *u = slurp(AV[2], (size_t)(h * w)); unseam(u, h, w), spit(AV[5], u, (size_t)(h * w)); return 0; }
+/* a set made smaller K times, for a critic that sees K times as wide (src/judge2d.h): SET OUT K. Windows: wherever most of 256 x 256 was read */
+static int cmd_smaller(void)
+{
+    const int k = atoi(AV[4]); char a[1200], l[512], nm[64], hd[32], use[16]; long long h, w; if (k < 1) die("how many times smaller?", AV[4]);
+    snprintf(a, sizeof a, "%s/pieces.tsv", AV[2]); FILE *f = fopen(a, "rb"), *o; snprintf(a, sizeof a, "%s/pieces.tsv", AV[3]); o = fopen(a, "wb"); if (!f || !o) die("cannot open", a);
+    while (fgets(l, sizeof l, f)) if (*l != '#' && sscanf(l, "%63s %31s %lld %lld %15s", nm, hd, &h, &w, use) == 5) {
+        const int64_t H = h / k, W = w / k; if (H < P || W < P) continue;
+        snprintf(a, sizeof a, "%s/%s.u8", AV[2], nm); uint8_t *u = slurp(a, (size_t)(h * w)), *v = xm((size_t)(H * W));
+        for (int64_t y = 0; y < H; y++) for (int64_t x = 0; x < W; x++) { int s = 0, n = 0; for (int i = 0; i < k * k; i++) { const int q = u[(y * k + i / k) * w + x * k + i % k]; s += q, n += q > 0; } v[y * W + x] = (uint8_t)(2 * n >= k * k ? (s + n / 2) / n : 0); }
+        snprintf(a, sizeof a, "%s/%s.win", AV[3], nm); FILE *g = fopen(a, "wb"); if (!g) die("cannot write", a);
+        int nw = 0; for (int64_t y = 0; y + P <= H; y += 32) for (int64_t x = 0; x + P <= W; x += 32) { int n = 0; for (int i = 0; i < P * P; i += 7) n += v[(y + i / P) * W + x + i % P] > 0; if (7 * n > P * P / 2) fprintf(g, "%lld %lld 1\n", (long long)y, (long long)x), nw++; }
+        fclose(g); snprintf(a, sizeof a, "%s/%s.u8", AV[3], nm), spit(a, v, (size_t)(H * W)); memset(v, 0, (size_t)(H * W)); snprintf(a, sizeof a, "%s/%s.ln", AV[3], nm), spit(a, v, (size_t)(H * W)); free(u), free(v);
+        if (nw) fprintf(o, "%s\t%s\t%lld\t%lld\t%s\n", nm, hd, (long long)H, (long long)W, use);
+    }
+    fclose(f), fclose(o); return 0;
+}
+/* does the writing hold together? SET: over cells of 1.2 mm, how strong the ink stands along the bare lines (mean grey there) and how broad it is (marked pixels for each of a line), each less its mean over the piece; its spread, and how alike two cells are
+   2.4, 4.8, 9.6 and 19 mm apart along the lines of writing and across them. Pieces with the same lines may be held against one another */
+static int cmd_hold(void)
+{
+    enum { K = 32, NL = 4 }; static const int lag[NL] = {2, 4, 8, 16}; char a[1200], l[512], nm[64], hd[32], use[16]; long long h, w; double c[2][2][NL] = {0}, n[2][2][NL] = {0}, v[2] = {0}, vn[2] = {0}, mean[2] = {0};
+    snprintf(a, sizeof a, "%s/pieces.tsv", AV[2]); FILE *f = fopen(a, "rb"); if (!f) die("cannot open", a);
+    while (fgets(l, sizeof l, f)) if (*l != '#' && sscanf(l, "%63s %31s %lld %lld %15s", nm, hd, &h, &w, use) == 5) {
+        const int64_t H = h / K, W = w / K; double *s[2] = {xm((size_t)(H * W) * 8), xm((size_t)(H * W) * 8)}; snprintf(a, sizeof a, "%s/%s.u8", AV[2], nm); uint8_t *u = slurp(a, (size_t)(h * w)); snprintf(a, sizeof a, "%s/%s.ln", AV[2], nm); uint8_t *ln = slurp(a, (size_t)(h * w));
+        for (int64_t i = 0; i < H * W; i++) { double g = 0, m = 0, b = 0, r = 0; for (int j = 0; j < K * K; j++) { const int64_t q = (i / W * K + j / K) * w + i % W * K + j % K; if (!u[q]) continue; r++, b += u[q] > 140; if (ln[q] > 178) g += (u[q] - 1) / 254., m++; } if (r < K * K / 2 || m < 24) s[0][i] = s[1][i] = NAN; else s[0][i] = g / m, s[1][i] = b / m; }
+        for (int q = 0; q < 2; q++) {
+            double t = 0, k = 0; for (int64_t i = 0; i < H * W; i++) if (!isnan(s[q][i])) t += s[q][i], k++;
+            if (k < 50) continue;
+            t /= k, mean[q] += t * k; for (int64_t i = 0; i < H * W; i++) s[q][i] -= t, v[q] += isnan(s[q][i]) ? 0 : s[q][i] * s[q][i]; vn[q] += k;
+            for (int d = 0; d < 2; d++) for (int j = 0; j < NL; j++) for (int64_t y = 0; y + (d ? lag[j] : 0) < H; y++) for (int64_t x = 0; x + (d ? 0 : lag[j]) < W; x++) { const double p = s[q][y * W + x], z = s[q][(y + (d ? lag[j] : 0)) * W + x + (d ? 0 : lag[j])]; if (!isnan(p) && !isnan(z)) c[q][d][j] += p * z, n[q][d][j]++; }
+        }
+        free(u), free(ln), free(s[0]), free(s[1]);
+    }
+    fclose(f); for (int q = 0; q < 2; q++) { printf("%s\tmean %.3f\tspread %.3f", q ? "breadth" : "strength", mean[q] / vn[q], sqrt(v[q] / vn[q])); for (int d = 0; d < 2; d++) for (int j = 0; j < NL; j++) printf("%s%.3f", j ? " " : d ? "\tacross " : "\talong ", c[q][d][j] / fmax(1, n[q][d][j]) / (v[q] / vn[q])); printf("\n"); }
+    return 0;
+}
 int main(int argc, char **argv)
 {
-    AC = argc, AV = argv; static const struct { const char *n; int least; int (*f)(void); } T[] = {{"unseam", 6, cmd_unseam}, {"open", 6, cmd_open}, {"piece", 7, cmd_piece}, {"made", 10, cmd_made}, {"place", 7, cmd_place}, {"holes", 4, cmd_holes}, {"side", 6, cmd_side}, {"aim", 5, cmd_aim}, {"measure", 4, cmd_measure}};
+    AC = argc, AV = argv; static const struct { const char *n; int least; int (*f)(void); } T[] = {{"unseam", 6, cmd_unseam}, {"open", 6, cmd_open}, {"piece", 7, cmd_piece}, {"made", 10, cmd_made}, {"place", 7, cmd_place}, {"holes", 4, cmd_holes}, {"side", 6, cmd_side}, {"aim", 5, cmd_aim}, {"measure", 4, cmd_measure}, {"smaller", 5, cmd_smaller}, {"hold", 3, cmd_hold}};
     for (size_t i = 0; argc > 1 && i < sizeof T / sizeof *T; i++) if (!strcmp(argv[1], T[i].n)) { if (argc < T[i].least) die("too few words for", argv[1]); return T[i].f(); }
     die("unseam | open | piece | made | place | holes | side | aim | measure (see the head of src/inkmap.c)", nullptr);
 }
