@@ -136,3 +136,5 @@ The small net says the same (.959, .364); Studio, which had taught it, less (.83
 
 **Not passed either,** though nearer than the others: nothing of the old ink, and the scan round the strokes untouched. Mark 5 hides two errors that cancel: on the one scroll redrawn blank ground looks a little inked, on the other too empty. The net does not know these two scrolls, and its picture of their blank papyrus is off, to either side.
 By the rule written before (marks 2 and 5, *asked* within .05 of the first way's .935) the deciding test gets its third arm. These pairs have now been asked three times; a fourth way would need two other scrolls.
+
+**Threads, third way:** .091, .028, .014 (first way .079, .024, .014; real .184, .092, .035): hardly better. With the scan's old strokes, the asked ones, the decoys and their rims some three fifths of a window are redrawn, and there the threads are as short as before. What the second and third way were meant to save they do not save; that needs a net that sees farther along a thread.
