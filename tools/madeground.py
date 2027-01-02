@@ -24,7 +24,7 @@ def plan(a):
     for i in range(n):
         x = B[g.choice(len(B), p=W)]; y = B[g.choice([j for j in I if B[j][1] != x[1]])]; p, q = f"{x[0]}@{g.choice(x[3])}", f"{y[0]}@{g.choice(y[4])}"; gd = round(float(np.exp(g.uniform(np.log(g0), np.log(g1)))), 3); f = g.choice(fr)
         if opt(a, "--decoys", "0") != "0": z = B[g.choice([j for j in I if B[j][1] != x[1]])]; q += f"+{z[0]}@{g.choice(z[4])}"
-        J.append(f"{p} {q} self {f} {gd}:{opt(a, '--off', 0)} 0 0 {1000 + i}"); T.append(f"{i}\t{p}\t{q}\t{f}\t{gd}")
+        J.append(f"{p} {q} own {f} {gd}:{opt(a, '--off', 0)} 0 0 {1000 + i}"); T.append(f"{i}\t{p}\t{q}\t{f}\t{gd}")
     open(out, "w").write("\n".join(J) + "\n"); open(out.rsplit(".", 1)[0] + ".tsv", "w").write("\n".join(T) + "\n"); print(n, "jobs; ink from", len(I), "banks")
 def mark(a):
     v = {"real": 1, "made": 255}[a[2]]; n, r = divmod(os.path.getsize(a[0]), REC); assert not r
