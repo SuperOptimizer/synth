@@ -43,7 +43,8 @@ def seams(m, run=65, least=2.5):
     for t in (0, 1):
         a = a.T if t else a; k = a > 0; d = np.zeros_like(a); c = a[:, 2:-2]; n1 = (a[:, 1:-3] + a[:, 3:-1]) / 2; n2 = (a[:, :-4] + a[:, 4:]) / 2; d[:, 2:-2] = np.where(k[:, 2:-2] & k[:, 1:-3] & k[:, 3:-1] & k[:, :-4] & k[:, 4:], c - n1 - (n1 - n2) / 3, 0)   # a smooth bend gives 0 here
         w = nd.uniform_filter1d(np.sign(d) * (np.abs(d) > 1), run, axis=0); v = nd.uniform_filter1d(d, run, axis=0)
-        s = (np.abs(w) > .7) & (np.abs(v) > least); s = nd.maximum_filter1d(s, run, axis=0) & (np.abs(nd.uniform_filter1d(d, 9, axis=0)) > 1) & k; s[:, 0] = s[:, -1] = False; b = a.copy(); b[:, 1:-1] = np.where(s[:, 1:-1] & k[:, :-2] & k[:, 2:], (a[:, :-2] + a[:, 2:]) / 2, a[:, 1:-1]); n += int((b != a).sum()); a = b.T if t else b
+        z = np.abs(v); top = z >= nd.maximum_filter1d(z, 5, axis=1); s = (np.abs(w) > .7) & (z > least) & top   # the line itself: its neighbours bend too, the other way
+        s = nd.maximum_filter1d(s, run, axis=0) & (np.abs(nd.uniform_filter1d(d, 9, axis=0)) > 1) & k; s[:, 0] = s[:, -1] = False; b = a.copy(); b[:, 1:-1] = np.where(s[:, 1:-1] & k[:, :-2] & k[:, 2:], (a[:, :-2] + a[:, 2:]) / 2, a[:, 1:-1]); n += int((b != a).sum()); a = b.T if t else b
     return np.where(m > 0, np.maximum(1, np.round(a)), 0).astype("u1"), n / max(1, (m > 0).sum())
 def one(a):
     f, nm, hand, up, use, out, least, free, loose = a; m = np.asarray(Image.open(f))

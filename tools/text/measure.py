@@ -7,7 +7,8 @@ of the letters without tails). Slant: the mean lean of stroke edges within 30 de
 Columns: along the strip the share of marked papyrus rises and falls with the columns; the likeness with itself moved on gives the step, and the share of a step where little is marked the gap. OUT: one line a scroll; `-` where the peak stands out too
 little to be a measure (lines .35, columns .25, and likeness .08).
 Wear: the share of read papyrus that is marked, in the plainest fifth of the windows and in all where lines were found; blob: half of all marked ground lies in blobs of this size (mm2) or larger. Whole writing of the same measures (strip.py --wear 0) marks more and
-hangs together in larger blobs: how much more is the hand's --wear."""
+hangs together in larger blobs: how much more is the hand's --wear. bare_run, ink_run: along the lines, the middle length of bare places between two marks and the mean length of marks (mm): wide letters, far apart, make both long. patchy: how unevenly the marked share is spread over
+the windows (spread by mean): loss in large patches makes it high, loss in crumbs low."""
 import glob, os, sys
 import numpy as np
 from PIL import Image
@@ -35,7 +36,7 @@ def window(p, k):
     return s, L, (c - a + 1) / 40 * L, A, B
 def main():
     a = sys.argv; maps, out = a[1], a[3]; free = a[a.index("--free") + 1] if "--free" in a else None; only = a[a.index("--only") + 1].split(",") if "--only" in a else None
-    f0 = open(out, "w", newline="\n"); f0.write("# lengths in mm, slant in degrees to the right; made by tools/text/measure.py from our ink maps\n# scroll\twindows\tstands_out\tline\tline_pooled\tline_share\theight\tslant\tstroke\tstep\tstep_stands_out\tcgap\twritten\tmarked_plain\tmarked\tblob\n")
+    f0 = open(out, "w", newline="\n"); f0.write("# lengths in mm, slant in degrees to the right; made by tools/text/measure.py from our ink maps\n# scroll\twindows\tstands_out\tline\tline_pooled\tline_share\theight\tslant\tstroke\tstep\tstep_stands_out\tcgap\twritten\tmarked_plain\tmarked\tblob\tbare_run\tink_run\tpatchy\n")
     for l in open(a[2], encoding="utf8"):
         v = l.split()
         if l[0] == "#" or v[1] not in ("learn", "open", "sample") or (only and v[0] not in only): continue
@@ -55,6 +56,12 @@ def main():
         s = np.array([r[0] for r in R]); B = [r for r in R if r[0] >= np.quantile(s, .8)]; L = np.array([r[1] for r in B]); sh = np.array([(np.abs(L / x - 1) < .06).mean() for x in L]); ln = np.median(L[np.abs(L / L[sh.argmax()] - 1) < .06]); z = sum(x[0] for x, t in zip(AB, s) if t >= np.quantile(s, .8)) / sum(x[1] for x, t in zip(AB, s) if t >= np.quantile(s, .8)); i = first(z); two = top(z, i) if i else 0; sure = ln if two and abs(ln / two - 1) < .08 else two if two and abs(ln / two / 2 - 1) < .08 else 0; B = [r for r, x in zip(B, L) if abs(x / ln - 1) < .06]; H = np.array([r[2] for r in B]); sl = sw = ar = es = 0.
         for _, _, _, n, y, x in B:
             p = M[n][0][y:y + HT, x:x + WD]; g = nd.gaussian_filter(p, 1.5); gy, gx = np.gradient(g); e = np.hypot(gx, gy); t = np.degrees(np.arctan2(gy * np.sign(gx), np.abs(gx))); u = (np.abs(t) < 30) & (e > .04); sl += (t * e)[u].sum(); sw += e[u].sum(); d = nd.distance_transform_edt(p > .5); ar += (d > 0).sum(); es += d.sum()
+        gp, mr = [], []
+        for _, _, _, n, y, x in B:   # along the lines: how long the bare places between marks are, and the marks
+            a0, k0 = M[n][0][y:y + HT, x:x + WD] > .5, M[n][1][y:y + HT, x:x + WD]; v0 = nd.gaussian_filter1d(a0.sum(1).astype("f4"), 3); z = np.sort(v0); lo, hi = z[:HT // 5].mean(), z[-HT // 5:].mean()
+            for i in np.flatnonzero((v0 > (lo + hi) / 2) & (k0.mean(1) > .95))[::4]:
+                e = np.flatnonzero(np.diff(np.r_[0, a0[i].astype("i1"), 0])); b, c = e[::2], e[1::2]; gp += list(b[1:] - c[:-1]); mr += list((c - b)[(b > 0) & (c < WD)])
+        share = np.array([(M[n][0][y:y + HT, x:x + WD] > .5).sum() / max(1, M[n][1][y:y + HT, x:x + WD].sum()) for _, _, _, n, y, x in R])
         ink = lambda Q: np.mean([(M[n][0][y:y + HT, x:x + WD] > .5).sum() / max(1, M[n][1][y:y + HT, x:x + WD].sum()) for _, _, _, n, y, x in Q]); bl = []
         for n in {r[3] for r in B}:
             c, k = nd.label(M[n][0] > .5); z = np.bincount(c.ravel())[1:] * U * U; bl += list(z[z > .15])
@@ -72,5 +79,5 @@ def main():
             if so >= .25 and z[i] >= .08 and i not in (110, 429):
                 # a box wave's likeness falls in a straight line until it is moved by the narrower of gap and column
                 st = top(z, i) * 8 * U; j = 4 + int((z[4:i // 2] < z[4:i // 2].min() + .1 * (z[4] - z[4:i // 2].min())).argmax()); cg = j * 8 * U
-        o = "%s\t%d\t%.2f\t%s\t%.2f\t%.2f\t%.2f\t%.1f\t%.2f\t%s\t%s\t%s\t%.0f" % (v[0], len(R), np.median([r[0] for r in B]), "%.2f" % (sure * U) if sure else "-", two * U, sh.max(), np.median(H) * U, 2.4 * (.7 - -sl / max(sw, 1e-9)), 4 * es / max(ar, 1) * U, "%.0f" % st if st else "-", "%.2f" % so if so is not None else "-", "%.0f" % cg if cg else "-", np.median(wr) if wr else 0) + "\t%.3f\t%.3f\t%.2f" % (ink(B), ink(R), half); f0.write(o + "\n"); f0.flush(); print(o, flush=True)
+        o = "%s\t%d\t%.2f\t%s\t%.2f\t%.2f\t%.2f\t%.1f\t%.2f\t%s\t%s\t%s\t%.0f" % (v[0], len(R), np.median([r[0] for r in B]), "%.2f" % (sure * U) if sure else "-", two * U, sh.max(), np.median(H) * U, 2.4 * (.7 - -sl / max(sw, 1e-9)), 4 * es / max(ar, 1) * U, "%.0f" % st if st else "-", "%.2f" % so if so is not None else "-", "%.0f" % cg if cg else "-", np.median(wr) if wr else 0) + "\t%.3f\t%.3f\t%.2f\t%.2f\t%.2f\t%.2f" % (ink(B), ink(R), half, np.median(gp) * U if gp else 0, np.mean(mr) * U if mr else 0, share.std() / share.mean()); f0.write(o + "\n"); f0.flush(); print(o, flush=True)
 if __name__ == "__main__": main()
