@@ -123,3 +123,16 @@ The small net says the same (.959, .364); Studio, which had taught it, less (.83
 **The second way's test** (from nothing, guidance 1; 48 pairs, run once): asked .632, left of A .419, on decoys .373, level on ink .295. Marks 1, 2, 4 and 5 missed: **not passed**, as the choice had let one expect. Made ground is drawn the first way.
 
 **The third way's choice** (written at 01:57 UTC, before its test was read; 13 settings on the ten kept-back pairs): from nothing, dials **8:0:.5**: *asked* .946, *left of A* .455, *on decoys* .473, level on ink .485 (real .488). None had both in .46 to .54; this one is nearest. A gentle hand on blank ground does what it was meant to: with the same 6 everywhere the decoys stood at .214.
+
+**The third way's test** (48 pairs, run once, read at 02:29 UTC; V5):
+
+| mark | wanted | got | |
+|---|---|---|---|
+| 1 the asked ink is there | at most .05 under .986; turned .45 to .55 | .906, .080 under; .503 | missed |
+| 2 the old ink is gone | .45 to .55 | .471 | met |
+| 3 not plainer than real ink | level at most 1.15 x real | .67 x | met; fainter than real |
+| 4 it did not just copy | told none: .45 to .55; told its own: at most .05 under | .448; .058 under | both missed by a little |
+| 5 redrawing alone is not ink | .45 to .55 | .456 | met, **but only in the mean of the two scrolls**: PHerc0139 .586, PHerc0814 .322 |
+
+**Not passed either,** though nearer than the others: nothing of the old ink, and the scan round the strokes untouched. Mark 5 hides two errors that cancel: on the one scroll redrawn blank ground looks a little inked, on the other too empty. The net does not know these two scrolls, and its picture of their blank papyrus is off, to either side.
+By the rule written before (marks 2 and 5, *asked* within .05 of the first way's .935) the deciding test gets its third arm. These pairs have now been asked three times; a fourth way would need two other scrolls.
