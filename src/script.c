@@ -7,7 +7,7 @@
    TEXT: Beta Code (mh=nin a)/eide qea/) or Unicode, told apart by themselves, a mixture too. A line of it is a verse, or a part of prose; an empty line ends a paragraph (a paragraphos is drawn under the line where it ends).
    "REF<tab>text": REF goes into letters.tsv. Lines that begin with # are passed over.
    Written as at the time: capitals, no accents or breathings, lunate sigma, iota beside its vowel (adscript), no gaps between words, no apostrophes; prose is parted at line ends between syllables.
-   KEY: a column of data/text/hands.tsv: height width gap line col cgap rows slant lean pen contrast nib shape wobble bob tilt hand.  Lengths in mm. Several styles: the weighted mean of their measures.
+   KEY: a column of data/text/hands.tsv: height width gap line col cgap rows slant lean pen contrast nib shape wobble bob tilt hand feet.  Lengths in mm; feet (0 if the table has no such column): the share of free uprights that stand on a foot. Several styles: the weighted mean of their measures.
    The strip: x runs with the writing from the strip's left end, y down from the papyrus' upper edge, mm. Everything follows from the text, the style and the seed. */
 #include <ctype.h>
 #include <math.h>
@@ -180,8 +180,8 @@ static int cut_ok(const sym *a, int n, int i)
 }
 
 /* ---- the measures of a hand ---- */
-enum { HEIGHT, WIDTH, GAP, LINE, COL, CGAP, ROWS, SLANT, LEAN, PEN, CONTRAST, NIB, SHAPE, WOBBLE, BOB, TILT, HAND, NK };
-static const char *const KEY[NK] = {"height", "width", "gap", "line", "col", "cgap", "rows", "slant", "lean", "pen", "contrast", "nib", "shape", "wobble", "bob", "tilt", "hand"};
+enum { HEIGHT, WIDTH, GAP, LINE, COL, CGAP, ROWS, SLANT, LEAN, PEN, CONTRAST, NIB, SHAPE, WOBBLE, BOB, TILT, HAND, FEET, NK };
+static const char *const KEY[NK] = {"height", "width", "gap", "line", "col", "cgap", "rows", "slant", "lean", "pen", "contrast", "nib", "shape", "wobble", "bob", "tilt", "hand", "feet"};
 static void style_load(const char *path, const char *names, double v[NK])
 {
     FILE *f = fopen(path, "rb");
@@ -202,8 +202,8 @@ static void style_load(const char *path, const char *names, double v[NK])
         char *col[64]; int n = 0;
         l[strcspn(l, "\r\n")] = 0;
         for (char *p = l; n < 64; p++) { col[n++] = p; p += strcspn(p, "\t"); if (!*p) break; *p = 0; }
-        if (!head) { for (int k = 0; k < NK; k++) { c[k] = -1; for (int i = 0; i < n; i++) if (!strcmp(col[i], KEY[k])) c[k] = i; if (c[k] < 0) die("the table of hands has no column", KEY[k]); } head = 1; continue; }
-        for (int j = 0; j < nw; j++) if (!strcmp(want[j], col[0])) { got[j] = 1, tot += w[j]; for (int k = 0; k < NK; k++) { if (c[k] >= n) die("a short line for", col[0]); const double q = atof(col[c[k]]); if (k == HAND) { if (!v[k] || w[j] * 2 > tot) v[k] = q; } else v[k] += w[j] * q; } }
+        if (!head) { for (int k = 0; k < NK; k++) { c[k] = -1; for (int i = 0; i < n; i++) if (!strcmp(col[i], KEY[k])) c[k] = i; if (c[k] < 0 && k != FEET) die("the table of hands has no column", KEY[k]); } head = 1; continue; }
+        for (int j = 0; j < nw; j++) if (!strcmp(want[j], col[0])) { got[j] = 1, tot += w[j]; for (int k = 0; k < NK; k++) { if (c[k] < 0) continue; if (c[k] >= n) die("a short line for", col[0]); const double q = atof(col[c[k]]); if (k == HAND) { if (!v[k] || w[j] * 2 > tot) v[k] = q; } else v[k] += w[j] * q; } }
     }
     fclose(f);
     for (int j = 0; j < nw; j++) if (!got[j]) die("no such hand in the table", want[j]);
@@ -277,6 +277,21 @@ static void letter_draw(int id, int c, int f, const double v[NK], uint64_t hand,
             }
         }
         ST[at + 1] = (float)cnt;
+        /* a foot under an upright that ends free on the foot line: a short level stroke, most of it to the left */
+        for (int z = 0; z < 2 && v[FEET] > 0; z++) {
+            const double *e0 = s->p[k][z ? 0 : s->np[k] - 1], *e1 = s->p[k][z ? 1 : s->np[k] - 2], up = fabs(e1[1] - e0[1]) * q.h, side = fabs(e1[0] - e0[0]) * q.w;
+            int held = e0[1] > .14 || e0[1] < -.5 || side > .4 * up || uni(h2(hand, 7000 + 64 * (uint64_t)c + 2 * (uint64_t)k + (uint64_t)z)) + .25 * (uni(h2(tok, 7100 + 2 * (uint64_t)k + (uint64_t)z)) - .5) > v[FEET];
+            for (int i = 0; i < s->ns && !held; i++) for (int t = 0; t < s->np[i] && i != k; t++) held |= hypot(s->p[i][t][0] - e0[0], s->p[i][t][1] - e0[1]) < .12;
+            if (held) continue;
+            const double *o = p[z ? 0 : m - 1], a = q.h * (.26 + .05 * lim(nrm(h2(tok, 7200 + (uint64_t)k)), 2)), b = .1 * q.h, r = .45 * v[PEN] * q.gain;
+            const int c2 = 9;
+            st_put((float)id), st_put((float)c2);
+            for (int i = 0; i < c2; i++) {
+                const double t = (double)i / (c2 - 1), x = o[0] - a + t * (a + b), y = o[1] + .03 * q.h * (1 - t) - (x - o[0]) * sin(q.rot);
+                st_put((float)x), st_put((float)y), st_put((float)r);
+                box[0] = fmin(box[0], x - r), box[1] = fmin(box[1], y - r), box[2] = fmax(box[2], x + r), box[3] = fmax(box[3], y + r);
+            }
+        }
     }
 }
 static double slow(uint64_t s, double t) { const double i = floor(t), f = t - i, w = f * f * (3 - 2 * f); return (1 - w) * nrm(h2(s, (uint64_t)(int64_t)i + 99)) + w * nrm(h2(s, (uint64_t)(int64_t)i + 100)); }   /* noise that changes over a unit of t */
