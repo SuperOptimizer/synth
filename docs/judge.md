@@ -70,3 +70,8 @@ Later, if a judge becomes a loss in the painter's training, another judge scores
 
 **A change before any made window was scored** (1 January 2027, 22:58 CST). The control "coded once more" gave .570 +- .011 for the whole fit, more than the .05 allowed, and .703 for the mean greys alone: one coding more lowers every layer's mean by about .1 grey, the same way in all 14 scrolls, and 24 means together show it. So every grey number now gets a third of a grey of noise before the fit (`--tol .3`). What is smaller than that is not held against the painter.
 
+**Two changes to the way of asking** (1 January 2027, 23:14 CST, after looks at four scrolls drawn from nothing; the scores so far are marked preliminary):
+- *Sound places* (`--sound .1 --win 256`): many real windows hold gaps and torn edges, and that alone tells them apart. So the question is asked a second time only where both sides, real and made, are papyrus: at most a tenth of their cells without it.
+- *Equal greys* (`--match 1`): a third time with the made place given the real one's greys, layer by layer. The first form of this took the greys of the whole window and so put the air of a gap beside the place into the made papyrus; its numbers were thrown away before they went to anybody.
+- *In pairs:* of one place as it is and as it was drawn, how often does the made one score higher? This finds very small things: coding once more gives .61 in pairs, and real windows that went through `sheet make` against those that did not .74 (.59 unpaired). Those are the floors.
+

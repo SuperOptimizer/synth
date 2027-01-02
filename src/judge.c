@@ -370,9 +370,25 @@ static void matched(uint8_t *u, const uint8_t *v, int64_t P)   /* --match: layer
     }
 }
 
+/* --sound X: only places that are whole papyrus on BOTH sides, the real and the made one: at most the share X of cells of 8 x 8 pixels and four layers (6 to 17) holds no papyrus, their mean nearer to the scan's air than to its papyrus. GREYS (--data's greys.tsv): SCROLL AIR PAPYRUS, as the painter measured them */
+static double airy(const uint8_t *v, int64_t W, int64_t y0, int64_t x0, int64_t T, double mid)
+{
+    int64_t k = 0, m = 0;
+    for (int64_t y = y0; y + 8 <= y0 + T; y += 8) for (int64_t x = x0; x + 8 <= x0 + T; x += 8) for (int z = 6; z < 18; z += 4) { int s = 0, q = 0; for (int i = 0; i < 64; i++) for (int l = z; l < z + 4; l++) { const uint8_t g = v[((y + i / 8) * W + x + i % 8) * NL + l]; s += g, q += g > 0; } m++, k += q < 200 || s < mid * q; }
+    return (double)k / (double)(m + !m);
+}
+static double middle(const char *dir, const char *nm)
+{
+    char p[600], s[64]; double a, b; snprintf(p, sizeof p, "%s/greys.tsv", dir);
+    FILE *f = fopen(p, "r"); if (!f) die("cannot open", p);
+    while (fscanf(f, " %63s %lf %lf", s, &a, &b) == 3) if (!strcmp(s, nm)) { fclose(f); return (a + b) / 2; }
+    die("no greys of", nm);
+}
+
 /* ---- the simple judge ---- */
 typedef struct { int s, w, made; } row;
-static struct { int ns, n; char nm[MAXS][48], made[MAXS][200]; bank *a[MAXS], *b[MAXS]; row *r; float *x; int64_t T; int nc, match; } SM;
+static struct { int ns, n; char nm[MAXS][48], made[MAXS][200]; bank *a[MAXS], *b[MAXS]; row *r; float *x; int64_t T; int nc, match; double sound, mid[MAXS]; float *air; } SM;
+static uint8_t *square(const uint8_t *v, int64_t W, int64_t y0, int64_t x0, int64_t T) { uint8_t *k = xm((size_t)(T * T * NL)); for (int64_t y = 0; y < T; y++) memcpy(k + y * T * NL, v + ((y0 + y) * W + x0) * NL, (size_t)(T * NL)); return k; }
 static void measure(void *c, int64_t j)   /* a pair: the window as it is and as it was made */
 {
     (void)c;
@@ -386,11 +402,12 @@ static void measure(void *c, int64_t j)   /* a pair: the window as it is and as 
         plant(u, m, a->H, a->W, md, (uint64_t)j * 31 + 7), recode(u, a->H, a->W), free(m);
         if (strcmp(md, "+pack")) recode(v, a->H, a->W);
     } else u = layers_of(SM.b[s], w);
-    if (SM.match) matched(u, v, a->H * a->W);
+
     const int q = a->H >= 2 * SM.T ? 2 : 1;
     for (int k = 0; k < q * q; k++) {
         const int64_t y0 = q == 1 ? (a->H - SM.T) / 2 : k / 2 * (a->H - SM.T), x0 = q == 1 ? (a->W - SM.T) / 2 : k % 2 * (a->W - SM.T);
-        for (int e = 0; e < 2; e++) { const int64_t i = (j * q * q + k) * 2 + e; SM.r[i] = (row){s, (int)w, e}, numbers(e ? u : v, a->W, SM.T, y0, x0, SM.x + i * MAXF, 0); }
+        for (int e = 0; e < 2; e++) SM.air[(j * q * q + k) * 2 + e] = (float)airy(e ? u : v, a->W, y0, x0, SM.T, SM.mid[s]);
+        for (int e = 0; e < 2; e++) { const int64_t i = (j * q * q + k) * 2 + e; SM.r[i] = (row){s, (int)w, e}; uint8_t *p = square(e ? u : v, a->W, y0, x0, SM.T); if (SM.match && e) { uint8_t *o = square(v, a->W, y0, x0, SM.T); matched(p, o, SM.T * SM.T), free(o); } numbers(p, SM.T, SM.T, 0, 0, SM.x + i * MAXF, 0), free(p); }   /* --match: the greys of this very place, never of the window round it: a gap beside it would else put air into the made papyrus */
     }
     free(v), free(u);
 }
@@ -470,7 +487,7 @@ static int cmd_simple(const char *list)
     const int cap = (int)optd("--n", 99), deal = (int)optd("--deal", 0), show = (int)optd("--show", 24);
     int64_t P = 0;
     if (!f) die("cannot open", list);
-    SM.T = (int64_t)optd("--win", 640), SM.match = (int)optd("--match", 0);
+    SM.T = (int64_t)optd("--win", 640), SM.match = (int)optd("--match", 0); SM.sound = optd("--sound", 1);
     while (fscanf(f, " %47s %199s %199s", a, b, c) == 3) {
         if (SM.ns == MAXS) die("too many scrolls", nullptr);
         const int s = SM.ns++;
@@ -478,16 +495,27 @@ static int cmd_simple(const char *list)
         if (SM.b[s] && (SM.b[s]->H != SM.a[s]->H || SM.b[s]->W != SM.a[s]->W)) die("windows of another size", c);
         if (SM.b[s] && SM.b[s]->n < SM.a[s]->n) SM.a[s]->n = SM.b[s]->n;
         if (SM.a[s]->n > cap) SM.a[s]->n = cap;
-        P += SM.a[s]->n;
+        SM.mid[s] = middle(dir, a), P += SM.a[s]->n;
     }
     fclose(f);
     if (SM.ns < 3) die("three scrolls at least", nullptr);
     SM.nc = SM.a[0]->H >= 2 * SM.T ? 4 : 1;
-    const int N = SM.n = (int)(P * 2 * SM.nc), ns = SM.ns;
-    SM.r = xz(sizeof(row) * (size_t)N), SM.x = xz(4 * (size_t)N * MAXF);
+    int N = SM.n = (int)(P * 2 * SM.nc), ns = SM.ns;
+    SM.air = xz(4 * (size_t)N), SM.r = xz(sizeof(row) * (size_t)N), SM.x = xz(4 * (size_t)N * MAXF);
     { uint8_t *v = layers_of(SM.a[0], 0); numbers(v, SM.a[0]->W, SM.T, 0, 0, SM.x, 1), free(v); }
     const double t0 = now();
     pfor(P, measure, nullptr);
+    { double a[2] = {}; for (int i = 0; i < N; i++) a[i & 1] += SM.air[i] * 2 / N; printf("%s\nshare of cells without papyrus: real %.3f, made %.3f\n", list, a[0], a[1]); }
+    if (SM.sound < 1) {   /* what is not sound on both sides goes, and a scroll with fewer than 10 places left */
+        int cnt[MAXS] = {}, to[MAXS], k = 0, m = 0;
+        for (int i = 0; i < N; i += 2) cnt[SM.r[i].s] += SM.air[i] <= SM.sound && SM.air[i + 1] <= SM.sound;
+        for (int s = 0; s < ns; s++) if (cnt[s] >= 10) { to[s] = k; if (k != s) strcpy(SM.nm[k], SM.nm[s]); k++; } else to[s] = -1, printf("left out: %s, %d sound places\n", SM.nm[s], cnt[s]);
+        for (int i = 0; i < N; i += 2) if (to[SM.r[i].s] >= 0 && SM.air[i] <= SM.sound && SM.air[i + 1] <= SM.sound) for (int e = 0; e < 2; e++, m++) { SM.r[m] = SM.r[i + e], SM.r[m].s = to[SM.r[m].s]; memmove(SM.x + (int64_t)m * MAXF, SM.x + (int64_t)(i + e) * MAXF, 4 * MAXF); }
+        if (deal) die("--sound and --deal do not go together", nullptr);
+        N = SM.n = m, ns = SM.ns = k, SM.nc = 1;
+        printf("sound places on both sides, %lld px, at most %.2f without papyrus: %d pairs in %d scrolls\n", (long long)SM.T, SM.sound, m / 2, k);
+        if (k < 3) die("too few sound places", nullptr);
+    }
     { const double tol = optd("--tol", .3); for (int i = 0; i < N; i++) { rng r = {mix(0x5bd1e995u + (uint64_t)i * 977)}; for (int k = 0; k < NF; k++) { const double j = rn(&r); if (!strcmp(FG[k], "mean") || !strcmp(FG[k], "spread") || !strcmp(FG[k], "tails")) SM.x[(int64_t)i * MAXF + k] += (float)(tol * j); } } }   /* greys are blurred by a third of a grey: one coding more moves a mean by .1, and two dozen means together would show that */
     if (deal) relot(deal, ns);
     double *X = xm(8 * (size_t)N * (size_t)NF);
@@ -508,7 +536,7 @@ static int cmd_simple(const char *list)
         a1 /= deals, printf("%s: %d deals of real against real: mean %.3f, one deal's spread %.3f\n", list, deals, a1, sqrt(fmax(a2 / deals - a1 * a1, 0)));
         return 0;
     }
-    printf("%s\n%d scrolls, %lld windows a side of %lld px, %d numbers each, measured in %.0f s\n", list, ns, (long long)P * SM.nc, (long long)SM.T, NF, now() - t0);
+    printf("%d scrolls, %lld windows a side of %lld px, %d numbers each, measured in %.0f s\n", ns, (long long)N / 2, (long long)SM.T, NF, now() - t0);
     for (d = 0; d < NF; d++) use[d] = d;
     fit(X, N, ns, use, NF, z);
     double sd = spread(z, N, ns, &mean, by);
@@ -613,6 +641,43 @@ static int cmd_look(const char *list, const char *out)
     fclose(f), png_rgb(out, &C);
     return 0;
 }
+/* judge panel ROWS OUT.png --data DIR: a row a line of ROWS: SCROLL REAL MADE WINDOW Y X SIDE MATCH TITLE..: a square of SIDE pixels at Y, X, real and made, drawn 600 wide with the same greys on both sides; beside them how the greys are spread (black: real, red: made). MATCH 1: the made one has been given the real one's greys */
+static int cmd_panel(const char *rows, const char *out)
+{
+    FILE *f = fopen(rows, "r"); char l[1024]; int n = 0; const char *dir = opt("--data", ".");
+    if (!f) die("cannot open", rows);
+    while (fgets(l, sizeof l, f)) n += *l > ' ';
+    rewind(f);
+    const int64_t V = 600, G = 14, X = 3 * (V + G) + G, Y = V + 30 + G; canvas C = paper(X, n * Y + 8);
+    for (int r = 0; fgets(l, sizeof l, f);) {
+        char s[48], a[200], b[200]; long long w, y0, x0, T; int m, at;
+        if (*l <= ' ') continue;
+        l[strcspn(l, "\r\n")] = 0;
+        if (sscanf(l, "%47s %199s %199s %lld %lld %lld %lld %d %n", s, a, b, &w, &y0, &x0, &T, &m, &at) != 8) die("a row is SCROLL REAL MADE WINDOW Y X SIDE MATCH TITLE", l);
+        bank *p = bank_open(dir, a), *q = bank_open(dir, b); uint8_t *v[2] = {layers_of(p, w), layers_of(q, w)}; const int64_t S = p->W, top = 8 + r++ * Y;
+        if (m) { uint8_t *o[2]; for (int d = 0; d < 2; d++) o[d] = square(v[d], S, y0, x0, T); matched(o[1], o[0], T * T); for (int64_t y = 0; y < T; y++) memcpy(v[1] + ((y0 + y) * S + x0) * NL, o[1] + y * T * NL, (size_t)(T * NL)); free(o[0]), free(o[1]); }
+        double lo, hi; grey_of(v[0], S * S, 12, 15, &lo, &hi);
+        say_at(&C, G, top, 2, l + at);
+        double h[2][256] = {}, most = 0;
+        for (int d = 0; d < 2; d++) {
+            canvas c = paper(T, T); uint8_t *k = xm((size_t)(T * T * NL)); for (int64_t y = 0; y < T; y++) memcpy(k + y * T * NL, v[d] + ((y0 + y) * S + x0) * NL, (size_t)(T * NL));
+            slab_at(&c, 0, 0, k, T, T, 12, 15, lo, hi);
+            for (int64_t y = 0; y < V; y++) for (int64_t x = 0; x < V; x++) memcpy(C.o + 3 * ((top + 24 + y) * X + G + d * (V + G) + x), c.o + 3 * (y * T / V * T + x * T / V), 3);
+            say_at(&C, G + d * (V + G) + 440, top, 2, d ? "MADE UP" : "REAL");
+            double t = 1e-9; for (int64_t i = 0; i < T * T; i++) for (int z = 12; z < 16; z++) if (k[i * NL + z]) h[d][k[i * NL + z]]++, t++;
+            double g[256]; for (int i = 0; i < 256; i++) { double u = 0, e = 0; for (int j = -2; j <= 2; j++) if (i + j >= 0 && i + j < 256) u += h[d][i + j], e++; g[i] = u / e / t; if (g[i] > most) most = g[i]; }
+            memcpy(h[d], g, sizeof g), free(k), free(c.o);
+        }
+        const int64_t gx = G + 2 * (V + G) + 30, gy = top + 24 + V - 40, gw = 512, gh = V - 90;
+        for (int64_t x = 0; x < gw; x++) memset(C.o + 3 * (gy * X + gx + x), 90, 3);
+        for (int d = 0; d < 2; d++) for (int x = 1; x < gw; x++) { const int64_t u = (int64_t)(h[d][(x - 1) / 2] / most * gh), e = (int64_t)(h[d][x / 2] / most * gh); for (int64_t t = u < e ? u : e; t <= (u > e ? u : e) + 2; t++) { uint8_t *o = C.o + 3 * ((gy - t) * X + gx + x); o[0] = d ? 210 : 0, o[1] = d ? 50 : 0, o[2] = d ? 30 : 0; } }
+        for (int g = 0; g <= 250; g += 50) { char t[8]; snprintf(t, 8, "%d", g); say_at(&C, gx + 2 * g - 6, gy + 8, 2, t); }
+        say_at(&C, gx, top, 2, m ? "greys: made equal on purpose" : "greys of this place: black real, red made"), say_at(&C, gx + 90, gy + 26, 2, "grey (air 30-45, papyrus 115)");
+        free(v[0]), free(v[1]);
+    }
+    fclose(f), png_rgb(out, &C);
+    return 0;
+}
 #include "judgenet.h"
 int main(int argc, char **argv)
 {
@@ -623,5 +688,6 @@ int main(int argc, char **argv)
     if (argc > 2 && !strcmp(argv[1], "simple")) return cmd_simple(argv[2]);
     if (argc > 2 && !strcmp(argv[1], "diff")) return cmd_diff(argv[2]);
     if (argc > 3 && !strcmp(argv[1], "look")) return cmd_look(argv[2], argv[3]);
+    if (argc > 3 && !strcmp(argv[1], "panel")) return cmd_panel(argv[2], argv[3]);
     return net_main(argc, argv);
 }
