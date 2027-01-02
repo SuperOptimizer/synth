@@ -68,3 +68,5 @@ Later, if a judge becomes a loss in the painter's training, another judge scores
 
 ## Results
 
+**A change before any made window was scored** (1 January 2027, 22:58 CST). The control "coded once more" gave .570 +- .011 for the whole fit, more than the .05 allowed, and .703 for the mean greys alone: one coding more lowers every layer's mean by about .1 grey, the same way in all 14 scrolls, and 24 means together show it. So every grey number now gets a third of a grey of noise before the fit (`--tol .3`). What is smaller than that is not held against the painter.
+
