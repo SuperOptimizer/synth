@@ -41,6 +41,10 @@ if [ -n "${NWC:-}" ]; then
   ink q0 640 0 w; ink q0 640 0 w2; ink q1 448 192 c; ink q0 640 0 l0 --loose 0; ink q0 640 0 l9 --loose 1e9
   ok "the same seed draws the same" cmp "$O/w" "$O/w2"; ok "a part is drawn as the whole, but for its edge" "$K" part "$O/w" 384 640 "$O/c" 0 192 384 448 300
   ok "let go never, the lines count for all" cmp "$O/w" "$O/l0"; gone() { ! cmp -s "$O/w" "$O/l9"; }; ok "let go at once, they count for nothing" gone
+  "$N" train --set "$D" --out "$O/more" --from "$O/net/ink2d.net" --axial 1 --strip 7 --lr 0 --steps 1 --batch 2 --letters 0 --threads 2 >/dev/null 2>"$O/err" || cat "$O/err"
+  "$N" draw "$O/q0" 384 640 "$O/x1" --net "$O/more/ink2d.net" --set "$D" --style a:1,b:1 --steps 3 --seed 9 --batch 2 --threads 2 >/dev/null 2>"$O/err" || cat "$O/err"; ok "new branches leave an old net as it was" cmp "$O/w" "$O/x1"
+  "$N" train --set "$D" --out "$O/big" --from "$O/more/ink2d.net" --window 256x512 --shift 1.4 --weight 1 --steps 2 --batch 1 --letters 0 --threads 2 >/dev/null 2>"$O/err" || cat "$O/err"
+  for i in 3 4; do "$N" draw "$O/q0" 384 640 "$O/x$i" --net "$O/big/ink2d.net" --set "$D" --style a:1 --steps 3 --seed 9 --window 512x512 --threads 2 >/dev/null 2>"$O/err" || cat "$O/err"; done; ok "taught on a larger window, drawn on a larger one still" cmp "$O/x3" "$O/x4"
 else echo "ink2d: left out, NWC (a built nwc) is not given"; fi
 [ -n "${KEEP:-}" ] || rm -rf "$O"
 exit $bad

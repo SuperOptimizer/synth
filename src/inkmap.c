@@ -2,7 +2,7 @@
 
      inkmap unseam IN.u8 H W OUT.u8                                     a map's own hairline seams taken out
      inkmap open MAP.png PREFIX LAST.png OUT.u8                         the map with its closed ground as if never read
-     inkmap piece MAP.png DIR NAME HAND USE [--up 180] [--least S] [--loose 1] [--free PREFIX --last LAST.png]      a piece of a set for src/ink2d.c: NAME.u8, NAME.win; prints its line of pieces.tsv
+     inkmap piece MAP.png DIR NAME HAND USE [--up 180] [--least S] [--loose 1] [--mend 0] [--free PREFIX --last LAST.png]      a piece of a set for src/ink2d.c: NAME.u8, NAME.win; prints its line of pieces.tsv
      inkmap made MAP.png HOLES.u8 H W DIR NAME HAND USE                 a made map as a piece, with the holes of a real one: where nothing could be read is not what a judge is to look at
      inkmap place SET NAME NY NX OUTDIR                                the plainest 1024 x 1536 of a piece, as a piece; prints its size
      inkmap holes MAP.u8 REAL.u8                                        the holes of a real place in a map of the same size, in place
@@ -129,7 +129,8 @@ static int cmd_piece(void)
 {
     const char *f = AV[2], *dir = AV[3], *nm = AV[4], *fr = opt("--free", nullptr), *la = opt("--last", nullptr); const int loose = (int)optd("--loose", 0); const double least = optd("--least", .004);
     int64_t h, w, a, b; uint8_t *u = png_read(f, &w, &h); if (fr) { if (!la) die("--free needs --last", nullptr); free(png_read(la, &a, &b)), closed(u, h, w, f, fr, number(la), a); }
-    unseam(u, h, w); if (optd("--up", 0) > 0) turn(u, h * w);
+    if (optd("--mend", 1) > 0) unseam(u, h, w);
+    if (optd("--up", 0) > 0) turn(u, h * w);
     even(u, &h, &w); grid_t G = plain(u, h, w, loose ? 80 : 160, loose ? .3 : .55); int n; win *W = windows(u, h, w, G, least, loose ? .6 : .85, loose ? 32 : 64, &n); if (n < 12) return 0;
     int64_t y0 = h, y1 = 0, x0 = w, x1 = 0; double s = 0; for (int i = 0; i < n; i++) { if (W[i].y < y0) y0 = W[i].y; if (W[i].y > y1) y1 = W[i].y; if (W[i].x < x0) x0 = W[i].x; if (W[i].x > x1) x1 = W[i].x; s += W[i].s; }
 #define AT(v, n) ((v) < 0 ? 0 : (v) > (n) ? (n) : (v))

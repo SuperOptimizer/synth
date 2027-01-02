@@ -5,22 +5,22 @@ Greek text in, out the picture of its ink on a strip of papyrus, 18.724 um a pix
 
 ## Use
 
-    sh build.sh script ink2d
-    python tools/text/strip.py TEXT OUT --style NAME --net ink2d.net --set SET --letters data/text/hands [--seed N] [--verse 1] [--cols A,B] [--wear .. --grain .. --loose ..] [--height .. --gap .. --line .. --slant .. --pen .. --feet ..]
+    sh build.sh script strip inkmap ink2d
+    sh tools/text/strip.sh TEXT OUT --style NAME --net ink2d.net --set SET --letters data/text/hands [--seed N] [--verse 1] [--cols A,B] [--wear .. --grain .. --loose ..] [--height .. --gap .. --line .. --slant .. --pen .. --feet ..]
 
 writes `OUT.ink` (worn, as an ink map shows it), `OUT.pen` (the same strokes whole), `OUT.letters` (which letter stands where) and `OUT.txt`, as docs/interfaces.md has them for the next stage. TEXT is Greek in Unicode or Beta Code. `--style A:2,B:1` is a blend: measures in between, and the letters of both hands. `--letters` names the folder with scribes' letters; the table says which scribe writes for which style, and without the folder our own plain letters are used. `--plain 1`
-draws without a net. SCRIPT and INK2D name the two programs; run it from the repository's folder.
+draws without a net. `strip look` makes a picture of a strip, or of a piece of it, with the line in its margin that says it is made up. Everything is C and shell.
 
 ## The parts
 
 | | program | what it does |
 |---|---|---|
 | text and layout | `script lay` | Beta Code or Unicode to capitals as written at the time; columns, lines, margins after a table of measured hands (`data/text/hands.tsv`) |
-| letters | `data/text/letters.txt` | pen paths for every letter, two or three forms each, drawn by us; a hand bends them in its own lasting way, each single letter a little more. `tools/text/hands.py` traces letters of 142 scribes out of photographs of papyri (AL-PUB v2) in the same form |
+| letters | `data/text/letters.txt` | pen paths for every letter, two or three forms each, drawn by us; a hand bends them in its own lasting way, each single letter a little more. `data/text/hands`: letters of ten scribes, traced out of photographs of papyri (AL-PUB v2), in the same form |
 | strokes to ink | `ink2d` | a 2D diffusion net. Real ink maps are thinned to bare lines and the net learns to draw the real map back, given the lines, how strong the ink stands along them, and other places of the same scroll. Needs no reading of letters |
-| wear | `tools/text/strip.py` | which strokes are lost: patches from .5 mm to 2 cm, longer along the lines than across; the same seed with another wear has the same letters |
-| measures | `tools/text/measure.py`, `fit.py` | line distance, letter height, slant, stroke width and columns of a real scroll, without reading a letter; spacing and wear by drawing pages until they measure like the real map |
-| judges | `ink2d judge`, `ink2d reader`, `tools/text/readtest.py`, `judgeset.py` | a classifier of hands, a critic, a reader of letters |
+| wear | `strip wear` | which strokes are lost: patches from .5 mm to 2 cm, longer along the lines than across; the same seed with another wear has the same letters |
+| measures | `inkmap`, `tools/text/measure.sh`, `fit.sh` | line distance, letter height, slant, stroke width and columns of a real scroll, without reading a letter; spacing and wear by drawing pages until they measure like the real map |
+| judges | `ink2d judge`, `ink2d reader`, `strip score`, `tools/text/judgeset.sh` | a classifier of hands, a critic, a reader of letters |
 
 ## What style is, and how it is matched
 
@@ -33,7 +33,7 @@ and least, a sample for the net.
 **Letter height cannot be measured on our maps.** Strokes are broken there, and small letters with little lost look like tall ones with much lost; a search left to itself finds small ones and fits well. So the height is a rule, two fifths of the line distance: what 0172 has, the one scroll here whose
 letters are whole enough for a ruler.
 
-**Letter width, spacing, wear and how fine the wear is** are searched for together (`fit.py`): pages are drawn until eight measures agree with the real map's. Tried on two pages of ours whose dials were known, the pages found were alike within 4 and 5 %, but the dials not all the same: width 1.49
+**Letter width, spacing, wear and how fine the wear is** are searched for together (`fit.sh`): pages are drawn until eight measures agree with the real map's. Tried on two pages of ours whose dials were known, the pages found were alike within 4 and 5 %, but the dials not all the same: width 1.49
 for 1.45 and 1.16 for 1, gap .92 for .75 and .29 for .35, wear .06 for .25 and .33 for .45. Loose writing and lost ink look alike. So a fitted page looks like the scroll, but its wear is no measurement of how much ink a scroll has lost.
 
 **Letters** come from ten papyrus scribes, allotted by lot. They look much nearer to a real page than our plain ones, and they are not the scroll's own.
@@ -41,8 +41,8 @@ for 1.45 and 1.16 for 1, gap .92 for .75 and .29 for .35, wear .06 for .25 and .
 **What did not work, and is not used:**
 
 - *The scribes' own letters out of our maps.* A letter reader taught on papyrus photographs finds letters on our maps but is sure of too few: of 13 scrolls one gave two letter forms, one gave one, the rest none. So there is no net that is told letters instead of lines: nothing to teach it with.
-  The reader itself is good (98 of 100 letters right on hands it never saw); it is the maps that are too broken.
-- *The nearest papyrus hand by likeness* (`tools/text/like.py`). On pages of ours it never saw it finds the right one of 142 hands 94 times in 100. On real maps it fails: the nearest hand is hardly nearer than the middle one. Half a scroll finds its own other half first among 13 in 5 of 13 cases (by lot: 1).
+  The reader itself is good (98 of 100 letters right on hands it never saw); so the likeliest reason is that strokes on the maps are too broken.
+- *The nearest papyrus hand by likeness*. On pages of ours it never saw it finds the right one of 142 hands 94 times in 100. On real maps it fails: the nearest hand is hardly nearer than the middle one. Half a scroll finds its own other half first among 13 in 5 of 13 cases (by lot: 1).
 - *More drawing steps.* 48 instead of 16 change nothing.
 
 ## Marks, written before any number (1 January 2027)

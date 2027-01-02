@@ -27,6 +27,7 @@
 #include "nt.h"
 
 #define PI 3.14159265358979323846
+static int GH = 256, GW = 256;   /* the window that is drawn or taught at: rows, columns; a net's file says it. The sample's windows are always P x P */
 enum { P = 256, Q = P / 2, FOUR = 32, NL = 24, EMB = 16, LOW = P / 8, MAXR = 4, NDIAL = 4, MAXH = 256 };
 [[noreturn]] static void die(const char *a, const char *b) { fprintf(stderr, "ink2d: %s%s%s\n", a, b ? ": " : "", b ? b : ""); exit(1); }
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec + 1e-9 * (double)t.tv_nsec; }
@@ -162,7 +163,7 @@ static void thin(const uint8_t *u, int64_t h, int64_t w, int least, uint8_t *o)
 }
 
 /* ---- the net ---- */
-static struct { nt p[1024]; char nm[1024][24]; int n, k, W, R; int64_t count; uint64_t seed; } NP;
+static struct { nt p[1024]; char nm[1024][24]; int n, k, W, R, axial, strip; int64_t count; uint64_t seed; } NP;   /* axial, strip: the new branches of blocks.h at the two coarser levels */
 static nt par(const char *what, int rank, const int64_t *sh, double std)
 {
     if (NP.k < NP.n) return NP.p[NP.k++];
@@ -176,6 +177,7 @@ static nt par(const char *what, int rank, const int64_t *sh, double std)
     NP.count += n, NP.k++;
     return NP.p[NP.n++] = p;
 }
+#include "blocks.h"
 static nt conv(nt x, int64_t co, int k, int s, double gain)
 {
     const int64_t ci = nt_dim(x, 1), sh[4] = {co, ci, k, k};
@@ -198,8 +200,8 @@ static nt block(nt x, int64_t co, nt e)   /* e: what the whole patch is told, or
 }
 static nt tokens(nt x) { const int64_t B = nt_dim(x, 0), C = nt_dim(x, 1), S = nt_dim(x, 2) * nt_dim(x, 3); return nt_transpose(nt_reshape(x, 3, (int64_t[]){B, C, S}), 1, 2); }
 static nt heads(nt x, int64_t H) { const int64_t B = nt_dim(x, 0), S = nt_dim(x, 1), C = nt_dim(x, 2); return nt_transpose(nt_reshape(x, 4, (int64_t[]){B, S, H, C / H}), 1, 2); }
-/* every place of the patch looks at all others and, if there are any, at the sample's tokens t [B][S'][C'] */
-static nt attend(nt x, nt t)
+/* every place of 256 x 256 pixels looks at all others there and, if there are any, at the sample's tokens t [B][S'][C'] */
+static nt attend_(nt x, nt t)
 {
     const int64_t B = nt_dim(x, 0), C = nt_dim(x, 1), h = nt_dim(x, 2), w = nt_dim(x, 3), H = C / 32;
     nt pos = par("pos", 4, (int64_t[]){1, C, h, w}, .02), y = tokens(nt_add(norm(x), pos)), q = lin(y, C, 1), k = lin(y, C, 1), v = lin(y, C, 1);
@@ -213,8 +215,20 @@ static nt attend(nt x, nt t)
 static nt letters(nt id, nt uv)
 {
     const int64_t B = nt_dim(id, 0);
-    nt t = par("emb", 2, (int64_t[]){NL + 1, EMB}, .5), a = nt_arange(EMB), i = nt_add(nt_mul(nt_reshape(id, 4, (int64_t[]){B, 1, Q, Q}), nt_cast(nt_const(EMB), NT_I32)), nt_reshape(a, 4, (int64_t[]){1, EMB, 1, 1}));
-    return nt_concat(2, (nt[]){nt_gather(t, nt_expand(i, 4, (int64_t[]){B, EMB, Q, Q})), uv}, 1);
+    nt t = par("emb", 2, (int64_t[]){NL + 1, EMB}, .5), a = nt_arange(EMB), i = nt_add(nt_mul(nt_reshape(id, 4, (int64_t[]){B, 1, nt_dim(id, 1), nt_dim(id, 2)}), nt_cast(nt_const(EMB), NT_I32)), nt_reshape(a, 4, (int64_t[]){1, EMB, 1, 1}));
+    return nt_concat(2, (nt[]){nt_gather(t, nt_expand(i, 4, (int64_t[]){B, EMB, nt_dim(id, 1), nt_dim(id, 2)})), uv}, 1);
+}
+static nt attend(nt x, nt t)   /* a larger window in pieces of 256 x 256, each as a window by itself: what lies further apart meets in blocks.h's branches */
+{
+    const int64_t B = nt_dim(x, 0), H = nt_dim(x, 2), W = nt_dim(x, 3), h = H * P / GH, w = W * P / GW, n = H / h * (W / w);
+    if (n > 1 && t) { const int64_t S = nt_dim(t, 1), C = nt_dim(t, 2); t = nt_reshape(nt_expand(nt_reshape(t, 4, (int64_t[]){B, 1, S, C}), 4, (int64_t[]){B, n, S, C}), 3, (int64_t[]){B * n, S, C}); }
+    return bl_windows_back(attend_(bl_windows(x, h, w), t), H, W);
+}
+static nt more(nt h, int level)   /* what blocks.h adds after a block */
+{
+    const int c = 2 << level; if (level < 2) return h;
+    if (NP.axial) h = bl_axial(h, BL_2ROWS | BL_2COLS, (int[]){NP.axial / 10000 / c, NP.axial % 10000 / c});
+    return NP.strip ? bl_strip(h, NP.strip) : h;
 }
 typedef struct { nt x, ln, m, id, uv, sg, four, dial, r, rm, rid, ruv, rk; } in2;   /* x ln m [B][1][P][P]; sg [B][2][Q][Q]; four, dial [B][..]; r rm [B R][1][P][P]; rid [B R][Q][Q]; rk [B][1]: 1 a sample is given */
 static nt net(const in2 *i)
@@ -232,7 +246,7 @@ static nt net(const in2 *i)
     nt in = nt_concat(3, (nt[]){i->x, i->ln, i->m}, 1), sk[4], h = conv(nt_concat(3, (nt[]){nt_pixel_unshuffle(in, two), letters(i->id, i->uv), i->sg}, 1), W, 3, 1, 1);
     for (int k = 0; k < 4; k++) {
         if (k) h = conv(h, w[k], 3, 2, 1);
-        h = block(h, w[k], e), h = block(h, w[k], e);
+        h = block(h, w[k], e), h = more(block(h, w[k], e), k);
         if (k == 2) h = attend(h, t);
         if (k == 3) h = attend(h, nullptr);
         sk[k] = h;
@@ -241,7 +255,7 @@ static nt net(const in2 *i)
         h = conv(nt_upsample_nearest(h, two), w[k], 3, 1, 1);
         h = block(nt_concat(2, (nt[]){h, sk[k]}, 1), w[k], e);
         if (k == 2) h = attend(h, t);
-        h = block(h, w[k], e);
+        h = more(block(h, w[k], e), k);
     }
     h = nt_pixel_shuffle(conv(nt_silu(norm(h)), 64, 3, 1, 1), two);
     h = conv(nt_concat(2, (nt[]){h, in}, 1), 16, 3, 1, 1);
@@ -308,11 +322,12 @@ static warp warp_of(rng *r, double amt)
     return (warp){{c * sy, s * sx, -s * sy + c * sh, c * sx + s * sh}};   /* y' = a0 y + a1 x, x' = a2 y + a3 x */
 }
 /* a window through a warp: u (map, x scale; 0 where not read), m (1 where read), ln; id, uv at half size */
-static void cut(const piece *p, double cy, double cx, const warp *A, float *u, float *m, float *ln, int32_t *id, float *uv, double sure)
+static void cut(const piece *p, int H, int W, double cy, double cx, const warp *A, float *u, float *m, float *ln, int32_t *id, float *uv, double sure)
 {
-    for (int y = 0; y < P; y++) for (int x = 0; x < P; x++) {
-        const double oy = y + .5 - P / 2., ox = x + .5 - P / 2., sy = cy + A->a[0] * oy + A->a[1] * ox - .5, sx = cx + A->a[2] * oy + A->a[3] * ox - .5;
-        const int64_t iy = (int64_t)floor(sy), ix = (int64_t)floor(sx), i = (int64_t)y * P + x;
+    const int hh = H / 2, hw = W / 2, QQ = hh * hw;
+    for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
+        const double oy = y + .5 - H / 2., ox = x + .5 - W / 2., sy = cy + A->a[0] * oy + A->a[1] * ox - .5, sx = cx + A->a[2] * oy + A->a[3] * ox - .5;
+        const int64_t iy = (int64_t)floor(sy), ix = (int64_t)floor(sx), i = (int64_t)y * W + x;
         u[i] = 0, m[i] = 0;
         if (ln) ln[i] = 0;
         if (iy < 0 || ix < 0 || iy + 1 >= p->h || ix + 1 >= p->w) continue;
@@ -322,29 +337,29 @@ static void cut(const piece *p, double cy, double cx, const warp *A, float *u, f
         if (ln) ln[i] = (w[0] * b[0] + w[1] * b[1] + w[2] * b[p->w] + w[3] * b[p->w + 1]) / 255;
     }
     if (!id) return;
-    memset(id, 0, Q * Q * 4), memset(uv, 0, 2 * Q * Q * 4);
+    memset(id, 0, (size_t)QQ * 4), memset(uv, 0, (size_t)QQ * 8);
     if (sure > 1) return;
     const double det = A->a[0] * A->a[3] - A->a[1] * A->a[2], I[4] = {A->a[3] / det, -A->a[1] / det, -A->a[2] / det, A->a[0] / det};
     for (int k = 0; k < p->nl; k++) {
         const let *l = &p->l[k];
         if (l->sure < sure) continue;
         const double my = (l->y0 + l->y1) / 2 - cy, mx = (l->x0 + l->x1) / 2 - cx, hy = (l->y1 - l->y0) / 2, hx = (l->x1 - l->x0) / 2;
-        if (fabs(my) > P || fabs(mx) > P) continue;
-        const double oy = (I[0] * my + I[1] * mx + P / 2.) / 2, ox = (I[2] * my + I[3] * mx + P / 2.) / 2, ry = (fabs(I[0]) * hy + fabs(I[1]) * hx) / 2 + 1, rx = (fabs(I[2]) * hy + fabs(I[3]) * hx) / 2 + 1;
+        if (fabs(my) > H || fabs(mx) > W) continue;
+        const double oy = (I[0] * my + I[1] * mx + H / 2.) / 2, ox = (I[2] * my + I[3] * mx + W / 2.) / 2, ry = (fabs(I[0]) * hy + fabs(I[1]) * hx) / 2 + 1, rx = (fabs(I[2]) * hy + fabs(I[3]) * hx) / 2 + 1;
         for (int y = (int)floor(oy - ry); y <= (int)ceil(oy + ry); y++) for (int x = (int)floor(ox - rx); x <= (int)ceil(ox + rx); x++) {
-            if ((unsigned)y >= Q || (unsigned)x >= Q) continue;
-            const float a = (float)((y + .5 - oy) / ry), b = (float)((x + .5 - ox) / rx); const int i = y * Q + x;
-            if (fabsf(a) > 1 || fabsf(b) > 1 || (id[i] && uv[i] * uv[i] + uv[Q * Q + i] * uv[Q * Q + i] < a * a + b * b)) continue;   /* where boxes lie over one another: the nearer letter */
-            id[i] = l->c + 1, uv[i] = a, uv[Q * Q + i] = b;
+            if ((unsigned)y >= (unsigned)hh || (unsigned)x >= (unsigned)hw) continue;
+            const float a = (float)((y + .5 - oy) / ry), b = (float)((x + .5 - ox) / rx); const int i = y * hw + x;
+            if (fabsf(a) > 1 || fabsf(b) > 1 || (id[i] && uv[i] * uv[i] + uv[QQ + i] * uv[QQ + i] < a * a + b * b)) continue;   /* where boxes lie over one another: the nearer letter */
+            id[i] = l->c + 1, uv[i] = a, uv[QQ + i] = b;
         }
     }
 }
 /* how strong the ink stands along the lines, and how much is marked beside them, over about a millimetre: [2][Q][Q] */
 static void low_maps(const float *u, const float *m, const float *ln, float *sg)
 {
-    float s[LOW * LOW] = {0}, sw[LOW * LOW] = {0}, g[LOW * LOW] = {0}, gw[LOW * LOW] = {0}, k[9];
-    for (int y = 0; y < P; y++) for (int x = 0; x < P; x++) {
-        const int i = y * P + x, j = y / 8 * LOW + x / 8;
+    const int LH = GH / 8, LW = GW / 8, hh = GH / 2, hw = GW / 2; const size_t Z = (size_t)(LH * LW); float *s = calloc(7 * Z, 4), *sw = s + Z, *g = sw + Z, *gw = g + Z, *n = gw + Z, *d = n + Z, *o = d + Z, k[9]; if (!s) die("no memory", nullptr);
+    for (int y = 0; y < GH; y++) for (int x = 0; x < GW; x++) {
+        const int i = y * GW + x, j = y / 8 * LW + x / 8;
         if (m[i] <= 0) continue;
         if (ln[i] > .7f) s[j] += u[i], sw[j]++;
         else if (ln[i] <= 0) g[j] += u[i], gw[j]++;
@@ -352,11 +367,11 @@ static void low_maps(const float *u, const float *m, const float *ln, float *sg)
     for (int i = -4; i <= 4; i++) k[i + 4] = expf(-.5f * (float)(i * i) / 4);
     for (int q = 0; q < 2; q++) {
         const float *a = q ? g : s, *b = q ? gw : sw;
-        float n[LOW * LOW], d[LOW * LOW], o[LOW * LOW];
-        for (int y = 0; y < LOW; y++) for (int x = 0; x < LOW; x++) { float v = 0, w = 0; for (int t = -4; t <= 4; t++) if ((unsigned)(x + t) < LOW) v += k[t + 4] * a[y * LOW + x + t], w += k[t + 4] * b[y * LOW + x + t]; n[y * LOW + x] = v, d[y * LOW + x] = w; }
-        for (int x = 0; x < LOW; x++) for (int y = 0; y < LOW; y++) { float v = 0, w = 0; for (int t = -4; t <= 4; t++) if ((unsigned)(y + t) < LOW) v += k[t + 4] * n[(y + t) * LOW + x], w += k[t + 4] * d[(y + t) * LOW + x]; o[y * LOW + x] = (v + 3 * (q ? -.4f : 1.5f)) / (w + 3); }
-        for (int y = 0; y < Q; y++) for (int x = 0; x < Q; x++) sg[(q * Q + y) * Q + x] = o[y / 4 * LOW + x / 4];
+        for (int y = 0; y < LH; y++) for (int x = 0; x < LW; x++) { float v = 0, w = 0; for (int t = -4; t <= 4; t++) if ((unsigned)(x + t) < (unsigned)LW) v += k[t + 4] * a[y * LW + x + t], w += k[t + 4] * b[y * LW + x + t]; n[y * LW + x] = v, d[y * LW + x] = w; }
+        for (int x = 0; x < LW; x++) for (int y = 0; y < LH; y++) { float v = 0, w = 0; for (int t = -4; t <= 4; t++) if ((unsigned)(y + t) < (unsigned)LH) v += k[t + 4] * n[(y + t) * LW + x], w += k[t + 4] * d[(y + t) * LW + x]; o[y * LW + x] = (v + 3 * (q ? -.4f : 1.5f)) / (w + 3); }
+        for (int y = 0; y < hh; y++) for (int x = 0; x < hw; x++) sg[(q * hh + y) * hw + x] = o[y / 4 * LW + x / 4];
     }
+    free(s);
 }
 typedef struct { float *x, *m, *ln, *uv, *sg, *e, *dial, *r, *rm, *ruv, *rk; int32_t *id, *rid; int *hand; int64_t step; } batch;
 static struct { int B, R; double pl, pt, aug, sure; uint64_t seed; } TR;   /* pl, pt: the shares of patches that are told the lines, the letters */
@@ -364,7 +379,7 @@ static void sample(void *cx, int64_t i)
 {
     batch *b = cx;
     rng r = {mix(TR.seed ^ mix((uint64_t)b->step * 1000003u + (uint64_t)i + 1))};
-    const int R = TR.R, hand = pick_hand(&r), PP = P * P, QQ = Q * Q;
+    const int R = TR.R, hand = pick_hand(&r), PP = GH * GW, QQ = PP / 4, P2 = P * P, Q2 = Q * Q;
     int pi; double y, x;
     pick_win(&r, hand, -1, &pi, &y, &x);
     const warp A = warp_of(&r, TR.aug);
@@ -372,7 +387,7 @@ static void sample(void *cx, int64_t i)
     int lines = u1 < TR.pl, lets = DS.p[pi].nl && u2 < TR.pt;
     if (DS.p[pi].nl && lines && lets && ru(&r) < .6) lines = 0;
     float *X = b->x + i * PP, *M = b->m + i * PP, *L = b->ln + i * PP, *d = b->dial + i * NDIAL;
-    cut(&DS.p[pi], y, x, &A, X, M, L, b->id + i * QQ, b->uv + i * 2 * QQ, lets ? TR.sure : 2);
+    cut(&DS.p[pi], GH, GW, y, x, &A, X, M, L, b->id + i * QQ, b->uv + i * 2 * QQ, lets ? TR.sure : 2);
     low_maps(X, M, L, b->sg + i * 2 * QQ);
     const int s = ru(&r) < .5, g = ru(&r) < .5;
     if (!s) memset(b->sg + i * 2 * QQ, 0, (size_t)QQ * 4);
@@ -382,9 +397,9 @@ static void sample(void *cx, int64_t i)
     d[0] = (float)lines, d[1] = (float)lets, d[2] = (float)s, d[3] = (float)g;
     for (int q = 0; q < R; q++) {   /* the sample: other windows of the hand, at least 9.6 mm away */
         int pj; double y2, x2;
-        for (int t = 0; t < 20; t++) { pick_win(&r, hand, ru(&r) < .5 ? pi : -1, &pj, &y2, &x2); if (pj != pi || fabs(y2 - y) > 1.2 * P || fabs(x2 - x) > 1.2 * P) break; }
+        for (int t = 0; t < 20; t++) { pick_win(&r, hand, ru(&r) < .5 ? pi : -1, &pj, &y2, &x2); if (pj != pi || fabs(y2 - y) > GH / 2. + .7 * P || fabs(x2 - x) > GW / 2. + .7 * P) break; }
         const int64_t j = i * R + q;
-        cut(&DS.p[pj], y2, x2, &A, b->r + j * PP, b->rm + j * PP, nullptr, b->rid + j * QQ, b->ruv + j * 2 * QQ, lets ? TR.sure : 2);
+        cut(&DS.p[pj], P, P, y2, x2, &A, b->r + j * P2, b->rm + j * P2, nullptr, b->rid + j * Q2, b->ruv + j * 2 * Q2, lets ? TR.sure : 2);
     }
     b->rk[i] = ru(&r) < .9;
     b->hand[i] = hand;
@@ -394,12 +409,12 @@ static void sample(void *cx, int64_t i)
 static void *fill(void *a) { pfor(TR.B, sample, a); return nullptr; }
 static batch batch_new(void)
 {
-    const size_t B = (size_t)TR.B, R = (size_t)TR.R, n = B * P * P, q = B * Q * Q;
-    return (batch){nt_host_alloc(n * 4), nt_host_alloc(n * 4), nt_host_alloc(n * 4), nt_host_alloc(q * 8), nt_host_alloc(q * 8), nt_host_alloc(n * 4), xm(B * NDIAL * 4), nt_host_alloc(n * R * 4), nt_host_alloc(n * R * 4), nt_host_alloc(q * R * 8), xm(B * 4), nt_host_alloc(q * 4), nt_host_alloc(q * R * 4), xm(B * sizeof(int)), 0};
+    const size_t B = (size_t)TR.B, R = (size_t)TR.R, n = B * (size_t)GH * (size_t)GW, q = n / 4, n2 = B * P * P, q2 = B * Q * Q;
+    return (batch){nt_host_alloc(n * 4), nt_host_alloc(n * 4), nt_host_alloc(n * 4), nt_host_alloc(q * 8), nt_host_alloc(q * 8), nt_host_alloc(n * 4), xm(B * NDIAL * 4), nt_host_alloc(n2 * R * 4), nt_host_alloc(n2 * R * 4), nt_host_alloc(q2 * R * 8), xm(B * 4), nt_host_alloc(q * 4), nt_host_alloc(q2 * R * 4), xm(B * sizeof(int)), 0};
 }
 static in2 feed(const batch *b, int64_t B, int64_t R)   /* x is left to the caller */
 {
-    const int64_t s[4] = {B, 1, P, P}, s2[4] = {B, 2, Q, Q}, s3[3] = {B, Q, Q}, t[4] = {B * R, 1, P, P}, t2[4] = {B * R, 2, Q, Q}, t3[3] = {B * R, Q, Q};
+    const int64_t s[4] = {B, 1, GH, GW}, s2[4] = {B, 2, GH / 2, GW / 2}, s3[3] = {B, GH / 2, GW / 2}, t[4] = {B * R, 1, P, P}, t2[4] = {B * R, 2, Q, Q}, t3[3] = {B * R, Q, Q};
     return (in2){.ln = nt_input_ref(NT_F32, 4, s, b->ln), .m = nt_input_ref(NT_F32, 4, s, b->m), .id = nt_input_ref(NT_I32, 3, s3, b->id), .uv = nt_input_ref(NT_F32, 4, s2, b->uv), .sg = nt_input_ref(NT_F32, 4, s2, b->sg),
         .dial = nt_input(NT_F32, 2, (int64_t[]){B, NDIAL}, b->dial), .r = nt_input_ref(NT_F32, 4, t, b->r), .rm = nt_input_ref(NT_F32, 4, t, b->rm), .rid = nt_input_ref(NT_I32, 3, t3, b->rid), .ruv = nt_input_ref(NT_F32, 4, t2, b->ruv), .rk = nt_input(NT_F32, 2, (int64_t[]){B, 1}, b->rk)};
 }
@@ -411,30 +426,33 @@ static void net_save(const char *path, const char *kind, const nt *p, int64_t st
     snprintf(tmp, sizeof tmp, "%s.tmp", path);
     FILE *f = fopen(tmp, "wb");
     if (!f) die("cannot write", tmp);
-    fprintf(f, "%s 1\nwidth %d\nrefs %d\nstep %lld\n%s\n", kind, NP.W, NP.R, (long long)step, more);
+    fprintf(f, "%s 1\nwidth %d\nrefs %d\nstep %lld\n", kind, NP.W, NP.R, (long long)step); if (NP.axial || NP.strip || GH != P || GW != P) fprintf(f, "window %d %d\naxial %d\nstrip %d\n", GH, GW, NP.axial, NP.strip);
+    fprintf(f, "%s\n", more);   /* the numbers: the old net's first, then those of the new branches */
     int ok = 1;
-    for (int i = 0; i < NP.n; i++) { const size_t n = (size_t)nt_numel(p[i]); float *b = xm(n * 4); nt_param_get(p[i], b), ok &= fwrite(b, 4, n, f) == n, free(b); }
+    for (int q = 0; q < 2; q++) for (int i = 0; i < NP.n; i++) if (bl_new(NP.nm[i]) == q) { const size_t n = (size_t)nt_numel(p[i]); float *b = xm(n * 4); nt_param_get(p[i], b), ok &= fwrite(b, 4, n, f) == n, free(b); }
     ok &= !fclose(f), remove(path);
     if (!ok || rename(tmp, path)) die("cannot write", path);
 }
 static void build_params(void)
 {
-    const int64_t R = NP.R, a[4] = {1, 1, P, P}, c[4] = {1, 2, Q, Q}, d[3] = {1, Q, Q}, r[4] = {R, 1, P, P}, r2[4] = {R, 2, Q, Q}, r3[3] = {R, Q, Q};
+    const int64_t R = NP.R, a[4] = {1, 1, GH, GW}, c[4] = {1, 2, GH / 2, GW / 2}, d[3] = {1, GH / 2, GW / 2}, r[4] = {R, 1, P, P}, r2[4] = {R, 2, Q, Q}, r3[3] = {R, Q, Q};
     nt_step_begin();
     nt x = nt_full(NT_F32, 4, a, 0), y = nt_full(NT_F32, 4, r, 0);
     const in2 i = {x, x, x, nt_full(NT_I32, 3, d, 0), nt_full(NT_F32, 4, c, 0), nt_full(NT_F32, 4, c, 0), nt_full(NT_F32, 2, (int64_t[]){1, FOUR}, 0), nt_full(NT_F32, 2, (int64_t[]){1, NDIAL}, 0), y, y, nt_full(NT_I32, 3, r3, 0), nt_full(NT_F32, 4, r2, 0), nt_full(NT_F32, 2, (int64_t[]){1, 1}, 0)};
     (void)net(&i);
     nt_step_end();
 }
+static int HAS;   /* the file read last has the new branches */
 static FILE *net_head(const char *path, const char *kind)
 {
     FILE *f = fopen(path, "rb");
-    char l[512]; int v;
+    char l[512]; int v, w;
     if (!f || !fgets(l, sizeof l, f) || strncmp(l, kind, strlen(kind))) die("not a net of this kind", path);
-    while (fgets(l, sizeof l, f) && l[0] != '\n') { if (sscanf(l, "width %d", &v) == 1) NP.W = v; else if (sscanf(l, "refs %d", &v) == 1) NP.R = v; }
+    while (fgets(l, sizeof l, f) && l[0] != '\n') { if (sscanf(l, "width %d", &v) == 1) NP.W = v; else if (sscanf(l, "refs %d", &v) == 1) NP.R = v; else if (sscanf(l, "axial %d", &v) == 1) NP.axial = v; else if (sscanf(l, "strip %d", &v) == 1) NP.strip = v; else if (sscanf(l, "window %d %d", &v, &w) == 2) GH = v, GW = w; }
+    HAS = NP.axial || NP.strip;
     return f;
 }
-static void params_read(FILE *f, const char *path) { for (int i = 0; i < NP.n; i++) { const size_t n = (size_t)nt_numel(NP.p[i]); float *b = xm(n * 4); if (fread(b, 4, n, f) != n) die("short file", path); nt_param_set(NP.p[i], b), free(b); } fclose(f); }
+static void params_read(FILE *f, const char *path) { for (int q = 0; q <= HAS; q++) for (int i = 0; i < NP.n; i++) if (bl_new(NP.nm[i]) == q) { const size_t n = (size_t)nt_numel(NP.p[i]); float *b = xm(n * 4); if (fread(b, 4, n, f) != n) die("short file", path); nt_param_set(NP.p[i], b), free(b); } fclose(f); }
 
 /* ---- training ---- */
 static nt *EMA;
@@ -459,13 +477,22 @@ static nt step_end(nt loss, nt_opt *o, int64_t at, float *dec)   /* gradients he
     return G;
 }
 static double rate(int64_t at, int64_t steps, int64_t warm) { const double f = at < warm ? (double)(at + 1) / (double)warm : .5 + .5 * cos(PI * (double)(at - warm) / (double)(steps - warm + 1)); return f > .02 ? f : .02; }
+static void window_of(const char *s) { if (s && sscanf(s, "%dx%d", &GH, &GW) != 2) die("--window HIGHxWIDE", s); if (GH % P || GW % P || GH < P || GW < P) die("a window is made of pieces of 256 x 256", s); }
 static int cmd_train(void)
 {
     const char *out = opt("--out", nullptr), *set = opt("--set", nullptr);
     if (!out || !set) die("train needs --set and --out", nullptr);
     mkdir(out, 0755), qt_init(), set_load(set, 0);
     TR.B = (int)optd("--batch", 16), TR.R = (int)optd("--refs", 2), TR.seed = (uint64_t)optd("--seed", 1), TR.pl = optd("--lines", .9), TR.pt = optd("--letters", .7), TR.aug = optd("--aug", 1), TR.sure = optd("--sure", .5);
+    const char *from = opt("--from", nullptr), *win = opt("--window", nullptr); FILE *ff = nullptr;   /* --from: a net to go on from, with a fresh optimiser; branches it has not got begin at nothing */
     NP.W = (int)optd("--width", 64), NP.R = TR.R;
+    if (from) { ff = net_head(from, "ink2d"); if (NP.R != TR.R) die("--refs has to be as the net has it", from); }
+    window_of(win);
+    const int ax = (int)optd("--axial", NP.axial > 0), sl = (int)optd("--strip", NP.strip);
+    if (HAS && (ax != (NP.axial > 0) || sl != NP.strip)) die("the net has other branches", from);
+    NP.axial = ax ? GH * 10000 + GW : 0, NP.strip = sl;
+    const double shift = opt("--shift", nullptr) ? optd("--shift", 1) : 1; const int kind = (int)optd("--weight", 0);   /* see blocks.h: noise for a larger window, loss by noise */
+    if (optd("--vram", 0) > 0) nt_set_vram((int64_t)(optd("--vram", 0) * 1e9));
     if (TR.R < 1 || TR.R > MAXR) die("--refs 1 .. 4", nullptr);
     int nl = 0; double area = 0;
     for (int i = 0; i < DS.n; i++) nl += DS.p[i].nl, area += DS.p[i].nw;
@@ -474,9 +501,11 @@ static int cmd_train(void)
     const int64_t steps = (int64_t)optd("--steps", 1000), every = (int64_t)optd("--save", 1000), until = (int64_t)optd("--until", 0), B = TR.B, R = TR.R;
     const double lr = optd("--lr", 3e-4), stop = optd("--stop", 1e9) * 60, t0 = now();
     build_params();
-    printf("%.1f M parameters, batch %d of %d^2\n", (double)NP.count / 1e6, TR.B, P);
+    printf("%.1f M parameters, batch %d of %d x %d\n", (double)NP.count / 1e6, TR.B, GH, GW);
+    if (ff) params_read(ff, from);
     nt_opt o;
     nt_opt_init(&o, NT_ADAMW, NP.n, NP.p), o.beta2 = .99, o.wd = 1e-3, ema_new();
+    if (ff) for (int i = 0; i < NP.n; i++) { float *v = xm((size_t)nt_numel(NP.p[i]) * 4); nt_param_get(NP.p[i], v), nt_param_set(EMA[i], v), free(v); }   /* the mean goes on from the old net */
     char st[1200], nf[1200], lg[1200];
     snprintf(st, sizeof st, "%s/state.nwc", out), snprintf(nf, sizeof nf, "%s/ink2d.net", out), snprintf(lg, sizeof lg, "%s/loss.tsv", out);
     struct stat sb;
@@ -486,23 +515,23 @@ static int cmd_train(void)
     if (!L) die("cannot write", lg);
     batch b[2] = {batch_new(), batch_new()};
     float *four = xm((size_t)B * FOUR * 4), *cs = xm((size_t)B * 4), *sn = xm((size_t)B * 4), *per = xm((size_t)B * 4);
-    const int64_t s4[4] = {B, 1, P, P}, s1[4] = {B, 1, 1, 1};
+    const int64_t s4[4] = {B, 1, GH, GW}, s1[4] = {B, 1, 1, 1};
     double sum[4] = {0}, cnt[4] = {0}, tl = now(), wait = 0;
     b[at & 1].step = at, fill(&b[at & 1]);
     for (; at < steps; at++) {
         batch *q = &b[at & 1], *nx = &b[(at + 1) & 1];
         pthread_t th;
         nx->step = at + 1, pthread_create(&th, nullptr, fill, nx);
-        double ph[256];
-        for (int64_t i = 0; i < B; i++) { rng r = {mix(TR.seed * 77 + (uint64_t)at * 131 + 5)}; double u = ru(&r) + (double)i / (double)B; u -= floor(u), ph[i] = i & 1 ? atan(4 * tan(u * PI / 2)) : u * PI / 2, fourier(ph[i], four + i * FOUR), cs[i] = (float)cos(ph[i]), sn[i] = (float)sin(ph[i]); }
+        double ph[256]; float lw[256];
+        for (int64_t i = 0; i < B; i++) { rng r = {mix(TR.seed * 77 + (uint64_t)at * 131 + 5)}; double u = ru(&r) + (double)i / (double)B; u -= floor(u), ph[i] = i & 1 ? atan(4 * shift * tan(u * PI / 2)) : shift == 1 ? u * PI / 2 : bl_angle(u, shift), lw[i] = (float)bl_weight(ph[i], kind), fourier(ph[i], four + i * FOUR), cs[i] = (float)cos(ph[i]), sn[i] = (float)sin(ph[i]); }
         o.lr = lr * rate(at, steps, (int64_t)optd("--warm", 500));
         float l = 0, gn = 0, dec;
         nt_step_begin();
         in2 in = feed(q, B, R);
         nt x = nt_input_ref(NT_F32, 4, s4, q->x), e = nt_input_ref(NT_F32, 4, s4, q->e), a = nt_input(NT_F32, 4, s1, cs), s = nt_input(NT_F32, 4, s1, sn);
         in.x = nt_add(nt_mul(a, x), nt_mul(s, e)), in.four = nt_input(NT_F32, 2, (int64_t[]){B, FOUR}, four);
-        nt d = nt_square(nt_sub(net(&in), nt_sub(nt_mul(a, e), nt_mul(s, x)))), li = nt_div(nt_sum(nt_mul(d, in.m), 14, 0), nt_adds(nt_sum(in.m, 14, 0), 1)), loss = nt_mean_all(li);
-        nt G = step_end(loss, &o, at, &dec);
+        nt d = nt_square(nt_sub(net(&in), nt_sub(nt_mul(a, e), nt_mul(s, x)))), li = nt_div(nt_sum(nt_mul(d, in.m), 14, 0), nt_adds(nt_sum(in.m, 14, 0), 1)), loss = nt_mean_all(kind ? nt_mul(li, nt_input(NT_F32, 4, s1, lw)) : li);
+        nt G = step_end(loss, &o, ff ? at + 2000 : at, &dec);
         nt_out(loss, &l), nt_out(G, &gn), nt_out(li, per);
         nt_step_end();
         const double tw = now();
@@ -533,17 +562,18 @@ static void tile_in(void *c, int64_t i)
 {
     const stj *j = c;
     const batch *b = j->b;
-    for (int y = 0; y < P; y++) for (int x = 0; x < P; x++) {
-        int64_t sy = j->o[i][0] + y, sx = j->o[i][1] + x; const int64_t k = (i * P + y) * P + x;
+    const int HH = GH / 2, HW = GW / 2;
+    for (int y = 0; y < GH; y++) for (int x = 0; x < GW; x++) {
+        int64_t sy = j->o[i][0] + y, sx = j->o[i][1] + x; const int64_t k = (i * GH + y) * GW + x;
         sy = sy < 0 ? -1 - sy : sy >= j->h ? 2 * j->h - 1 - sy : sy, sx = sx < 0 ? -1 - sx : sx >= j->w ? 2 * j->w - 1 - sx : sx;   /* beyond the edge the picture goes on as in a mirror */
         sy = sy < 0 ? 0 : sy >= j->h ? j->h - 1 : sy, sx = sx < 0 ? 0 : sx >= j->w ? j->w - 1 : sx;
         const int64_t s = sy * j->w + sx;
         b->x[k] = j->x[s], b->ln[k] = j->ln ? j->ln[s] : 0, b->m[k] = 1;
     }
-    for (int y = 0; y < Q; y++) for (int x = 0; x < Q; x++) {
-        const int64_t sy = (j->o[i][0] + 2 * y) >> 1, sx = (j->o[i][1] + 2 * x) >> 1, hh = j->h / 2, hw = j->w / 2, k = (i * Q + y) * Q + x; const int in = sy >= 0 && sx >= 0 && sy < hh && sx < hw; const int64_t s = in ? sy * hw + sx : 0;
+    for (int y = 0; y < HH; y++) for (int x = 0; x < HW; x++) {
+        const int64_t sy = (j->o[i][0] + 2 * y) >> 1, sx = (j->o[i][1] + 2 * x) >> 1, hh = j->h / 2, hw = j->w / 2, k = (i * HH + y) * HW + x; const int in = sy >= 0 && sx >= 0 && sy < hh && sx < hw; const int64_t s = in ? sy * hw + sx : 0;
         b->id[k] = in && j->id ? j->id[s] : 0;
-        for (int q = 0; q < 2; q++) { const int64_t kk = ((i * 2 + q) * Q + y) * Q + x; b->uv[kk] = in && j->uv ? j->uv[q * hh * hw + s] : 0; const int64_t cy = sy < 0 ? 0 : sy >= hh ? hh - 1 : sy, cx = sx < 0 ? 0 : sx >= hw ? hw - 1 : sx; b->sg[kk] = j->sg[q] ? j->sg[q][cy * hw + cx] : 0; }
+        for (int q = 0; q < 2; q++) { const int64_t kk = ((i * 2 + q) * HH + y) * HW + x; b->uv[kk] = in && j->uv ? j->uv[q * hh * hw + s] : 0; const int64_t cy = sy < 0 ? 0 : sy >= hh ? hh - 1 : sy, cx = sx < 0 ? 0 : sx >= hw ? hw - 1 : sx; b->sg[kk] = j->sg[q] ? j->sg[q][cy * hw + cx] : 0; }
     }
 }
 typedef struct { const float *x; float *o; int64_t h, w; uint64_t s; int64_t oy, ox; } nsj;
@@ -575,23 +605,74 @@ static void let_maps(const char *path, int64_t h, int64_t w, int64_t oy, int64_t
     }
     fclose(f);
 }
+/* the net's answer j->v for a whole strip j->x at the angle p, on a lattice of its windows that `lat` draws */
+typedef struct { int64_t oy, ox; uint64_t seed; const want *st; int ns; double wt; float gs; batch b; float *y; int64_t (*o)[2]; } asker;
+enum { HALO = 32 };
+static asker ask_new(int64_t h, int64_t w, int64_t oy, int64_t ox, uint64_t seed, const want *st, int ns, double gs)
+{
+    asker a = {oy, ox, seed, st, ns, 0, (float)gs, batch_new(), nt_host_alloc((size_t)TR.B * (size_t)GH * (size_t)GW * 4), xm((size_t)((h / (GH - 2 * HALO) + 3) * (w / (GW - 2 * HALO) + 3) + TR.B) * 16)};
+    for (int i = 0; i < ns; i++) a.wt += st[i].w;
+    return a;
+}
+static void ask(const asker *K, stj *j, double p, uint64_t lat)
+{
+    const int64_t h = j->h, w = j->w, oy = K->oy, ox = K->ox, R = NP.R, B = TR.B, SH = GH - 2 * HALO, SW = GW - 2 * HALO; const batch b = K->b; int64_t (*o)[2] = K->o; const want *st = K->st; const int ns = K->ns; const double wt = K->wt; float four[FOUR * 256], *y = K->y; batch bb = b; j->b = &bb;
+    rng r = {lat};
+    /* the lattice belongs to the strip, not to this window of it: two windows that overlap are drawn alike but near their edges */
+    const int64_t zy = 2 * (int64_t)(ru(&r) * (double)(SH / 2)), zx = 2 * (int64_t)(ru(&r) * (double)(SW / 2)), ly = -((oy - zy) % SH + SH) % SH - HALO, lx = -((ox - zx) % SW + SW) % SW - HALO;
+    int64_t m = 0;
+    for (int64_t a = ly; a + HALO < h; a += SH) for (int64_t c = lx; c + HALO < w; c += SW) o[m][0] = a, o[m++][1] = c;
+    for (int64_t i = m; i < m + B; i++) memcpy(o[i], o[m - 1], sizeof *o);
+    for (int64_t i = 0; i < m; i += B) {
+        j->o = (const int64_t (*)[2])(o + i);
+        pfor(B, tile_in, j);
+        for (int64_t t = 0; t < B; t++) {
+            fourier(p, four + t * FOUR);
+            float *d = b.dial + t * NDIAL;
+            d[0] = j->ln != nullptr, d[1] = j->id != nullptr, d[2] = j->sg[0] != nullptr, d[3] = j->sg[1] != nullptr;
+            b.rk[t] = strcmp(st[0].nm, "any") != 0;
+            for (int64_t q = 0; q < R; q++) {   /* which windows: by the tile's place, so that a place keeps its sample from step to step as far as the lattice lets it */
+                rng s = {h3(K->seed + 5, (o[i + t][0] + oy + 64 * P) / (8 * P), (o[i + t][1] + ox + 64 * P) / (8 * P), q)};
+                double c = ru(&s) * wt; int z = 0, hd = 0, pj; double yy, xx;
+                while (z + 1 < ns && (c -= st[z].w) > 0) z++;
+                if (!b.rk[t]) { memset(b.r + (t * R + q) * P * P, 0, P * P * 4), memset(b.rm + (t * R + q) * P * P, 0, P * P * 4), memset(b.rid + (t * R + q) * Q * Q, 0, Q * Q * 4), memset(b.ruv + (t * R + q) * 2 * Q * Q, 0, 2 * Q * Q * 4); continue; }
+                while (hd < DS.nh && strcmp(DS.hand[hd], st[z].nm)) hd++;
+                if (hd == DS.nh) die("the set has no such hand", st[z].nm);
+                pick_win(&s, hd, -1, &pj, &yy, &xx);
+                const warp I = {{1, 0, 0, 1}};
+                cut(&DS.p[pj], P, P, yy, xx, &I, b.r + (t * R + q) * P * P, b.rm + (t * R + q) * P * P, nullptr, b.rid + (t * R + q) * Q * Q, b.ruv + (t * R + q) * 2 * Q * Q, j->id ? TR.sure : 2);
+            }
+        }
+        nt_step_begin();
+        in2 in = feed(&b, B, R);
+        in.x = nt_input_ref(NT_F32, 4, (int64_t[]){B, 1, GH, GW}, b.x), in.four = nt_input(NT_F32, 2, (int64_t[]){B, FOUR}, four);
+        nt v = net(&in);
+        if (K->gs != 1) { in2 iu = in; iu.rk = nt_full(NT_F32, 2, (int64_t[]){B, 1}, 0); nt u = net(&iu); v = nt_add(u, nt_mul(nt_sub(v, u), nt_input(NT_F32, 4, (int64_t[]){1, 1, 1, 1}, &K->gs))); }
+        nt_out(v, y);
+        nt_step_end();
+        for (int64_t t = 0; t < B && i + t < m; t++) for (int64_t a = HALO; a < GH - HALO; a++) {
+            const int64_t yy = o[i + t][0] + a;
+            if (yy < 0 || yy >= h) continue;
+            for (int64_t c = HALO; c < GW - HALO; c++) { const int64_t xx = o[i + t][1] + c; if (xx >= 0 && xx < w) j->v[yy * w + xx] = y[(t * GH + a) * GW + c]; }
+        }
+    }
+}
 static int cmd_draw(void)
 {
     if (AC < 6) die("draw LINES.ln|- NY NX OUT.u8 --net FILE --set DIR --style HAND", nullptr);
     const int64_t h = atoll(AV[3]), w = atoll(AV[4]), N = h * w, hh = h / 2, hw = w / 2;
     const char *nf = opt("--net", nullptr), *set = opt("--set", nullptr), *lf = opt("--letters", nullptr), *sf = opt("--strength", nullptr), *og = opt("--org", "0,0"), *tf = opt("--trace", nullptr);
     const uint64_t seed = strtoull(opt("--seed", "1"), nullptr, 10);
-    const int K = (int)optd("--steps", 16), halo = 32;
-    const int64_t B = (int64_t)optd("--batch", 8), S = P - 2 * halo;
+    const int K = (int)optd("--steps", 16);
     long long oy = 0, ox = 0;
     sscanf(og, "%lld,%lld", &oy, &ox);
     if (!nf || !set) die("draw needs --net and --set", nullptr);
     if (h < 2 || w < 2 || h % 2 || w % 2 || oy % 2 || ox % 2) die("NY, NX and --org have to be even", nullptr);
     FILE *f = net_head(nf, "ink2d");
-    build_params(), params_read(f, nf);
+    window_of(opt("--window", nullptr)), build_params(), params_read(f, nf);
+    const int64_t B = (int64_t)optd("--batch", GH * GW > 2 * P * P ? 1 : 8);
     set_load(set, 2);
     TR.B = (int)B, TR.R = NP.R, TR.sure = optd("--sure", .5);
-    const int64_t R = NP.R;
     want st[8]; const int ns = styles_of(opt("--style", "any"), st, 8);
     stj j = {.h = h, .w = w};
     if (strcmp(AV[2], "-")) { uint8_t *u = slurp(AV[2], (size_t)N); j.ln = xm((size_t)N * 4); for (int64_t i = 0; i < N; i++) j.ln[i] = (float)u[i] / 255; free(u); }
@@ -614,14 +695,8 @@ static int cmd_draw(void)
     if (!j.x0) die("no memory", nullptr);
     nsj nz = {nullptr, j.x, h, w, mix(seed + 9001), oy, ox};
     pfor(h, noise_row, &nz);
-    batch b = batch_new(); j.b = &b;
-    float *y = nt_host_alloc((size_t)(B * P * P) * 4), four[FOUR * 256];
-    int64_t (*o)[2] = xm((size_t)((h / S + 3) * (w / S + 3) + B) * sizeof *o);
-    j.o = (const int64_t (*)[2])o;
-    double wt = 0;
-    for (int i = 0; i < ns; i++) wt += st[i].w;
+    const asker ak = ask_new(h, w, oy, ox, seed, st, ns, optd("--guide", 1));
     /* the sample: windows of the hand drawn by lot, the same for a whole strip up to a slow change: each batch's tiles get their own, so that no two windows stand for the whole hand */
-    const float gs = (float)optd("--guide", 1);
     /* --loose: the lines are told only as long as the noise is at least S times the picture (tan p); below that the net goes on by the sample alone, and strokes bend, join and break as this hand's do. 0: told to the end */
     const double loose = optd("--loose", 0);
     float *const told = j.ln;
@@ -633,45 +708,7 @@ static int cmd_draw(void)
         j.ln = tan(p) >= loose ? told : nullptr;
         double G = 0;
         if (k > 1 && k + 1 < K) { const double pp = k == 1 ? PI / 2 : atan(2 * K * pow(.25 / K / K, (k - 2.) / (K - 2))), dl = log(tan(p) / tan(q1)), d0 = log(tan(pp) / tan(p)); G = dl / (2 * d0) * (cos(q1) - sin(q1) * cos(p) / sin(p)); }
-        rng r = {mix(seed * 31 + (uint64_t)k)};
-        /* the lattice belongs to the strip, not to this window of it: two windows that overlap are drawn alike but near their edges */
-        const int64_t zy = 2 * (int64_t)(ru(&r) * (double)(S / 2)), zx = 2 * (int64_t)(ru(&r) * (double)(S / 2)), ly = -((oy - zy) % S + S) % S - halo, lx = -((ox - zx) % S + S) % S - halo;
-        int64_t m = 0;
-        for (int64_t a = ly; a + halo < h; a += S) for (int64_t c = lx; c + halo < w; c += S) o[m][0] = a, o[m++][1] = c;
-        for (int64_t i = m; i < m + B; i++) memcpy(o[i], o[m - 1], sizeof *o);
-        for (int64_t i = 0; i < m; i += B) {
-            j.o = (const int64_t (*)[2])(o + i);
-            pfor(B, tile_in, &j);
-            for (int64_t t = 0; t < B; t++) {
-                fourier(p, four + t * FOUR);
-                float *d = b.dial + t * NDIAL;
-                d[0] = j.ln != nullptr, d[1] = j.id != nullptr, d[2] = j.sg[0] != nullptr, d[3] = j.sg[1] != nullptr;
-                b.rk[t] = strcmp(st[0].nm, "any") != 0;
-                for (int64_t q = 0; q < R; q++) {   /* which windows: by the tile's place, so that a place keeps its sample from step to step as far as the lattice lets it */
-                    rng s = {h3(seed + 5, (o[i + t][0] + oy + 64 * P) / (8 * P), (o[i + t][1] + ox + 64 * P) / (8 * P), q)};
-                    double c = ru(&s) * wt; int z = 0, hd = 0, pj; double yy, xx;
-                    while (z + 1 < ns && (c -= st[z].w) > 0) z++;
-                    if (!b.rk[t]) { memset(b.r + (t * R + q) * P * P, 0, P * P * 4), memset(b.rm + (t * R + q) * P * P, 0, P * P * 4), memset(b.rid + (t * R + q) * Q * Q, 0, Q * Q * 4), memset(b.ruv + (t * R + q) * 2 * Q * Q, 0, 2 * Q * Q * 4); continue; }
-                    while (hd < DS.nh && strcmp(DS.hand[hd], st[z].nm)) hd++;
-                    if (hd == DS.nh) die("the set has no such hand", st[z].nm);
-                    pick_win(&s, hd, -1, &pj, &yy, &xx);
-                    const warp I = {{1, 0, 0, 1}};
-                    cut(&DS.p[pj], yy, xx, &I, b.r + (t * R + q) * P * P, b.rm + (t * R + q) * P * P, nullptr, b.rid + (t * R + q) * Q * Q, b.ruv + (t * R + q) * 2 * Q * Q, j.id ? TR.sure : 2);
-                }
-            }
-            nt_step_begin();
-            in2 in = feed(&b, B, R);
-            in.x = nt_input_ref(NT_F32, 4, (int64_t[]){B, 1, P, P}, b.x), in.four = nt_input(NT_F32, 2, (int64_t[]){B, FOUR}, four);
-            nt v = net(&in);
-            if (gs != 1) { in2 iu = in; iu.rk = nt_full(NT_F32, 2, (int64_t[]){B, 1}, 0); nt u = net(&iu); v = nt_add(u, nt_mul(nt_sub(v, u), nt_input(NT_F32, 4, (int64_t[]){1, 1, 1, 1}, &gs))); }
-            nt_out(v, y);
-            nt_step_end();
-            for (int64_t t = 0; t < B && i + t < m; t++) for (int64_t a = halo; a < P - halo; a++) {
-                const int64_t yy = o[i + t][0] + a;
-                if (yy < 0 || yy >= h) continue;
-                for (int64_t c = halo; c < P - halo; c++) { const int64_t xx = o[i + t][1] + c; if (xx >= 0 && xx < w) j.v[yy * w + xx] = y[(t * P + a) * P + c]; }
-            }
-        }
+        ask(&ak, &j, p, mix(seed * 31 + (uint64_t)k));
         for (int64_t i = 0; i < N; i++) { const float pic = cp * j.x[i] - sp * j.v[i], nw = A * j.x[i] + C * j.v[i] + (float)G * (pic - j.x0[i]); j.x0[i] = pic, j.x[i] = nw; }
         if (tf) { char q[1200]; snprintf(q, sizeof q, "%s%02d.f32", tf, k), spit(q, j.x0, (size_t)N * 4); }
     }

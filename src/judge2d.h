@@ -20,7 +20,7 @@ static int ground_at(rng *r, float *g, float *gm)
     const warp A = {{ru(r) < .5 ? 1 : -1, 0, 0, ru(r) < .5 ? 1 : -1}};
     for (int t = 0; t < 12; t++) {
         const piece *q = &GD.p[(int)(ru(r) * GD.n)];
-        cut(q, P / 2 + ru(r) * (double)(q->h - P), P / 2 + ru(r) * (double)(q->w - P), &A, g, gm, nullptr, nullptr, nullptr, 2);
+        cut(q, P, P, P / 2 + ru(r) * (double)(q->h - P), P / 2 + ru(r) * (double)(q->w - P), &A, g, gm, nullptr, nullptr, nullptr, 2);
         int n = 0, k = 0;
         for (int i = 0; i < P * P; i++) n += gm[i] > 0, k += gm[i] > 0 && g[i] > x_of(.55f);
         if (n > P * P * 6 / 10 && k < n * (t < 8 ? .015 : .04)) return 1;
@@ -83,7 +83,7 @@ static void rsample(void *c, int64_t i)
     pick_win(&r, hand, -1, &pi, &y, &x);
     const warp A = warp_of(&r, TR.aug);
     float *X = b->x + i * P * P, *M = b->m + i * P * P;
-    cut(&DS.p[pi], y, x, &A, X, M, nullptr, nullptr, nullptr, 2);
+    cut(&DS.p[pi], P, P, y, x, &A, X, M, nullptr, nullptr, nullptr, 2);
     if (b->rough && ru(&r) > .1) roughen(X, M, &r);
     if (b->cls) targets(&DS.p[pi], y, x, &A, b->cls + i * LT * LT, b->reg + i * 4 * LT * LT, b->w + i * LT * LT);
     else b->w[i] = (float)hand;
@@ -183,7 +183,7 @@ static int judge_score(void)
         double sh[MAXH] = {0}, pr = 0; int own = -1;
         for (int c = 0; c < C; c++) if (!strcmp(cl[c], DS.hand[p->hand])) own = c;
         for (int k = 0; k < n; k += (int)B) {
-            for (int64_t j = 0; j < B; j++) { rng r = {mix((uint64_t)(k + j) * 77 + 5)}; int pi; double cy, cx; pick_win(&r, p->hand, i, &pi, &cy, &cx); const warp I = {{1, 0, 0, 1}}; cut(p, cy, cx, &I, x + j * P * P, m + j * P * P, nullptr, nullptr, nullptr, 2); }
+            for (int64_t j = 0; j < B; j++) { rng r = {mix((uint64_t)(k + j) * 77 + 5)}; int pi; double cy, cx; pick_win(&r, p->hand, i, &pi, &cy, &cx); const warp I = {{1, 0, 0, 1}}; cut(p, P, P, cy, cx, &I, x + j * P * P, m + j * P * P, nullptr, nullptr, nullptr, 2); }
             nt_step_begin();
             nt_out(nt_softmax(judge_net(nt_input_ref(NT_F32, 4, s4, x), nt_input_ref(NT_F32, 4, s4, m), C), 1), y);
             nt_step_end();

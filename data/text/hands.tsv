@@ -1,3 +1,14 @@
-# the measures of a hand, a line a style. Lengths in mm, slants in degrees. Until tools/text/measure.py has written the scrolls' own: by eye
-name	height	width	gap	line	col	cgap	rows	slant	lean	pen	contrast	nib	shape	wobble	bob	tilt	hand
-plain	2.0	1	.20	5.0	55	10	34	2	1.5	.34	.25	35	.035	.020	.05	0	11
+# the measures of a hand, a line a style. Lengths in mm, slants in degrees. `plain`: ours, by eye. The others: how ink maps of a scroll measure (tools/text/measure.sh, fit.sh); docs/text.md says what is measured, what is a rule (height) and what was drawn by lot (letters).
+# miss: how far, in %, a page so drawn is from the scroll's map over eight measures. not_measured: what stands for a measure the scroll does not give; line:half, every second line was found. 0172 judges our ink nets, 0139 and 0814 are kept from painters: to look at, not to make ground with that an ink net is taught on
+name	height	width	gap	line	col	cgap	rows	slant	lean	pen	contrast	nib	shape	wobble	bob	tilt	hand	feet	wear	grain	letters	miss	not_measured
+plain	2.0	1	.20	5.0	55	10	34	2	1.5	.34	.25	35	.035	.020	.05	0	11	0	0	.5	-	-	-
+0172	2.45	1.19	0.11	6.12	49	22	34	1.3	1.5	0.34	0.25	35	0.01	0.01	0.05	0	11	0	0.52	0.6	POxy.v0017.n2102	12	-
+0139	1.93	1.7	0.11	4.78	55	10	34	7.6	1.5	0.34	0.25	35	0.01	0.01	0.05	0	11	0	0.67	0.57	POxy.v0026.n2438	15	col
+0814	2.0	1.31	0.35	5.0	65	13	34	2.1	1.5	0.34	0.25	35	0.01	0.01	0.05	0	11	0	0.69	0.7	POxy.v0017.n2094	11	line
+0842	2.47	1.63	0.12	6.16	55	10	34	-0.6	1.5	0.34	0.25	35	0.01	0.01	0.05	0	11	0	0.74	0.93	POxy.v0034.n2695	17	col
+1585p	2.14	1.63	0.4	5.33	55	10	34	4.3	1.5	0.34	0.25	35	0.01	0.01	0.05	0	11	0	0.34	0.74	POxy.v0022.n2312	7	col
+0125	2.22	1.55	0.48	5.56	55	10	34	1.8	1.5	0.34	0.25	35	0.01	0.01	0.05	0	11	0	0.71	0.83	POxy.v0018.n2176	12	col
+0257	2.02	1.69	0.38	5.04	55	10	34	1.5	1.5	0.34	0.25	35	0.01	0.01	0.05	0	11	0	0.72	0.91	POxy.v0035.n2742	10	line:half,col
+0826	2.0	1.68	0.19	5.0	55	10	34	0.6	1.5	0.34	0.25	35	0.01	0.01	0.05	0	11	0	0.75	0.72	POxy.v0020.n2258	16	line,col
+1545	1.62	1.6	0.54	4.04	112	15	34	0.6	1.5	0.34	0.25	35	0.01	0.01	0.05	0	11	0	0.71	0.94	POxy.v0041.n2996	9	line:half
+1756p	2.41	1.67	0.64	6.02	55	10	34	0.2	1.5	0.34	0.25	35	0.01	0.01	0.05	0	11	0	0.74	0.96	POxy.v0018.n2181	20	col
