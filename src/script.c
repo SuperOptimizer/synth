@@ -2,6 +2,7 @@
 
      script lay TEXT OUTDIR [--style NAME[:W],NAME[:W].. --seed N --verse 0|1 --KEY V ..]      the text in columns: strip.txt, letters.tsv, strokes.f32
      script draw DIR OUT.u8 [--um 18.724 --org Y,X --n NY,NX --what ink|lines --threads N]     the strokes as a picture, any window of it: the same bytes whatever the window. Rows, columns; 0 none .. 255 ink
+     script tei EDITION.xml verse|prose OUTDIR                                                an edition of the Perseus library as texts: odyssey-BB.txt, or Diogenes Laertius 10 as epicurus.txt (tools/text/texts.sh)
      script say TEXT                                                                          the text as it will be written, and how it was read
 
    TEXT: Beta Code (mh=nin a)/eide qea/) or Unicode, told apart by themselves, a mixture too. A line of it is a verse, or a part of prose; an empty line ends a paragraph (a paragraphos is drawn under the line where it ends).
@@ -470,12 +471,46 @@ static int cmd_draw(void)
     printf("%lld %lld\n", (long long)d.ny, (long long)d.nx);
     return 0;
 }
+/* ---- texts out of the Perseus editions (TEI): what stands in <l n> or in a section, less notes, heads, page marks and the editor's brackets */
+static const char *attr(const char *t, const char *e, const char *k, char *o) { const size_t n = strlen(k); *o = 0; for (const char *p = t; p < e; p++) if (isspace((unsigned char)p[0]) && !strncmp(p + 1, k, n) && p[n + 1] == '=') { const char q = p[n + 2]; int i = 0; for (p += n + 3; p < e && *p != q && i < 60; p++) o[i++] = *p; o[i] = 0; return o; } return nullptr; }
+static int cmd_tei(void)
+{
+    const char *how = AV[3], *out = AV[4]; FILE *f = fopen(AV[2], "rb"), *o = nullptr; if (!f) die("cannot open", AV[2]);
+    char *t = nullptr; size_t n = 0, r = 0, c = 0; for (size_t g = 1; g;) { if (n + 1 >= r) t = grow(t, r = 2 * r + (1 << 20)); g = fread(t + n, 1, r - n - 1, f), n += g; }
+    t[n] = 0, fclose(f); const int prose = !strcmp(how, "prose"); char book[64] = "", *s = grow(nullptr, n + 1), a[64], p[1200], id[64] = ""; int skip = 0, in = 0, all = 0, divs = 0, at = 0, kind[64] = {0};
+    for (char *q = strstr(t, "<body"); q && *q;) {
+        if (*q != '<') {
+            static const char *const no[] = {"〈", "〉", "[", "]", "<", ">", "†", "*"}; size_t k = 1; int drop = skip || !in; if (!strncmp(q, "&amp;", 5)) k = 5, drop = 1; else if (*q == '&') { k = strcspn(q, ";") + 1, drop = 1; }
+            for (size_t i = 0; i < sizeof no / sizeof *no; i++) if (!strncmp(q, no[i], strlen(no[i]))) k = strlen(no[i]), drop = 1;
+            if (!drop) { if (isspace((unsigned char)*q)) { if (c && s[c - 1] != ' ') s[c++] = ' '; } else s[c++] = *q; }
+            q += k; continue;
+        }
+        if (!strncmp(q, "<!--", 4)) { q = strstr(q, "-->"); if (!q) break; q += 3; continue; }
+        char *e = strchr(q, '>'); if (!e) break;
+        const int shut = q[1] == '/', lone = e[-1] == '/' || q[1] == '?'; const char *g = q + 1 + shut; const size_t gl = strcspn(g, " \t\r\n/>"); q = e + 1;
+#define TAG(x) (gl == strlen(x) && !strncmp(g, x, gl))
+        if (TAG("note") || TAG("bibl") || TAG("head")) { if (!lone) skip += shut ? -1 : 1; continue; }
+        if (lone) continue;
+        int end = 0;
+        if (TAG("div")) {
+            if (!shut) { if (divs == 64) die("too deep", AV[2]); attr(g, e, "subtype", a), kind[divs++] = !strcasecmp(a, "book") ? 1 : !strcmp(a, "section") ? 2 : 0; if (kind[divs - 1] == 1) attr(g, e, "n", book); if (kind[divs - 1] == 2 && prose && !strcmp(book, "10")) in = 1, c = 0, attr(g, e, "n", id); }
+            else { if (!divs--) die("a broken edition", AV[2]); end = kind[divs] == 2 && in; if (kind[divs] == 1) { if (o) fclose(o); o = nullptr, *book = 0; } }
+        } else if (TAG("l") && !prose) { if (!shut) in = 1, c = 0, attr(g, e, "n", id); else end = in; }
+        if (!end) continue;
+        in = 0; while (c && s[c - 1] == ' ') c--; s[c] = 0; if (!c || !*book) continue;
+        if (!o) { snprintf(p, sizeof p, prose ? "%s/epicurus.txt" : "%s/odyssey-%02d.txt", out, atoi(book)); if (!(o = fopen(p, "wb"))) die("cannot open", p); at = 0; }
+        fprintf(o, "%s%s.%s\t%s\n", prose && at++ ? "\n" : "", book, id, s), all++;
+    }
+    if (o) fclose(o);
+    printf("%d %s\n", all, prose ? "sections of prose" : "verses"); return !all;
+}
 int main(int argc, char **argv)
 {
     AC = argc, AV = argv;
     if (argc < 3) die("lay TEXT OUTDIR | draw DIR OUT.u8 | say TEXT (see the head of src/script.c)", nullptr);
     if (!strcmp(argv[1], "lay")) return cmd_lay();
     if (!strcmp(argv[1], "draw")) return cmd_draw();
+    if (!strcmp(argv[1], "tei")) { if (argc < 5) die("tei EDITION.xml verse|prose OUTDIR", nullptr); return cmd_tei(); }
     if (strcmp(argv[1], "say")) die("no such word", argv[1]);
     text_load(argv[2]);
     for (int i = 0; i < NTX; i++) printf("%s", TX[i].c >= 0 ? GREEK[TX[i].c] : TX[i].c == SPACE ? " " : TX[i].c == STOP ? " · " : TX[i].c == END ? "\n" : "\n\n");

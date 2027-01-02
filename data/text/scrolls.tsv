@@ -1,4 +1,4 @@
-# the scrolls whose ink maps tools/text/prep.py takes; its head says what the columns mean. 0139 and 0814 are kept from every painter (here they test on hands never learnt from), 0172 judges ink nets: samples only
+# the scrolls whose ink maps tools/text/prep.sh takes; its head says what the columns mean. 0139 and 0814 are kept from every painter (here they test on hands never learnt from), 0172 judges ink nets: samples only
 # scroll	use	up	judge	pieces	least
 0125	learn	0	008	-	.004
 0211	learn	0	-	-	.004

@@ -11,8 +11,8 @@ One file type for scrolls, `NAME.scr` (`include/scroll.h`), and one for boxes. C
     rollvol ROLL.scr OUT LIST [--name N]                                     boxes drawn side by side as the winding net reads a scroll: one picture, one winding volume, the middle line; `rollvol grid ROLL.scr UM SIDE` names the boxes that cover a roll
     script lay|draw|say                                                     Greek text to the strokes of a made-up papyrus strip (docs/text.md)
     ink2d  train|draw|judge|reader ..                                       pen strokes to ink as our ink maps show it; judges of made ink (docs/text.md)
-    python tools/text/strip.py TEXT OUT --style NAME ..                      from a text to OUT.ink, OUT.pen, OUT.letters, OUT.txt (below, "From a text to a scroll")
-    python tools/text/measure.py, fit.py ..                                  how a real scroll is written, without reading it, and the dials that write like it
+    sh tools/text/strip.sh TEXT OUT --style NAME ..                          from a text to OUT.ink, OUT.pen, OUT.letters, OUT.txt (below, "From a text to a scroll")
+    sh tools/text/measure.sh, fit.sh ..                                      how a real scroll is written, without reading it, and the dials that write like it
     rollink STRIP ROLL.scr LIST [--depth UM]                                 a strip of ink laid on a roll's written face: ink.u8 beside the labels (below, "From a text to a scroll")
     rollink .. --into GREYS                                                  besides, the ink laid into the boxes' pictures, without a net: PICTURE.ink/ct.u8
     python tools/rollflat.py cut|check ROLL.scr LIST ..                      a made roll unrolled by its own surface: the flat windows that ink nets read, out of a crushed roll's picture; or the labels asked at the same places
@@ -81,7 +81,7 @@ What the renderer makes of this where it leaves room:
 
 The stages of docs/next.md. What stage 1 writes is settled with the people who write it; this is what stages 2 to 4 read.
 
-**An ink strip** is NAME.ink, NAME.pen and NAME.txt (and NAME.letters, which no later stage needs). `tools/text/strip.py` writes all four (docs/text.md):
+**An ink strip** is NAME.ink, NAME.pen and NAME.txt (and NAME.letters, which no later stage needs). `tools/text/strip.sh` writes all four (docs/text.md):
 
 | file | type | |
 |---|---|---|

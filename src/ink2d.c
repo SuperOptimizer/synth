@@ -5,7 +5,7 @@
      ink2d draw LINES.ln|- NY NX OUT.u8 --net FILE --set DIR --style HAND[:W],HAND[:W].. [--seed N --steps 16 --letters FILE.let --strength FILE.u8 --ground V --org Y,X --loose S]
      ink2d judge train|score .., ink2d reader train|read ..      src/judge2d.h: a classifier of hands, a critic, a reader of letters
 
-   Maps are u8 at 37.448 um a pixel: 0 not read, else 1 + 254 p. A set is a folder (tools/text/prep.py): pieces.tsv (NAME HAND NY NX USE), and for each piece NAME.u8, NAME.ln (bare lines, blurred by a pixel), NAME.win (windows worth learning
+   Maps are u8 at 37.448 um a pixel: 0 not read, else 1 + 254 p. A set is a folder (tools/text/prep.sh): pieces.tsv (NAME HAND NY NX USE), and for each piece NAME.u8, NAME.ln (bare lines, blurred by a pixel), NAME.win (windows worth learning
    from: y x weight, upper left corner of 256 x 256), NAME.let if its letters are known (class y0 x0 y1 x1 sure).
    The net learns p(map | what stands there, sample of the hand). What stands there: the bare lines of the real map, or which letter stands in which box, or both, or nothing; drawn by lot for each patch.
    The sample: two other windows of the same hand, seen by an encoder; the net attends to its tokens, so it can copy the shape of a letter as well as the grain. Target and sample are stretched, slanted and turned alike, so that there are more

@@ -6,9 +6,9 @@ Greek text in, out the picture of its ink on a strip of papyrus, 18.724 um a pix
 ## Use
 
     sh build.sh script ink2d
-    python tools/text/strip.py TEXT OUT --style NAME --net ink2d.net --set SET [--seed N] [--verse 1] [--wear W] [--cols A,B] [--height .. --gap .. --line .. --slant .. --pen .. --feet ..]
+    python tools/text/strip.py TEXT OUT --style NAME --net ink2d.net --set SET --letters data/text/hands [--seed N] [--verse 1] [--cols A,B] [--wear .. --grain .. --loose ..] [--height .. --gap .. --line .. --slant .. --pen .. --feet ..]
 
-writes `OUT.ink` (worn, as an ink map shows it), `OUT.pen` (the same strokes whole), `OUT.letters` (which letter stands where) and `OUT.txt`, as docs/interfaces.md has them for the next stage. TEXT is Greek in Unicode or Beta Code. `--style A:2,B:1` is a blend. `--plain 1`
+writes `OUT.ink` (worn, as an ink map shows it), `OUT.pen` (the same strokes whole), `OUT.letters` (which letter stands where) and `OUT.txt`, as docs/interfaces.md has them for the next stage. TEXT is Greek in Unicode or Beta Code. `--style A:2,B:1` is a blend: measures in between, and the letters of both hands. `--letters` names the folder with scribes' letters; the table says which scribe writes for which style, and without the folder our own plain letters are used. `--plain 1`
 draws without a net. SCRIPT and INK2D name the two programs; run it from the repository's folder.
 
 ## The parts
@@ -27,19 +27,23 @@ draws without a net. SCRIPT and INK2D name the two programs; run it from the rep
 All our ink maps were made by the same ink nets, so their grain is nearly the same in every scroll. What differs from scroll to scroll is the size and shape of letters, their spacing, the distance of lines, and how much is lost. So a style is a line of measures, a set of letters, and, last
 and least, a sample for the net.
 
-**Measures** are checked on pages of our own with known measures (tests/text.sh): lines come back within .02 mm, slant within 3 degrees, columns and gaps of prose within 2 mm. Letter height reads .5 mm too large on drawn pages, always, and is corrected for that. A line distance counts
-only where two ways of finding it agree. Four scrolls gave some 10 mm with letters under 2 mm high; that is taken for every second line and halved, which is an assumption (`line:half` in the table).
+**Measures** are checked on pages of our own with known measures (tests/text.sh): lines come back within .02 mm, slant within 3 degrees, columns and gaps of prose within 2 mm. A line distance counts only where two ways of finding it agree. Line distance over the height of a line's hump is 2.3 to
+3.6 in six scrolls and 4.6 to 5.8 in five, with none between; those five are taken for every second line and halved, which is an assumption (`line:half` in the table).
 
-**Width, spacing, wear and how fine the wear is** are searched for together (`fit.py`): pages are drawn until six measures agree with the real map's. Tried on two pages of ours whose dials were known, the pages found are alike within 4 and 5 %, but the dials are not all the same: width 1.49 for 1.45 and 1.16 for 1, gap .92 for .75 and .29 for .35, wear .06 for .25 and .33 for .45. Loose writing and lost ink look
-alike. So a fitted page looks like the scroll, but its wear is not a measurement of how much
-ink a scroll has lost.
+**Letter height cannot be measured on our maps.** Strokes are broken there, and small letters with little lost look like tall ones with much lost; a search left to itself finds small ones and fits well. So the height is a rule, two fifths of the line distance: what 0172 has, the one scroll here whose
+letters are whole enough for a ruler.
+
+**Letter width, spacing, wear and how fine the wear is** are searched for together (`fit.py`): pages are drawn until eight measures agree with the real map's. Tried on two pages of ours whose dials were known, the pages found were alike within 4 and 5 %, but the dials not all the same: width 1.49
+for 1.45 and 1.16 for 1, gap .92 for .75 and .29 for .35, wear .06 for .25 and .33 for .45. Loose writing and lost ink look alike. So a fitted page looks like the scroll, but its wear is no measurement of how much ink a scroll has lost.
+
+**Letters** come from ten papyrus scribes, allotted by lot. They look much nearer to a real page than our plain ones, and they are not the scroll's own.
 
 **What did not work, and is not used:**
 
-- *The scribes' own letters out of our maps.* A letter reader taught on papyrus photographs finds letters on real maps but is sure of too few: of 13 scrolls one gave two letter forms, one gave one, the rest none. The sizes it reports are those it was taught with, not the scroll's. So there is no net
-  that is told letters instead of lines: nothing to teach it with.
-- *The nearest papyrus hand by likeness* (`tools/text/like.py`). On pages of ours it never saw it finds the right one of 142 hands 94 times in 100. On real maps it fails: the nearest hand is hardly nearer than the middle one. Half a scroll finds its own other half first among 13 in 5 of 13
-  cases (chance: 1), so something of the hand is there, but not enough to name one. Which letters a style writes with is therefore chosen, not measured.
+- *The scribes' own letters out of our maps.* A letter reader taught on papyrus photographs finds letters on our maps but is sure of too few: of 13 scrolls one gave two letter forms, one gave one, the rest none. So there is no net that is told letters instead of lines: nothing to teach it with.
+  The reader itself is good (98 of 100 letters right on hands it never saw); it is the maps that are too broken.
+- *The nearest papyrus hand by likeness* (`tools/text/like.py`). On pages of ours it never saw it finds the right one of 142 hands 94 times in 100. On real maps it fails: the nearest hand is hardly nearer than the middle one. Half a scroll finds its own other half first among 13 in 5 of 13 cases (by lot: 1).
+- *More drawing steps.* 48 instead of 16 change nothing.
 
 ## Marks, written before any number (1 January 2027)
 
