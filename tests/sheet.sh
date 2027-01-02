@@ -31,6 +31,10 @@ $M "$T/j1" "$T/m1.raw" --data "$T" --steps 4 --high 256 --wide 256 > "$T/make.lo
 "$B" - "$T/m1.raw" 5 > "$T/m1"; cat "$T/m1"; ok "ink of another window, no ink, another look, found noise, and a sheet from nothing are drawn"
 $M "$T/j1" "$T/m2.raw" --data "$T" --steps 4 --high 256 --wide 256 > /dev/null 2>&1; cmp "$T/m1.raw" "$T/m2.raw" || fail "the same job, other bytes"; ok "the same job gives the same bytes"
 if $S make "$T/run/sheet.net" "$T/win" "$T/x.raw" --data "$T" > /dev/null 2>&1 && [ -s "$T/x.raw" ]; then fail "a list that is no list of jobs was taken"; fi; ok "a list that is no list of jobs makes nothing"
+echo 'v@0 v@1+b@0 own 8 2:1 0 0 1' > "$T/j3"; $M "$T/j3" "$T/k.raw" --data "$T" --steps 4 --keep 6 > /dev/null 2>&1 || fail "keep"; echo 'v@0 v@1 own 8 2:1 0 0 1' > "$T/j4"; $M "$T/j4" "$T/k2.raw" --data "$T" --steps 4 --keep 6 > /dev/null 2>&1
+"$PY" tests/page_check.py keep "$T/k.raw" "$T/k2.raw" "$T/cut.raw" || fail "what was to stay has not stayed"; ok "with --keep only strokes and decoys are drawn anew, the rest is the scan to the last grain"
+echo 'v@0 v@1 own 8 2:1 0 0 1' > "$T/j5"; echo 'v@0 v@1 own 8 2:0 0 0 1' > "$T/j6"; echo 'v@0 v@1 own 8 2:0:2 0 0 1' > "$T/j7"; echo 'v@0 v@1 own 8 2:1:.5 0 0 1' > "$T/j8"; for i in 5 6 7 8; do $M "$T/j$i" "$T/d$i.raw" --data "$T" --steps 4 > /dev/null 2>&1 || fail "dials $i"; done
+"$PY" tests/page_check.py near "$T/d6.raw" "$T/d7.raw" "$T/d8.raw" || fail "three dials"; ok "three dials that say the same everywhere draw what two do, others do not"
 "$PY" tests/page_check.py strip "$T/strip"
 for t in "128 32 a" "384 32 b" "128 32 c"; do set -- $t; $S page "$T/run/sheet.net" "$T/strip" "$T/pg$3" --style one --guide 2 --steps 6 --tile $1 --over $2 --top 1 --left .5 --high 3.6 --wide 3.6 > /dev/null 2>&1 || fail "page"; done
 cmp "$T/pga.made.raw" "$T/pgc.made.raw" || fail "the same page, other bytes"; "$PY" tests/page_check.py same "$T/pga.made" "$T/pgb.made" "$T/strip" || fail "a page drawn in tiles is not the page drawn in one"; ok "a page drawn in tiles is the page drawn in one, without seams, and its ink is the strip's"

@@ -15,7 +15,7 @@ One file type for scrolls, `NAME.scr` (`include/scroll.h`), and one for boxes. C
     sh tools/text/measure.sh, fit.sh ..                                      how a real scroll is written, without reading it, and the dials that write like it
     rollink STRIP ROLL.scr LIST [--depth UM]                                 a strip of ink laid on a roll's written face: ink.u8 beside the labels (below, "From a text to a scroll")
     rollink .. --into GREYS                                                  besides, the ink laid into the boxes' pictures, without a net: PICTURE.ink/ct.u8
-    python tools/rollflat.py cut|check ROLL.scr LIST ..                      a made roll unrolled by its own surface: the flat windows that ink nets read, out of a crushed roll's picture; or the labels asked at the same places
+    python tools/rollflat.py cut|put|check ROLL.scr LIST ..                      a made roll unrolled by its own surface: the flat windows that ink nets read, out of a crushed roll's picture; `put`: what was changed in such windows (`sheet make --keep`) laid back into the roll's picture; `check`: the labels asked at the same places
     sheet  train|make|page|cut ..                                            made-up CT of flat sheets with ink where it is asked for (docs/sheet.md); `page`: a piece of an ink strip as one sheet of any size
     boxes  IN.scr DIR --n COUNT --um U --side VOXELS --seed N                where to render: lines for render --list, each box round a random place of the sheet
     paint  SIMPLEDIR OUTDIR --net FILE --style NAME [--seed N]               the look of real CT on a simple render; the seed is the scroll's own unless given
