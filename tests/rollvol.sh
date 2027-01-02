@@ -17,4 +17,7 @@ for hand in 1 -1; do
   "out/rollink$X" "$d/strip" "$d/S.scr" "$d/boxes.txt"
   "$PY" tests/rollink_check.py read "$d/strip" "$d/S.scr" "$d/boxes.txt" $hand
   "$PY" tools/rollflat.py check "$d/S.scr" "$d/boxes.txt" --strip "$d/strip" --of pen --win 128 --least .95
+  W=128x160; "$PY" tools/rollflat.py cut "$d/S.scr" "$d/boxes.txt" "$d/was.raw" --win $W --most 4; "$PY" tests/rollput_check.py change "$d/was.raw" "$d/made.raw" $W
+  "$PY" tools/rollflat.py put "$d/S.scr" "$d/boxes.txt" "$d/was.raw" "$d/made.raw" "$d/was.tsv" --win $W; awk '{ p = NF > 1 ? $2 : $1; print $1, p ".ink" }' "$d/boxes.txt" > "$d/inked.txt"
+  "$PY" tools/rollflat.py cut "$d/S.scr" "$d/inked.txt" "$d/back.raw" --win $W --most 4; "$PY" tests/rollput_check.py back "$d/was.raw" "$d/made.raw" "$d/back.raw" $W
 done
