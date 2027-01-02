@@ -29,6 +29,7 @@ throughout, so the labels are exact. There is no ink in here.
 | paint | trains, draws, moves no sheet in 12 of 12 crushed boxes | trained for minutes only; its pictures are still told from real ones at once |
 | critic | tells ours from real CT place by place, shows the worst places and scores versions: .89 now, .5 would be not at all | its guards not tested to the end; 2.4 um |
 | sheet | draws the CT of a flat sheet with ink where it is asked for; in training | its test (docs/sheet.md) has not been run |
+| text | Greek text, Unicode or Beta Code, to the ink of a strip in the look of ten scrolls, with a table of which letter stands where; any length, no joins to be found (docs/text.md). Made up, all of it | a critic tells it from real ink maps nearly always, and a classifier of scrolls takes it for the right one in a quarter of the places, real ones in six of ten |
 | rollvol, rollink | a roll as one picture and one winding volume, and a strip of ink laid on its written face, both checked on a perfect spiral | read back out of a crushed roll |
 | cube net | trains on these boxes, .17 s a step; writes the tiles max's unroller reads | no real training on crushed scrolls yet, so **nothing here has unwrapped anything real** |
 | slice net | | not begun |

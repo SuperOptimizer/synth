@@ -74,4 +74,6 @@ The old net sees 9.6 mm and decides each tile for itself. The new one sees 19 mm
 | N4 | S, R and J above, on pages made from a text | as above; and better than the old design's |
 | N5 | the lines let go of early (`--loose`), so that strokes may bend, join and break as the hand's do | no mark: R and T2 are given for each setting; letters must not be lost for a better R |
 
+**A change of the judges after the first numbers, said openly.** What gave drawn places away at once were not strokes but the unwrap's own seams and the crumbs beside its holes: jumps from one pixel to the next, on 4 to 18 of 100 pixels of our scrolls' maps and none on the two opened fragments. Without them the drawn maps are as rough as the real ones (mean square difference from the two neighbours .068 against .089, in 1/10,000; with them .068 against .69). Since 23:50 on 1 January `inkmap jumps` takes them out on both sides, real and drawn, in the same places, before any critic looks; the new net is taught without them too. The marks stay. Numbers from before and after are kept apart.
+
 What the deciding judge is, stands in docs/next.md: does such ground teach an ink net to see more in real scrolls.

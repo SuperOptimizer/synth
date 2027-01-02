@@ -11,6 +11,7 @@
      inkmap smaller SET OUTDIR K                                        a set K times smaller, for a critic that sees K times as wide
      inkmap hold SET                                                    does the writing hold together: how alike strength and breadth of the ink are 2.4 to 19 mm apart
      inkmap grain SET [HAND]                                            greys, and roughness 1 to 8 pixels off
+     inkmap jumps REAL.u8 H W MAP.u8.. [--jump .04]                     what the unwrap did and no ink: taken out of the maps
      inkmap measure NAME [--up 180] [--free PREFIX] MAP.png..           one line of measures; --head 1: the two lines above them. The MAPs end in -KKK.png and come in order, the scroll's last one last
 
    Closed ground (--free PREFIX): PREFIX.npy, u8, cells of 1.2 mm of the whole strip, 1 where it may be learnt from, PREFIX.cell the size of a cell in pixels; the rest of a map is as if it had not been read. A picture begins every 50 cm; the strip's own columns run from the core out.
@@ -392,9 +393,19 @@ static int cmd_grain(void)
     fclose(f); printf("greys"); for (int i = 0; i < 16; i++) printf(" %.4f", g[i] / gn); printf("\n"); for (int p = 0; p < 2; p++) { printf("%s", p ? "ground" : "all"); for (int q = 0; q < 2; q++) { printf(q ? "  across" : "  along"); for (int k = 0; k < 4; k++) printf(" %.3f", 1e4 * d[p][q][k] / n[p][q][k]); } printf("\n"); }
     return 0;
 }
+/* jumps from one pixel to the next that no ink makes: seams of the unwrap, crumbs beside holes. REAL.u8 H W MAP.u8..: where REAL has one (a pixel more than --jump off the mean of its two neighbours, .04), two pixels around it count as not read, in every MAP given (REAL too, if it is named). Prints the share of read pixels that went */
+static int cmd_jumps(void)
+{
+    const int64_t h = atoll(AV[3]), w = atoll(AV[4]); const int R = 2, t = (int)(optd("--jump", .04) * 508); uint8_t *u = slurp(AV[2], (size_t)(h * w)), *m = xm((size_t)(h * w)); int64_t n = 0, k = 0;
+    for (int64_t y = 1; y + 1 < h; y++) for (int64_t x = 1; x + 1 < w; x++) { const int64_t i = y * w + x; if (!u[i]) continue; int hit = 0; for (int q = 0; q < 2; q++) { const int64_t o = q ? w : 1; if (u[i - o] && u[i + o] && abs(2 * u[i] - u[i - o] - u[i + o]) > t) hit = 1; }
+        if (hit) for (int64_t a = y - R; a <= y + R; a++) for (int64_t b = x - R; b <= x + R; b++) if (a >= 0 && b >= 0 && a < h && b < w) m[a * w + b] = 1; }
+    for (int64_t i = 0; i < h * w; i++) n += u[i] > 0, k += u[i] && m[i];
+    for (int f = 5; f < AC && strncmp(AV[f], "--", 2); f++) { uint8_t *v = slurp(AV[f], (size_t)(h * w)); for (int64_t i = 0; i < h * w; i++) if (m[i]) v[i] = 0; spit(AV[f], v, (size_t)(h * w)), free(v); }
+    printf("%.4f\n", (double)k / fmax(1, (double)n)); return 0;
+}
 int main(int argc, char **argv)
 {
-    AC = argc, AV = argv; static const struct { const char *n; int least; int (*f)(void); } T[] = {{"unseam", 6, cmd_unseam}, {"open", 6, cmd_open}, {"piece", 7, cmd_piece}, {"made", 10, cmd_made}, {"place", 7, cmd_place}, {"holes", 4, cmd_holes}, {"side", 6, cmd_side}, {"aim", 5, cmd_aim}, {"measure", 4, cmd_measure}, {"smaller", 5, cmd_smaller}, {"hold", 3, cmd_hold}, {"grain", 3, cmd_grain}};
+    AC = argc, AV = argv; static const struct { const char *n; int least; int (*f)(void); } T[] = {{"unseam", 6, cmd_unseam}, {"open", 6, cmd_open}, {"piece", 7, cmd_piece}, {"made", 10, cmd_made}, {"place", 7, cmd_place}, {"holes", 4, cmd_holes}, {"side", 6, cmd_side}, {"aim", 5, cmd_aim}, {"measure", 4, cmd_measure}, {"smaller", 5, cmd_smaller}, {"hold", 3, cmd_hold}, {"grain", 3, cmd_grain}, {"jumps", 5, cmd_jumps}};
     for (size_t i = 0; argc > 1 && i < sizeof T / sizeof *T; i++) if (!strcmp(argv[1], T[i].n)) { if (argc < T[i].least) die("too few words for", argv[1]); return T[i].f(); }
     die("unseam | open | piece | made | place | holes | side | aim | measure (see the head of src/inkmap.c)", nullptr);
 }
