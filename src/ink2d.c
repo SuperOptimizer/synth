@@ -1,8 +1,8 @@
 /* ink2d.c: strokes, or letters, to the ink of a papyrus strip as ink maps of real scrolls show it, in the style of a sample (docs/text.md). A 2D diffusion net on nwc.
 
      ink2d thin IN.u8 NY NX OUT.ln [--least MM]                 a map's bare lines
-     ink2d train --set DIR --out DIR [--steps N --batch B --width W --refs 2 --lr X --save N --threads N --letters P --lines P --seed N --stop MIN --until STEP]
-     ink2d draw LINES.ln|- NY NX OUT.u8 --net FILE --set DIR --style HAND[:W],HAND[:W].. [--seed N --steps 16 --letters FILE.let --strength FILE.u8 --ground V --org Y,X --loose S]
+     ink2d train --set DIR --out DIR [--steps N --batch B --width W --refs 2 --lr X --save N --threads N --letters P --lines P --seed N --stop MIN --until STEP --from FILE --window HxW --axial 1 --strip LEN --shift S --weight KIND --vram GB]
+     ink2d draw LINES.ln|- NY NX OUT.u8 --net FILE --set DIR --style HAND[:W],HAND[:W].. [--seed N --steps 16 --letters FILE.let --strength FILE.u8 --ground V --org Y,X --loose S --churn C --least T --window HxW]
      ink2d judge train|score .., ink2d reader train|read ..      src/judge2d.h: a classifier of hands, a critic, a reader of letters
 
    Maps are u8 at 37.448 um a pixel: 0 not read, else 1 + 254 p. A set is a folder (tools/text/prep.sh): pieces.tsv (NAME HAND NY NX USE), and for each piece NAME.u8, NAME.ln (bare lines, blurred by a pixel), NAME.win (windows worth learning
@@ -657,6 +657,7 @@ static void ask(const asker *K, stj *j, double p, uint64_t lat)
         }
     }
 }
+static double angle_of(int s, int K, double least) { return s <= 0 ? PI / 2 : s >= K ? 0 : atan(2 * K * pow(least / 2 / K, K > 2 ? (s - 1.) / (K - 2) : .5)); }
 static int cmd_draw(void)
 {
     if (AC < 6) die("draw LINES.ln|- NY NX OUT.u8 --net FILE --set DIR --style HAND", nullptr);
@@ -700,16 +701,20 @@ static int cmd_draw(void)
     /* --loose: the lines are told only as long as the noise is at least S times the picture (tan p); below that the net goes on by the sample alone, and strokes bend, join and break as this hand's do. 0: told to the end */
     const double loose = optd("--loose", 0);
     float *const told = j.ln;
+    /* --churn C, 0 to 1: at every step this much of the noise is drawn anew; what the net smoothed away has a chance to come back. --least T: the smallest noise, as a share of the picture, that the net is asked about before the last step */
+    const double least = optd("--least", .5 / K), churn = optd("--churn", 0); float *fr = churn > 0 ? xm((size_t)N * 4) : nullptr;
     for (int k = 0; k < K; k++) {
         double ph[2];
-        for (int q = 0; q < 2; q++) { const int s = k + q; ph[q] = s == 0 ? PI / 2 : s == K ? 0 : atan(2 * K * pow(.25 / K / K, K > 2 ? (s - 1.) / (K - 2) : .5)); }
+        for (int q = 0; q < 2; q++) ph[q] = angle_of(k + q, K, least);
         const double p = ph[0], q1 = ph[1];
         const float cp = (float)cos(p), sp = (float)sin(p), A = (float)cos(p - q1), C = -(float)sin(p - q1);
         j.ln = tan(p) >= loose ? told : nullptr;
         double G = 0;
-        if (k > 1 && k + 1 < K) { const double pp = k == 1 ? PI / 2 : atan(2 * K * pow(.25 / K / K, (k - 2.) / (K - 2))), dl = log(tan(p) / tan(q1)), d0 = log(tan(pp) / tan(p)); G = dl / (2 * d0) * (cos(q1) - sin(q1) * cos(p) / sin(p)); }
+        if (k > 1 && k + 1 < K) { const double pp = angle_of(k - 1, K, least), dl = log(tan(p) / tan(q1)), d0 = log(tan(pp) / tan(p)); G = dl / (2 * d0) * (cos(q1) - sin(q1) * cos(p) / sin(p)); }
         ask(&ak, &j, p, mix(seed * 31 + (uint64_t)k));
-        for (int64_t i = 0; i < N; i++) { const float pic = cp * j.x[i] - sp * j.v[i], nw = A * j.x[i] + C * j.v[i] + (float)G * (pic - j.x0[i]); j.x0[i] = pic, j.x[i] = nw; }
+        if (fr && k + 1 < K) { nsj nf = {nullptr, fr, h, w, mix(seed + 9100 + (uint64_t)k), oy, ox}; pfor(h, noise_row, &nf); const float kp = (float)(sin(q1) * (sqrt(1 - churn * churn) - 1)), nw = (float)(sin(q1) * churn); for (int64_t i = 0; i < N; i++) fr[i] = kp * (sp * j.x[i] + cp * j.v[i]) + nw * fr[i]; }
+        else if (fr) memset(fr, 0, (size_t)N * 4);
+        for (int64_t i = 0; i < N; i++) { const float pic = cp * j.x[i] - sp * j.v[i], nw = A * j.x[i] + C * j.v[i] + (float)G * (pic - j.x0[i]); j.x0[i] = pic, j.x[i] = fr ? nw + fr[i] : nw; }
         if (tf) { char q[1200]; snprintf(q, sizeof q, "%s%02d.f32", tf, k), spit(q, j.x0, (size_t)N * 4); }
     }
     uint8_t *u = xm((size_t)N);

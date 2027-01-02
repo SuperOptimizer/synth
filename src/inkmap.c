@@ -10,6 +10,7 @@
      inkmap aim MEASURED.tsv SCROLL HISTORY [--first 14 --more 8 --share .4 --scribe NAME]      a hand's dials, by drawing pages: tools/text/fit.sh
      inkmap smaller SET OUTDIR K                                        a set K times smaller, for a critic that sees K times as wide
      inkmap hold SET                                                    does the writing hold together: how alike strength and breadth of the ink are 2.4 to 19 mm apart
+     inkmap grain SET [HAND]                                            greys, and roughness 1 to 8 pixels off
      inkmap measure NAME [--up 180] [--free PREFIX] MAP.png..           one line of measures; --head 1: the two lines above them. The MAPs end in -KKK.png and come in order, the scroll's last one last
 
    Closed ground (--free PREFIX): PREFIX.npy, u8, cells of 1.2 mm of the whole strip, 1 where it may be learnt from, PREFIX.cell the size of a cell in pixels; the rest of a map is as if it had not been read. A picture begins every 50 cm; the strip's own columns run from the core out.
@@ -378,9 +379,22 @@ static int cmd_hold(void)
     fclose(f); for (int q = 0; q < 2; q++) { printf("%s\tmean %.3f\tspread %.3f", q ? "breadth" : "strength", mean[q] / vn[q], sqrt(v[q] / vn[q])); for (int d = 0; d < 2; d++) for (int j = 0; j < NL; j++) printf("%s%.3f", j ? " " : d ? "\tacross " : "\talong ", c[q][d][j] / fmax(1, n[q][d][j]) / (v[q] / vn[q])); printf("\n"); }
     return 0;
 }
+/* what a critic may see at once: SET: shares of greys in 16 steps; then the mean square difference of a pixel from its second neighbours' mean (D2) 1, 2, 4, 8 pixels off, along and across, x 1e4, over everything read; the same away from the lines */
+static int cmd_grain(void)
+{
+    char a[1200], l[512], nm[64], hd[32], use[16]; long long h, w; double g[16] = {0}, gn = 0, d[2][2][4] = {0}, n[2][2][4] = {0};
+    snprintf(a, sizeof a, "%s/pieces.tsv", AV[2]); FILE *f = fopen(a, "rb"); if (!f) die("cannot open", a);
+    while (fgets(l, sizeof l, f)) if (*l != '#' && sscanf(l, "%63s %31s %lld %lld %15s", nm, hd, &h, &w, use) == 5 && (AC < 4 || !strcmp(hd, AV[3]))) {
+        snprintf(a, sizeof a, "%s/%s.u8", AV[2], nm); uint8_t *u = slurp(a, (size_t)(h * w)); snprintf(a, sizeof a, "%s/%s.ln", AV[2], nm); uint8_t *ln = slurp(a, (size_t)(h * w));
+        for (int64_t y = 8; y < h - 8; y++) for (int64_t x = 8; x < w - 8; x++) { const int64_t i = y * w + x; if (!u[i]) continue; g[(u[i] - 1) / 16]++, gn++; for (int q = 0; q < 2; q++) for (int k = 0; k < 4; k++) { const int64_t o = (q ? w : 1) * (1 << k); if (u[i - o] && u[i + o]) { const double e = (u[i] - .5 * (u[i - o] + u[i + o])) / 254; d[0][q][k] += e * e, n[0][q][k]++; if (!ln[i]) d[1][q][k] += e * e, n[1][q][k]++; } } }
+        free(u), free(ln);
+    }
+    fclose(f); printf("greys"); for (int i = 0; i < 16; i++) printf(" %.4f", g[i] / gn); printf("\n"); for (int p = 0; p < 2; p++) { printf("%s", p ? "ground" : "all"); for (int q = 0; q < 2; q++) { printf(q ? "  across" : "  along"); for (int k = 0; k < 4; k++) printf(" %.3f", 1e4 * d[p][q][k] / n[p][q][k]); } printf("\n"); }
+    return 0;
+}
 int main(int argc, char **argv)
 {
-    AC = argc, AV = argv; static const struct { const char *n; int least; int (*f)(void); } T[] = {{"unseam", 6, cmd_unseam}, {"open", 6, cmd_open}, {"piece", 7, cmd_piece}, {"made", 10, cmd_made}, {"place", 7, cmd_place}, {"holes", 4, cmd_holes}, {"side", 6, cmd_side}, {"aim", 5, cmd_aim}, {"measure", 4, cmd_measure}, {"smaller", 5, cmd_smaller}, {"hold", 3, cmd_hold}};
+    AC = argc, AV = argv; static const struct { const char *n; int least; int (*f)(void); } T[] = {{"unseam", 6, cmd_unseam}, {"open", 6, cmd_open}, {"piece", 7, cmd_piece}, {"made", 10, cmd_made}, {"place", 7, cmd_place}, {"holes", 4, cmd_holes}, {"side", 6, cmd_side}, {"aim", 5, cmd_aim}, {"measure", 4, cmd_measure}, {"smaller", 5, cmd_smaller}, {"hold", 3, cmd_hold}, {"grain", 3, cmd_grain}};
     for (size_t i = 0; argc > 1 && i < sizeof T / sizeof *T; i++) if (!strcmp(argv[1], T[i].n)) { if (argc < T[i].least) die("too few words for", argv[1]); return T[i].f(); }
     die("unseam | open | piece | made | place | holes | side | aim | measure (see the head of src/inkmap.c)", nullptr);
 }
