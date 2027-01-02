@@ -71,4 +71,5 @@ net fills strokes in, in tune with what stands round them, and the rest is the s
 
 **The choice for the first way** (written on 2 January 2027, 01:06 UTC, before a number of the test was looked at). The net after its 60,000 steps; ten kept-back pairs of the learning scrolls, 18 settings, four of them with the old ink at chance. By the rule: **noise 32, dials 8:2**. There V5 finds the asked ink at .988 (the same ink in its own real scan: .988), A's ink at .469, and its answer on the ink is as strong as on real ink (.488 and .488).
 Halfway through the training no setting had come near this (.906 and .464 at noise 16). At noise 16 with the same dials: .977 and .517.
+*(Found afterwards: for these pairs the net was told neither scroll nor scanner, a file with their names was missing. In the test it is told the scanner, and no scroll. Nothing was chosen anew for it.)*
 
