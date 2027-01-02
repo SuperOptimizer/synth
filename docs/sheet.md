@@ -50,6 +50,23 @@ All four at one step: the swap works on sheets of scrolls the net has not seen. 
 
 **What this test does not say:** whether made sheets help to find more ink in real scrolls. That is the deciding test of docs/next.md.
 
+## The second way: only strokes are drawn anew (written on 2 January 2027, 00:33 UTC, before any number of it)
+
+**Why.** Looks at kept-back windows show the first way's fault: at the noise that takes the old ink away, the long threads of the papyrus come back as short pieces. But only the strokes have to change. `sheet make --keep R` puts the scan back at every step everywhere but on the scan's own strokes, the asked ones and R pixels round them (R = 12, .11 mm); so the
+net fills strokes in, in tune with what stands round them, and the rest is the scan to the last grain. From nothing (all noise) is allowed then: what lay under the old stroke is gone by construction.
+
+**The trap, and decoys.** An ink net taught on such sheets could learn "redrawn ground is ink". So the strokes of a third window are redrawn as well and told blank, and so are A's own. The judge has one column more: *on decoys*, its map on decoys against ground of A that was left alone, neither inked nor asked.
+
+**The choice,** by the same rule as above, on the same ten pairs: noise 16, 32 and from nothing, each with 1, 2, 3, 4 and 6 (and for 16 and 32 also 4:2 and 6:2.5); among those whose *left of A* lies between .46 and .54 and whose *on decoys* lies there too.
+
+**The test:** the same 48 pairs, once; marks 1 to 4 as above, and
+
+5. **Redrawing alone is not ink:** *on decoys* between .45 and .55.
+
+**Which way the made ground of the deciding test is drawn:** the second, if it meets marks 2 and 5 and its *asked* is not more than .05 under the first way's; else the first. Settled here, before either is tested and before any ink net is taught.
+
+**How far threads run** (`sheetjudge.py threads`): the papyrus under the written face, less all that is wider than 6 pixels, its likeness with itself 16, 48 and 128 pixels on along the threads; given for both ways and the real scans beside the results. No mark.
+
 ## Results
 
 None yet.

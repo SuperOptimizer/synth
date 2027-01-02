@@ -2,14 +2,17 @@
 
      sheet train LIST --data DIR --out RUN
          [--steps N --batch 8 --win 256 --width 64 --lr 2e-4 --warm 1000 --save 1000 --threads 8 --stop MIN --noink .1 --hole .15 --noR .4 --smin 1.5 --smax 12 --probe 1000]
-     sheet make NET JOBS OUT --data DIR [--steps 24]      a line a job: CT INK STYLE FROM GUIDE S INVERT SEED; OUT: a piece after another, as `flat2d pack BANK H W` takes them: u8 [H][W][32], then u8 [5][H][W]
+     sheet make NET JOBS OUT --data DIR [--steps 24 --keep 0]      a line a job: CT INK STYLE FROM GUIDE S INVERT SEED; OUT: a piece after another, as `flat2d pack BANK H W` takes them: u8 [H][W][32], then u8 [5][H][W]
          CT      BANK@WINDOW, or - (nothing: the sheet is drawn from noise alone)
-         INK     BANK@WINDOW, or FILE@I (u8 [..][H][W], 1 + 254 p as the readers say it, so some .24 on blank ground; 0 unknown), self (the CT's own), none (the net is not told), blank (told that there is none)
+         INK     BANK@WINDOW, or FILE@I (u8 [..][H][W], 1 + 254 p as the readers say it, so some .24 on blank ground; 0 unknown), self (the CT's own), none (the net is not told), blank (told that there is none).
+                 BANK@WINDOW+BANK@WINDOW: the second one's strokes are decoys (see --keep)
          STYLE   SCROLL, SCROLL:SCANNER, any, or own (the CT's)
          FROM    how much noise the scan is taken to before it is taken away again: noise over picture, .25 .. 8; inf: all noise, the scan is then gone but for S; 0: the scan as it is, with the layers a made one has
          GUIDE   how strongly the ink is followed: 1 as learnt, 0 as if not told, over 1 stronger. G:X leads away from the scan's own ink besides, X strong: new strokes need a G of 2 to 4 to come out, old ones are gone with a smaller X; with too much of it they show as places less inked than blank papyrus
          S       the scan's shape is told, blurred by S voxels; 0: not told
          INVERT  1: the noise is not drawn but found, by turning the steps round with the CT's own ink; what is no ink stays nearer to the scan
+         --keep R    only strokes are drawn anew, with R pixels round them: the scan's own (they go), the asked ones, and the decoys, which are told blank. All other places stay the scan to the last grain. Without decoys a net taught on such sheets
+                     could learn that ink is where somebody has been drawing
      sheet page NET STRIP OUT --style S --guide G [--top MM --left MM --high MM --wide MM --steps 24 --seed 1 --tile 640 --over 128]    a piece of an ink strip (STRIP.ink, STRIP.txt: docs/interfaces.md) as one made sheet of any size, from noise alone.
          The net looks at a tile at a time; where tiles lie over one another their answers are blended at every step, and the lattice is moved from step to step, so that no seam is drawn. OUT.made.raw: one piece as `make` writes it, sides multiples of 128 pixels; OUT.made.txt
      sheet styles NET
@@ -779,11 +782,26 @@ static bank *opened(const char *dir, const char *nm)   /* a bank of --list, or a
     return b;
 }
 static bank *word(const char *dir, char *w, int64_t *i) { char *c = strrchr(w, '@'); if (!c) die("BANK@WINDOW is wanted", w); *c = 0, *i = atoll(c + 1); bank *b = opened(dir, w); if (*i < 0 || *i >= b->n) die("no such window in", w); return b; }
+static float *keep_of(const float *const *hint, const float *const *known, const uint8_t *decoy, int64_t H, int64_t W, int R)   /* 1: the scan stays; 0 on strokes and R pixels round them; some 6 pixels between */
+{
+    const int64_t A = H * W;
+    float *m = xm(4 * (size_t)A), *t = xm(4 * (size_t)A);
+    for (int64_t i = 0; i < A; i++) m[i] = (known[0][i] > 0 && hint[0][i] > -.2f) || (known[1][i] > 0 && hint[1][i] > -.2f) || (decoy && decoy[V3 * A + i] && decoy[V4 * A + i] && decoy[ST3 * A + i] && 2 * mean3(decoy, A, i) - 1 > -.2f);   /* p over .4: blank ground says .24 */
+    for (int pass = 0; pass < 2; pass++) {   /* as far as R along rows, then along columns */
+        const int64_t n = pass ? W : H, l = pass ? H : W, st = pass ? W : 1, sl = pass ? 1 : W;
+        for (int64_t a = 0; a < n; a++) { int64_t last = -1 - R; for (int64_t b = 0; b < l; b++) { if (m[a * sl + b * st] > 0) last = b; t[a * sl + b * st] = b - last <= R; } last = l + R; for (int64_t b = l - 1; b >= 0; b--) { if (m[a * sl + b * st] > 0) last = b; if (last - b <= R) t[a * sl + b * st] = 1; } }
+        float *e = m; m = t, t = e;
+    }
+    blur(m, 1, H, W, 3);
+    for (int64_t i = 0; i < A; i++) m[i] = 1 - fminf(1, fmaxf(0, m[i]));
+    free(t);
+    return m;
+}
 static int cmd_make(const char *nf, const char *jobs, const char *out)
 {
     net_load(nf, 1);
     const char *dir = opt("--data", ".");
-    const int KS = (int)optd("--steps", 24);
+    const int KS = (int)optd("--steps", 24), KEEP = (int)optd("--keep", 0);
     FILE *J = fopen(jobs, "r"), *O = fopen(out, "wb");
     char ct[512], ink[512], sty[200], from[32];
     double guide, off, S, T0 = now(), tn = 0; char gs[64];
@@ -795,6 +813,9 @@ static int cmd_make(const char *nf, const char *jobs, const char *out)
         piece p = {}, q = {};
         int64_t H = (int64_t)optd("--high", 640), W = (int64_t)optd("--wide", 640), wi = 0;
         bank *b = nullptr;
+        char inks[512], *plus; piece dec = {};
+        snprintf(inks, sizeof inks, "%s", ink);
+        if ((plus = strchr(ink, '+'))) *plus++ = 0;
         if (strcmp(ct, "-")) b = word(dir, ct, &wi), H = b->H, W = b->W, maps_of(b, wi, &p), layers_of(b, wi, &p);
         const int64_t A = H * W, N = A * LD, s5[5] = {1, 1, LD, H, W}, sf[5] = {1, 1, 1, H, W}, s1[5] = {1, 1, 1, 1, 1};
         TR.T = (int)H;
@@ -834,6 +855,9 @@ static int cmd_make(const char *nf, const char *jobs, const char *out)
         }
         if (S > 0) { if (!b) die("the shape of no scan", nullptr); float *a = xm(4 * (size_t)N); shape_of(&p, H, W, 0, 0, H, W, ia, ip, S, a); for (int64_t i = 0; i < N; i++) c[i] = x_of(a[i]); free(a); } else memset(c, 0, 4 * (size_t)N);
         const double big = 64, tmin = 1. / 64, t0 = !strcmp(from, "inf") ? INFINITY : atof(from);
+        float *kp = nullptr, *e0 = nullptr;
+        if (plus) { int64_t wd; bank *k = word(dir, plus, &wd); if (k->H != H || k->W != W) die("decoys of another size", inks); maps_of(k, wd, &dec); }
+        if (KEEP > 0 && b && t0 > 0) kp = keep_of((const float *const *)hint, (const float *const *)known, plus ? dec.m : nullptr, H, W, KEEP), e0 = xm(4 * (size_t)N);
         if (!b && !isinf(t0)) die("no scan: FROM has to be inf", nullptr);
         float *e = x, rp[2][NRP], zz[LD];
         rp_ct(S, 1, rp[1]), rp_ct(S, 0, rp[0]);
@@ -864,26 +888,30 @@ static int cmd_make(const char *nf, const char *jobs, const char *out)
                 for (int k = KS; k > 0; k--) { const double d = ph[k - 1] - ph[k], p0 = k == KS ? atan(tmin / 4) : ph[k]; ASK(0, p0, 1, 0, os, oc, cos(d), sin(d), 0); e = x, x = y, y = e; }
             } else {
                 noise(x, N, mix(seed + 9001));
+                if (kp) memcpy(e0, x, 4 * (size_t)N);
                 if (!isinf(t0)) { const float cp = (float)cos(ph[0]), sp = (float)sin(ph[0]); for (int64_t i = 0; i < N; i++) x[i] = cp * pic[i] + sp * x[i]; }
             }
+            if (kp && inv) { const double a = ph[0]; for (int64_t i = 0; i < N; i++) e0[i] = (float)((x[i] - cos(a) * pic[i]) / sin(a)); }   /* the noise that was found, as far as one angle tells it */
             memset(x0, 0, 4 * (size_t)N);
             for (int k = 0; k < KS; k++) {   /* second order, as in paint.c */
                 const double p0 = ph[k], q1 = ph[k + 1], from1 = isinf(t0) ? 1 : 0, dl = k && k + 1 < KS ? log(tan(p0) / tan(q1)) : 0, r2 = dl > 0 && k > from1 ? dl / (2 * log(tan(ph[k - 1]) / tan(p0))) : 0;
                 ASK(1, p0, told ? guide : 0, told && b && !isinf(t0) ? off : 0, ss, sc, cos(p0 - q1), -sin(p0 - q1), r2 * (cos(q1) - sin(q1) * cos(p0) / sin(p0)));
                 e = x0, x0 = y0, y0 = e, e = x, x = y, y = e;
+                if (kp) { const float cq = (float)cos(q1), sq = (float)sin(q1); for (int64_t i = 0; i < N; i++) { const float w = kp[i % A]; x[i] = w * (cq * pic[i] + sq * e0[i]) + (1 - w) * x[i], x0[i] = w * pic[i] + (1 - w) * x0[i]; } }   /* where the scan stays, it is put back at every step, with as much of its noise as the rest still has */
             }
         } else memcpy(x, pic, 4 * (size_t)N), air = ia, pap = ip;
         tn += now() - tt;
         for (int64_t i = 0; i < A; i++) {
-            for (int z = 0; z < LD; z++) { const double g = air + a_of(x[z * A + i]) * (pap - air); V[i * NL + L0 + z] = !have[z * A + i] ? 0 : t0 > 0 ? (uint8_t)(g < 1 ? 1 : g > 255 ? 255 : lrint(g)) : p.v[i * NL + L0 + z]; }
+            for (int z = 0; z < LD; z++) { const double g = air + a_of(x[z * A + i]) * (pap - air); V[i * NL + L0 + z] = !have[z * A + i] ? 0 : t0 > 0 && !(kp && kp[i] >= 1 && air == ia && pap == ip) ? (uint8_t)(g < 1 ? 1 : g > 255 ? 255 : lrint(g)) : p.v[i * NL + L0 + z]; }
             const int k = told && known[1][i] > 0, m = !b || p.m[MASK * A + i];
             for (int h = 0; h < 3; h++) M[h * A + i] = k && m ? (uint8_t)(1.5f + 127 * (hint[1][i] + 1)) : 0;   /* the maps of a made piece: the ink that was asked for */
             M[MASK * A + i] = m ? 2 : 0;
         }
         if (fwrite(V, NL, (size_t)A, O) != (size_t)A || fwrite(M, CH, (size_t)A, O) != (size_t)A) die("cannot write", out);
-        made++, fprintf(stderr, "sheet: %d: %s@%lld ink %s style %s from %s guide %s shape %g invert %d\n", made, ct, (long long)wi, ink, sty, from, gs, S, inv);
+        made++, fprintf(stderr, "sheet: %d: %s@%lld ink %s style %s from %s guide %s shape %g invert %d\n", made, ct, (long long)wi, inks, sty, from, gs, S, inv);
         nt_host_free(x), nt_host_free(y), nt_host_free(x0), nt_host_free(y0), nt_host_free(c), free(pic), free(have), free(V), free(M);
         for (int i = 0; i < 2; i++) nt_host_free(hint[i]), nt_host_free(known[i]);
+        free(kp), free(e0), free(dec.v), free(dec.m), free(dec.t), free(dec.c);
         free(p.v), free(p.m), free(p.t), free(p.c), free(q.v), free(q.m), free(q.t), free(q.c);
     }
     fclose(J);
