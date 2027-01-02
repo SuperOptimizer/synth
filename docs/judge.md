@@ -49,7 +49,7 @@ The windows that judges are scored on are those the painter's own training kept 
 | a blur of half a pixel | .80 or more |
 | everything narrower than 32 pixels with lost phases, the same spectrum | .80 or more |
 | one layer in the next one's place | .80 or more |
-| the mean profile of ink pasted on | reported; it is the ink judge's |
+| the mean profile of ink pasted on | reported; it is the ink judge's (came out .571 +- .013, in pairs .750: the simple judge hardly sees ink) |
 | for the map: half of a window real, half drawn, cut hard | patches over 1 mm from the cut, and from the window's edge, told apart as well as whole windows are, within .05 |
 
 A judge that misses a control is called blind for that fault, and no "not told apart" of it counts there.
@@ -74,4 +74,22 @@ Later, if a judge becomes a loss in the painter's training, another judge scores
 - *Sound places* (`--sound .1 --win 256`): many real windows hold gaps and torn edges, and that alone tells them apart. So the question is asked a second time only where both sides, real and made, are papyrus: at most a tenth of their cells without it.
 - *Equal greys* (`--match 1`): a third time with the made place given the real one's greys, layer by layer. The first form of this took the greys of the whole window and so put the air of a gap beside the place into the made papyrus; its numbers were thrown away before they went to anybody.
 - *In pairs:* of one place as it is and as it was drawn, how often does the made one score higher? This finds very small things: coding once more gives .61 in pairs, and real windows that went through `sheet make` against those that did not .74 (.59 unpaired). Those are the floors.
+
+**The chain was not the same on both sides** (1 January 2027, found at 23:16 CST on the lead's question). Real windows were coded twice (in the painter's bank, and again after `sheet make`), drawn ones once. All scores before this hour are of that kind and are asked again. Now a drawn bank is read as NAME+pack, coded once more, and a list that forgets it is refused. Written before the new numbers:
+- through `sheet make` against not through it but coded as often (`../data/X-val+pack`): .50 within .05;
+- coded three times on both sides, the last time on a grid moved by 5 pixels (`+off`): .50 within .05;
+- what still lies outside that is dropped from the fit, by name.
+
+**A number for long threads** (group `lines`, same hour, before it had seen a made window). The old ones looked at exactly the same row further on; real threads drift sideways. Now the profile across 48 pixels is sought again .5, 1, 2 and 4 mm on, at the best shift sideways, less what such a search finds beside it where nothing is shared; and ridges are followed step by step until they fade. Mark: threads along rows cut every 2 mm and moved by 8 to 24 pixels (`+cut:214`) must be found by this group alone at .80 or more. Threads along columns must then not show it more than the coding does.
+
+**What came of it** (1 January 2027, 23:27 CST; 12 to 16 windows a scroll, 14 scrolls):
+| control | unpaired | in pairs |
+|---|---|---|
+| through `sheet make` against not through it, both coded with the outer layers empty | .520 +- .026 | .571; every number of structure exactly .500, the same bytes: the rest is the noise put on the greys |
+| coded as real ones are (once whole, once with the outer layers empty) against coded as drawn ones are (twice with them empty) | .520 +- .024 | .526 |
+| the same, before likenesses and logarithms got noise too | .518 +- .021 | .542, but likeness between layers .988 |
+| a third coding on a moved grid, on one side against the old grid on the other | .620 +- .017 | .923: **the mark was missed, and the test was badly put**: on the same grid another coding changes next to nothing, on a moved one it does, so the two sides were not alike |
+| threads along rows cut every 2 mm | `lines` .681 +- .030, `strong` .641 +- .027, all .755 | .746, .786, .906 |
+
+So the earlier .59 was no change made by the painter's program: it empties the outer layers, and the coder answers to that. No number was dropped: likenesses get noise of .005, logarithms .01, some ten times what the coding moves them. The **mark for threads (.80 by `lines` alone) was missed**. `strong` (the strongest straight lines, slopes allowed, that one place in 10 and one in 100 reaches) was added after that, and it misses the mark as well: real windows differ much among themselves in their threads. Both see a cut thread, neither sees it in every window.
 

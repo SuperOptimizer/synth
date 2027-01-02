@@ -52,7 +52,7 @@ static double ru(rng *r) { r->s += 0x9e3779b97f4a7c15u; return (double)(mix(r->s
 static double rn(rng *r) { return sqrt(-2 * log(1 - ru(r))) * cos(2 * PI * ru(r)); }
 
 /* ---- banks ---- */
-typedef struct { char name[512]; int64_t H, W, n, ns, *av, *am; FILE *fv, *fm; pthread_mutex_t mu; } bank;
+typedef struct { char name[512]; int64_t H, W, n, ns, *av, *am; FILE *fv, *fm; pthread_mutex_t mu; int more; char chain[16]; } bank;   /* more: 1 coded once more when read (NAME+pack), 2 the same on another grid (NAME+off) */
 static FILE *op(const char *b, const char *e)
 {
     char p[1200];
@@ -65,6 +65,7 @@ static bank *bank_open(const char *dir, const char *nm)
 {
     bank *b = xz(sizeof *b);
     snprintf(b->name, sizeof b->name, "%s/%s", dir, nm);
+    { char *e = strrchr(b->name, '+'); if (e && !strcmp(e, "+pack")) b->more = 1, *e = 0; else if (e && !strcmp(e, "+off")) b->more = 2, *e = 0; else if (e && e[1] == 'c') snprintf(b->chain, sizeof b->chain, "%s", e + 2), *e = 0; }
     FILE *x = op(b->name, "idx");
     int64_t h[6];
     if (fread(h, 8, 6, x) != 6 || h[0] != MAGIC) die("not a bank", b->name);
@@ -80,6 +81,8 @@ static void take(bank *b, FILE *f, int64_t at, int64_t n, uint8_t *o)
     pthread_mutex_unlock(&b->mu);
     if (bad) die("cannot read", b->name);
 }
+/* Real windows have been coded twice (the painter's bank, then the pack after `sheet make`), drawn ones once. So a drawn bank is named NAME+pack, and a list that forgets it is refused */
+static void same_chain(const char *made) { if (*made == '+' || *made == '.' || !strncmp(made, "real", 4) || strstr(made, "+pack")) return; die("drawn windows are coded once, real ones twice: write NAME+pack for", made); }
 static uint8_t *maps_of(bank *b, int64_t i)   /* [CH][H][W] */
 {
     uint8_t *m = xm((size_t)(b->H * b->W * CH)), *t = xm(2 * CH * SQ * SQ), *q = xm(CH * SQ * SQ);
@@ -92,6 +95,7 @@ static uint8_t *maps_of(bank *b, int64_t i)   /* [CH][H][W] */
     free(t), free(q);
     return m;
 }
+static void recode(uint8_t *, int64_t, int64_t);
 static uint8_t *layers_of(bank *b, int64_t i)   /* [H][W][NL] */
 {
     uint8_t *v = xm((size_t)(b->H * b->W * NL)), *t = xm(VOLCOMP_ENCODE_BOUND), *c = xm(128 * 128 * 128);
@@ -107,6 +111,16 @@ static uint8_t *layers_of(bank *b, int64_t i)   /* [H][W][NL] */
         for (int64_t y = 0; y < SQ; y++) for (int64_t x = 0; x < SQ; x++) memcpy(v + ((y0 + y) * b->W + x0 + x) * NL, c + (y * 128 + x) * 128 + k % 4 * NL, NL);
     }
     free(t), free(c);
+    for (const char *k = b->chain; *k; k++) {   /* NAME+cfz: coded once with all layers, then once with the outer ones empty, as `sheet make` leaves them */
+        if (*k == 'z') for (int64_t i = 0; i < b->H * b->W; i++) memset(v + i * NL, 0, L0), memset(v + i * NL + L0 + LD, 0, NL - L0 - LD);
+        recode(v, b->H, b->W);
+    }
+    if (b->more == 1) recode(v, b->H, b->W);
+    if (b->more == 2) {   /* the window moved round by 5 pixels each way, coded, moved back */
+        const int64_t H = b->H, W = b->W; uint8_t *u = xm((size_t)(H * W * NL));
+        for (int way = 0; way < 2; way++) { for (int64_t y = 0; y < H; y++) for (int64_t x = 0; x < W; x++) { uint8_t *p = v + (y * W + x) * NL, *q = u + ((y + 5) % H * W + (x + 5) % W) * NL; if (way) memcpy(p, q, NL); else memcpy(q, p, NL); } if (!way) recode(u, H, W); }
+        free(u);
+    }
     return v;
 }
 static void recode(uint8_t *v, int64_t H, int64_t W)   /* coded and decoded as `flat2d pack` does it, four squares a chunk, step 1 */
@@ -206,6 +220,16 @@ static void plant(uint8_t *v, const uint8_t *m, int64_t H, int64_t W, const char
     if (sscanf(what, "+%31[a-z]:%lf", k, &a) < 1) die("what fault is that?", what);
     rng r = {mix(seed * 7919 + 5)};
     if (!strcmp(k, "pack") || !strcmp(k, "none")) return;
+    if (!strcmp(k, "cut")) {   /* threads along rows are broken every `a` pixels or so: the piece is moved up or down by 8 to 24, over 12 pixels one piece passes into the other with the spread kept */
+        uint8_t *o = xm((size_t)(P * NL)); memcpy(o, v, (size_t)(P * NL));
+        const int64_t L = (int64_t)a, at = (int64_t)(ru(&r) * a); int dy[256]; for (int i = 0; i < 256; i++) dy[i] = (ru(&r) < .5 ? -1 : 1) * (8 + (int)(ru(&r) * 17));
+        for (int64_t y = 0; y < H; y++) for (int64_t x = 0; x < W; x++) {
+            const int64_t q = (x + at) / L, e = (x + at) % L; const double t = e < 12 && q ? (e + .5) / 12 : 1, c1 = sin(t * PI / 2), c0 = cos(t * PI / 2);
+            int64_t ya = y + dy[q & 255], yb = y + dy[(q - 1) & 255]; ya = ya < 0 ? -ya : ya >= H ? 2 * H - 2 - ya : ya, yb = yb < 0 ? -yb : yb >= H ? 2 * H - 2 - yb : yb;
+            for (int z = 0; z < NL; z++) { const int64_t i = (y * W + x) * NL + z; const int A = o[(ya * W + x) * NL + z], B = o[(yb * W + x) * NL + z]; if (v[i]) v[i] = t >= 1 || !A || !B ? (uint8_t)(A ? A : B ? B : v[i]) : put(115 + c1 * (A - 115) + c0 * (B - 115)); }
+        }
+        free(o); return;
+    }
     if (!strcmp(k, "grey")) { for (int64_t i = 0; i < P * NL; i++) if (v[i]) v[i] = put(v[i] + a); return; }
     if (!strcmp(k, "shift")) { const int z = (int)a; for (int64_t i = 0; i < P; i++) if (v[i * NL + z] && v[i * NL + z + 1]) v[i * NL + z] = v[i * NL + z + 1]; return; }
     if (!strcmp(k, "ink")) {   /* what ink adds to the grey in the mean: some four layers at the written face, 7 to 9 greys; darker just below and above */
@@ -308,6 +332,61 @@ static double like(const pic *p, const pic *q, int64_t dy, int64_t dx)   /* corr
     for (int64_t y = 0; y + dy < p->H; y++) for (int64_t x = 0; x + dx < p->W; x++) { const int64_t i = y * p->W + x, j = i + dy * p->W + dx; if (p->k[i] && q->k[j]) n++, a += p->a[i], b += q->a[j], aa += (double)p->a[i] * p->a[i], bb += (double)q->a[j] * q->a[j], ab += (double)p->a[i] * q->a[j]; }
     return (ab - a * b / n) / sqrt((aa - a * a / n + 1e-6) * (bb - b * b / n + 1e-6));
 }
+/* lines: threads that the eye follows drift sideways, so the same row further on is the wrong place to look. g: detail narrower than 17 pixels, averaged over 24 along the thread.
+   kept: the profile across (48 pixels) against the one L further on, at the best shift of up to 3 + L / 16; less what the best shift finds in a place 100 pixels aside, where no thread is shared.
+   followed: from a ridge (light or dark, over one spread) step by step, one pixel aside at most a step of 8, until it is weaker than a quarter of a spread */
+static double best(const pic *g, int w, int64_t y, int64_t x, int64_t y2, int64_t x2, int S)
+{
+    const int64_t W = g->W; double top = -2;
+    for (int s = -S; s <= S; s++) {
+        double a = 0, b = 0, aa = 1e-6, bb = 1e-6, ab = 0;
+        for (int k = 0; k < 48; k++) { const int64_t i = w ? x * W + y + k : (y + k) * W + x, j = w ? x2 * W + y2 + s + k : (y2 + s + k) * W + x2; if (!g->k[i] || !g->k[j]) return -2; const double p = g->a[i], q = g->a[j]; a += p, b += q, aa += p * p, bb += q * q, ab += p * q; }
+        const double c = (ab - a * b / 48) / sqrt((aa - a * a / 48) * (bb - b * b / 48)); if (c > top) top = c;
+    }
+    return top;
+}
+static double kept(const pic *g, int w, int64_t L)
+{
+    const int S = 3 + (int)(L / 16); const int64_t T = g->H; double s = 0, n = 0;
+    for (int64_t y = S; y + 48 + S <= T; y += 24) for (int64_t x = 0; x + L < T; x += 32) {
+        const int64_t o = y + 100 + 48 + S <= T ? y + 100 : y - 100; if (o < S) continue;
+        const double a = best(g, w, y, x, y, x + L, S), b = best(g, w, y, x, o, x + L, S); if (a > -2 && b > -2) s += a - b, n++;
+    }
+    return n ? s / n : 0;
+}
+static void followed(const pic *g, int w, double *mean, double *far)
+{
+    const int64_t T = g->H, W = g->W; const double sd = sqrt(moments(g, nullptr, nullptr)); double n = 0, s = 0, f = 0;
+    #define G_(y_, x_) (w ? (g->k[(x_) * W + (y_)] ? g->a[(x_) * W + (y_)] : 0) : g->k[(y_) * W + (x_)] ? g->a[(y_) * W + (x_)] : 0)
+    for (int64_t x0 = 0; x0 <= T / 2; x0 += 64) for (int64_t y0 = 1; y0 + 1 < T; y0++) for (int u = -1; u < 2; u += 2) {
+        const double v = u * G_(y0, x0); if (v < sd || v <= u * G_(y0 - 1, x0) || v < u * G_(y0 + 1, x0)) continue;
+        int64_t y = y0, x = x0;
+        while (x + 8 < T) { int64_t at = y; double m = -1e9; for (int64_t k = y - 1; k <= y + 1; k++) if (k >= 0 && k < T && u * G_(k, x + 8) > m) m = u * G_(k, x + 8), at = k; if (m < .25 * sd) break; y = at, x += 8; }
+        n++, s += (double)(x - x0), f += x - x0 >= T / 4;
+    }
+    #undef G_
+    *mean = n ? s / n : 0, *far = n ? f / n : 0;
+}
+/* strong: what the eye does: the mean of the detail along straight lines of L pixels, at the best of 13 slopes (up to 12 pixels aside over the line), over the spread of the detail; the line that one place in Q reaches */
+static int by_f(const void *a, const void *b) { const float x = *(const float *)a, y = *(const float *)b; return (x > y) - (x < y); }
+static void strong(const pic *h, int w, int64_t L, double *q90, double *q99)
+{
+    pic m = w ? box(h, 4, 1) : box(h, 1, 4); const int64_t T = h->H, W = h->W, K = L / 4; const double sd = sqrt(moments(h, nullptr, nullptr));
+    float *o = xm(4 * (size_t)(T * (T / 32 + 1))); int64_t n = 0;
+    for (int64_t x = 0; x + L + 4 <= T; x += 32) for (int64_t y = 12; y + 12 < T; y++) {
+        double top = 0; int whole = 1;
+        for (int s = -12; s <= 12 && whole; s += 2) {
+            double a = 0;
+            for (int64_t k = 0; k < K; k++) { const int64_t yy = y + lrint((double)s * ((double)k / (double)(K - 1) - .5)), xx = x + 4 * k, i = w ? xx * W + yy : yy * W + xx; if (!m.k[i]) { whole = 0; break; } a += m.a[i]; }
+            a = fabs(a) / (double)K / sd; if (a > top) top = a;
+        }
+        if (whole) o[n++] = (float)top;
+    }
+    drop(m);
+    qsort(o, (size_t)n, 4, by_f);
+    *q90 = n > 50 ? o[n * 9 / 10] : 0, *q99 = n > 50 ? o[n * 99 / 100] : 0;
+    free(o);
+}
 static int numbers(const uint8_t *v, int64_t S, int64_t T, int64_t y0, int64_t x0, float *o, int names)
 {
     int nf = 0;
@@ -351,6 +430,15 @@ static int numbers(const uint8_t *v, int64_t S, int64_t T, int64_t y0, int64_t x
             SAY("threads", log(moments(&m, nullptr, nullptr) / moments(&f, nullptr, nullptr) * (double)l), "threads along %s, %d px, layers %d-%d", w ? "columns" : "rows", (int)l, a, b);
             drop(m);
         }
+        { pic h = fine(&p, 17);
+          for (int w = 0; w < 2; w++) {
+            pic m = w ? box(&h, 24, 1) : box(&h, 1, 24); const char *wh = w ? "columns" : "rows"; double me, fa;
+            for (int k = 0; k < 4; k++) { const int64_t l = (const int[]){54, 107, 214, 428}[k]; if (l + 64 > T) break; SAY("lines", kept(&m, w, l), "threads kept along %s, %.1f mm on, layers %d-%d", wh, (double)l * 9.362e-3, a, b); }
+            followed(&m, w, &me, &fa); SAY("lines", log(me + 8), "threads followed along %s, length (log px), layers %d-%d", wh, a, b); SAY("lines", fa, "threads followed along %s over a quarter window, layers %d-%d", wh, a, b);
+            for (int k = 0; k < 3; k++) { const int64_t l = (const int[]){107, 214, 428}[k]; double p, q; if (l + 64 > T) break; strong(&h, w, l, &p, &q); SAY("strong", p, "line in 10, %.0f mm along %s, layers %d-%d", (double)l * 9.362e-3, wh, a, b); SAY("strong", q, "line in 100, %.0f mm along %s, layers %d-%d", (double)l * 9.362e-3, wh, a, b); }
+            drop(m);
+          }
+          drop(h); }
         drop(f), drop(p);
     }
     for (int i = 0; i < nf; i++) if (!isfinite(o[i])) o[i] = 0;
@@ -490,6 +578,7 @@ static int cmd_simple(const char *list)
     SM.T = (int64_t)optd("--win", 640), SM.match = (int)optd("--match", 0); SM.sound = optd("--sound", 1);
     while (fscanf(f, " %47s %199s %199s", a, b, c) == 3) {
         if (SM.ns == MAXS) die("too many scrolls", nullptr);
+        same_chain(c);
         const int s = SM.ns++;
         snprintf(SM.nm[s], sizeof SM.nm[s], "%s", a), snprintf(SM.made[s], sizeof SM.made[s], "%s", c), SM.a[s] = bank_open(dir, b), SM.b[s] = *c == '+' ? nullptr : bank_open(dir, c);
         if (SM.b[s] && (SM.b[s]->H != SM.a[s]->H || SM.b[s]->W != SM.a[s]->W)) die("windows of another size", c);
@@ -516,7 +605,7 @@ static int cmd_simple(const char *list)
         printf("sound places on both sides, %lld px, at most %.2f without papyrus: %d pairs in %d scrolls\n", (long long)SM.T, SM.sound, m / 2, k);
         if (k < 3) die("too few sound places", nullptr);
     }
-    { const double tol = optd("--tol", .3); for (int i = 0; i < N; i++) { rng r = {mix(0x5bd1e995u + (uint64_t)i * 977)}; for (int k = 0; k < NF; k++) { const double j = rn(&r); if (!strcmp(FG[k], "mean") || !strcmp(FG[k], "spread") || !strcmp(FG[k], "tails")) SM.x[(int64_t)i * MAXF + k] += (float)(tol * j); } } }   /* greys are blurred by a third of a grey: one coding more moves a mean by .1, and two dozen means together would show that */
+    { const double tol = optd("--tol", .3); for (int i = 0; i < N; i++) { rng r = {mix(0x5bd1e995u + (uint64_t)i * 977)}; for (int k = 0; k < NF; k++) { const double j = rn(&r); if (!strcmp(FG[k], "mean") || !strcmp(FG[k], "spread") || !strcmp(FG[k], "tails")) SM.x[(int64_t)i * MAXF + k] += (float)(tol * j); else SM.x[(int64_t)i * MAXF + k] += (float)(tol * j / (!strcmp(FG[k], "depth") || !strcmp(FG[k], "reach") ? 60 : 30)); } } }   /* likenesses by .005, logarithms by .01: some ten times what the coding moves them */   /* greys are blurred by a third of a grey: one coding more moves a mean by .1, and two dozen means together would show that */
     if (deal) relot(deal, ns);
     double *X = xm(8 * (size_t)N * (size_t)NF);
     for (int k = 0; k < NF; k++) {

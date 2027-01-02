@@ -93,7 +93,7 @@ static void sets(const char *list, const char *skip, const char *only)
         set *s = &DS.s[DS.ns++]; *s = (set){};
         snprintf(s->nm, sizeof s->nm, "%s", a), s->real = bank_open(dir, b), s->n = s->real->n < cap ? s->real->n : cap;
         if (*c == '+') { snprintf(s->plant, sizeof s->plant, "%.63s", c); continue; }
-        for (char *w = strtok(c, ","); w; w = strtok(nullptr, ",")) { if (s->nm_ == 8) die("too many made banks", a); bank *m = s->made[s->nm_++] = bank_open(dir, w); if (m->H != s->real->H || m->W != s->real->W) die("windows of another size", w); if (m->n < s->n) s->n = m->n; }
+        for (char *w = strtok(c, ","); w; w = strtok(nullptr, ",")) { if (s->nm_ == 8) die("too many made banks", a); same_chain(w); bank *m = s->made[s->nm_++] = bank_open(dir, w); if (m->H != s->real->H || m->W != s->real->W) die("windows of another size", w); if (m->n < s->n) s->n = m->n; }
     }
     fclose(f);
     if (!DS.ns) die("no scroll in", list);
