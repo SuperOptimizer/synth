@@ -37,10 +37,18 @@ def open_ground(m, f, free, hand):
     # a picture begins every 50 cm; the strip's own columns run the other way, from the core out
     k = int(f[-7:-4]); W = 13352; L = sorted(glob.glob(f[:-7] + "[0-9][0-9][0-9].png")); n = W * int(L[-1][-7:-4]) + Image.open(L[-1]).size[0] - 15; F = np.load(f"{free}/{hand}.npy"); c = float(open(f"{free}/{hand}.cell").read())
     i = np.minimum((np.arange(m.shape[0]) / c).astype(int), F.shape[0] - 1); j = np.clip((n - .5 - np.arange(m.shape[1]) - k * W) / c, 0, F.shape[1] - 1).astype(int); return np.where(F[i][:, j] > 0, m, 0).astype("u1")
+def seams(m, run=65, least=2.5):
+    """a map's own seams taken out: lines one pixel wide, dead straight along a row or a column, where the blocks it was made of meet. No stroke and no fibre is one pixel wide over 2.4 mm. Returns the map and the share of it that was mended"""
+    a = m.astype("f4"); n = 0
+    for t in (0, 1):
+        a = a.T if t else a; k = a > 0; d = np.zeros_like(a); c = a[:, 2:-2]; n1 = (a[:, 1:-3] + a[:, 3:-1]) / 2; n2 = (a[:, :-4] + a[:, 4:]) / 2; d[:, 2:-2] = np.where(k[:, 2:-2] & k[:, 1:-3] & k[:, 3:-1] & k[:, :-4] & k[:, 4:], c - n1 - (n1 - n2) / 3, 0)   # a smooth bend gives 0 here
+        w = nd.uniform_filter1d(np.sign(d) * (np.abs(d) > 1), run, axis=0); v = nd.uniform_filter1d(d, run, axis=0)
+        s = (np.abs(w) > .7) & (np.abs(v) > least); s = nd.maximum_filter1d(s, run, axis=0) & (np.abs(nd.uniform_filter1d(d, 9, axis=0)) > 1) & k; s[:, 0] = s[:, -1] = False; b = a.copy(); b[:, 1:-1] = np.where(s[:, 1:-1] & k[:, :-2] & k[:, 2:], (a[:, :-2] + a[:, 2:]) / 2, a[:, 1:-1]); n += int((b != a).sum()); a = b.T if t else b
+    return np.where(m > 0, np.maximum(1, np.round(a)), 0).astype("u1"), n / max(1, (m > 0).sum())
 def one(a):
     f, nm, hand, up, use, out, least, free, loose = a; m = np.asarray(Image.open(f))
     if free: m = open_ground(m, f, free, hand)
-    m = m[::-1, ::-1] if up else m; m = m[:m.shape[0] // 2 * 2, :m.shape[1] // 2 * 2]; S, T, Y, X = plain(m, 80, .3) if loose else plain(m); W = windows(m, S, Y, X, least, .6, 32) if loose else windows(m, S, Y, X, least)
+    m, _ = seams(m); m = m[::-1, ::-1] if up else m; m = m[:m.shape[0] // 2 * 2, :m.shape[1] // 2 * 2]; S, T, Y, X = plain(m, 80, .3) if loose else plain(m); W = windows(m, S, Y, X, least, .6, 32) if loose else windows(m, S, Y, X, least)
     if len(W) < 12: return None
     y0, y1 = max(0, min(w[0] for w in W) - 320) // 2 * 2, min(m.shape[0], max(w[0] for w in W) + P + 320) // 2 * 2; x0, x1 = max(0, min(w[1] for w in W) - 320) // 2 * 2, min(m.shape[1], max(w[1] for w in W) + P + 320) // 2 * 2; m = np.ascontiguousarray(m[y0:y1, x0:x1]); m.tofile(f"{out}/{nm}.u8")
     open(f"{out}/{nm}.win", "w", newline="\n").write("".join("%d %d %.4f\n" % (y - y0, x - x0, s) for y, x, s in W)); subprocess.run([os.environ["INK2D"], "thin", f"{out}/{nm}.u8", str(m.shape[0]), str(m.shape[1]), f"{out}/{nm}.ln", "--threads", "2"], check=True)

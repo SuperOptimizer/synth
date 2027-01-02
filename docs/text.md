@@ -3,17 +3,38 @@
 Greek text in, out the picture of its ink on a strip of papyrus, 18.724 um a pixel, as our ink maps show real writing; the same ink before any loss; and a table of which letter stands where. Any length, any part of it. The next stage turns such a picture into the CT of a sheet and rolls it up.
 **Everything here is made up: no real scroll says it.** Pictures say so in their margin and in their file names.
 
+## Use
+
+    sh build.sh script ink2d
+    python tools/text/strip.py TEXT OUT --style NAME --net ink2d.net --set SET [--seed N] [--verse 1] [--wear W] [--cols A,B] [--height .. --gap .. --line .. --slant .. --pen .. --feet ..]
+
+writes `OUT.ink` (worn, as an ink map shows it), `OUT.pen` (the same strokes whole), `OUT.letters` (which letter stands where) and `OUT.txt`, as docs/interfaces.md has them for the next stage. TEXT is Greek in Unicode or Beta Code. `--style A:2,B:1` is a blend. `--plain 1`
+draws without a net. SCRIPT and INK2D name the two programs; run it from the repository's folder.
+
 ## The parts
 
 | | program | what it does |
 |---|---|---|
 | text and layout | `script lay` | Beta Code or Unicode to capitals as written at the time; columns, lines, margins after a table of measured hands (`data/text/hands.tsv`) |
-| letters, first form | `data/text/letters.txt` | pen paths for every letter, two or three forms each, drawn by us; a hand bends them in its own lasting way, each single letter a little more |
-| net A, strokes to ink | `ink2d` | a 2D diffusion net. Real ink maps are thinned to bare lines and the net learns to draw the real map back, given the lines and other places of the same scroll. Needs no reading of letters |
-| net B, letters in the scribe's own shapes | `ink2d` | the same net, given which letter stands where instead of the lines, and a sample of the hand |
-| wear | `wear` | what a strip has lost: fading over centimetres, cracks, fibres flaked off; kept apart from the writing, so that the whole stroke stays known |
+| letters | `data/text/letters.txt` | pen paths for every letter, two or three forms each, drawn by us; a hand bends them in its own lasting way, each single letter a little more. `tools/text/hands.py` traces letters of 142 scribes out of photographs of papyri (AL-PUB v2) in the same form |
+| strokes to ink | `ink2d` | a 2D diffusion net. Real ink maps are thinned to bare lines and the net learns to draw the real map back, given the lines, how strong the ink stands along them, and other places of the same scroll. Needs no reading of letters |
+| wear | `tools/text/strip.py` | which strokes are lost: patches from .5 mm to 2 cm, longer along the lines than across; the same seed with another wear has the same letters |
+| measures | `tools/text/measure.py`, `fit.py` | line distance, letter height, slant, stroke width and columns of a real scroll, without reading a letter; spacing and wear by drawing pages until they measure like the real map |
+| judges | `ink2d judge`, `ink2d reader`, `tools/text/readtest.py`, `judgeset.py` | a classifier of hands, a critic, a reader of letters |
 
-Style is told to the nets by a sample: pieces of ink map from other places of the same scroll, read by an encoder. A scroll's name stands for samples kept beside the net; a hand that the net never learnt from is matched by giving a picture of it; two samples can be blended.
+## What style is, and how it is matched
+
+All our ink maps were made by the same ink nets, so their grain is nearly the same in every scroll. What differs from scroll to scroll is the size and shape of letters, their spacing, the distance of lines, and how much is lost. So a style is a line of measures, a set of letters, and, last
+and least, a sample for the net.
+
+**Measures** are checked on pages of our own with known measures (tests/text.sh): lines come back within .02 mm, slant within 3 degrees, columns and gaps of prose within 2 mm. Letter height reads .5 mm too large on drawn pages, always, and is corrected for that.
+
+**What did not work, and is not used:**
+
+- *The scribes' own letters out of our maps.* A letter reader taught on papyrus photographs finds letters on real maps but is sure of too few: of 13 scrolls one gave two letter forms, one gave one, the rest none. The sizes it reports are those it was taught with, not the scroll's. So there is no net
+  that is told letters instead of lines: nothing to teach it with.
+- *The nearest papyrus hand by likeness* (`tools/text/like.py`). On pages of ours it never saw it finds the right one of 142 hands 94 times in 100. On real maps it fails: the nearest hand is hardly nearer than the middle one. Half a scroll finds its own other half first among 13 in 5 of 13
+  cases (chance: 1), so something of the hand is there, but not enough to name one. Which letters a style writes with is therefore chosen, not measured.
 
 ## Marks, written before any number (1 January 2027)
 
