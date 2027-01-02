@@ -73,3 +73,26 @@ net fills strokes in, in tune with what stands round them, and the rest is the s
 Halfway through the training no setting had come near this (.906 and .464 at noise 16). At noise 16 with the same dials: .977 and .517.
 *(Found afterwards: for these pairs the net was told neither scroll nor scanner, a file with their names was missing. In the test it is told the scanner, and no scroll. Nothing was chosen anew for it.)*
 
+**The two-sided test, first way** (run once; read on 2 January 2027, 01:28 UTC; 48 pairs of PHerc0139 and PHerc0814, which the net has never seen). V5's answers:
+
+| noise | asked (ceiling .986) | turned | left of A (on A itself .985) | level on ink (real .569) |
+|---|---|---|---|---|
+| 4 | .611 | .482 | .814 | .311 |
+| 8 | .782 | .490 | .644 | .322 |
+| 16 | .893 | .495 | .486 | .353 |
+| **32, the chosen one** | **.935** | .513 | **.392** | .369 |
+| from nothing | .917 | .503 | .475 | .348 |
+| 32, told its own ink | .945 | | | .372 |
+| 32, told "no ink" | .490 | | .328 | .251 |
+| 32, told nothing | .502 | | .585 | .279 |
+
+| mark | asked for | got | |
+|---|---|---|---|
+| 1 the asked ink is there | at most .05 under the ceiling; turned .45 to .55 | .051 under; .513 | missed by .001 |
+| 2 the old ink is gone | .45 to .55 | .392 | **missed**: the old strokes are taken out too deeply and look less inked than blank papyrus |
+| 3 not plainer than real ink | level at most 1.15 x real | .65 x | met; but the made ink is fainter than real |
+| 4 it did not just copy | told none: .45 to .55; told its own: at most .05 under | .328; .041 under | half missed, for the same reason as 2 |
+
+**So the swap does not pass on scrolls that the net has never seen.** What was asked is drawn, and on PHerc0814 nearly as well as real ink (.968), on PHerc0139 less well (.899). On the scrolls it has learnt from, kept-back windows, the same setting gave .988 and .469, with ink as strong as real: most of the gap is the strange scroll, not the setting.
+The small net says the same (.959, .364); Studio, which had taught it, less (.832). That leading away from A's ink costs more on a strange scroll was not foreseen: one dial chosen for all scrolls is too strong for some.
+
