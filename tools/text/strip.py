@@ -4,7 +4,8 @@ stands where), OUT.txt. SCRIPT, INK2D: the two programs.
 --style: hands of the table of measures (--hands), which are also hands of the set (--set) that the net takes its look from; several with weights: a blend. --look NAME: the net's look from another hand than the measures. --letters: a folder with
 letter files of scribes: the one the table names in its column `letters`, or HAND.txt; without, ours. A blend writes with the letters of all its hands. --plain 1: no net, the worn strokes alone.
 --wear: (else the table's column `wear`) how much of the strokes is gone, 0 none .. 1 nearly all; gaps and weak places lie in patches, longer along the lines than across, as fibres do. --grain (else the table's): 0 whole words and areas go, 1 crumbs of half a
-millimetre, so that every letter keeps something. Wear is drawn apart from the writing: the same seed and another wear gives the same letters."""
+millimetre, so that every letter keeps something. Wear is drawn apart from the writing: the same seed and another wear gives the same letters.
+--loose S: (else the table's, else 0) the net holds to our strokes only while the noise is over S times the picture, and then goes on as the scroll's own strokes run: more of the scribe, less of our letters, and .pen is then only near what .ink shows."""
 import os, subprocess, sys
 import numpy as np
 from scipy import ndimage as nd
@@ -19,23 +20,23 @@ def worn(ln, wear, seed, lev, grain=.5):
     return np.where(ln > 0, (ln * keep).astype("u1"), 0), (255 * z(s)).astype("u1"), keep
 def scribe(style, table, folder, tmp):
     """the letters and the wear of a style, or of a blend: the forms of all its hands side by side, as many of each as its weight asks for"""
-    T = [l.rstrip("\n").split("\t") for l in open(table, encoding="utf8") if l[0] not in "#\n"]; T = {r[0]: dict(zip(T[0], r)) for r in T[1:]}; W = [(s.split(":") + ["1"])[:2] for s in style.split(",")]; W = [(n, float(w) / sum(float(x[1]) for x in W)) for n, w in W]; wear, grain = [sum(w * float(T.get(n, {}).get(k, d) or d) for n, w in W) for k, d in (("wear", 0), ("grain", .5))]; F = {}
+    T = [l.rstrip("\n").split("\t") for l in open(table, encoding="utf8") if l[0] not in "#\n"]; T = {r[0]: dict(zip(T[0], r)) for r in T[1:]}; W = [(s.split(":") + ["1"])[:2] for s in style.split(",")]; W = [(n, float(w) / sum(float(x[1]) for x in W)) for n, w in W]; wear, grain, loose = [sum(w * float(T.get(n, {}).get(k, d) or d) for n, w in W) for k, d in (("wear", 0), ("grain", .5), ("loose", 0))]; F = {}
     for n, w in W if folder else []:
         for nm in (T.get(n, {}).get("letters", "-"), n):
             if os.path.exists(f"{folder}/{nm}.txt"): F[n] = (w, [l.split(" ", 2) for l in open(f"{folder}/{nm}.txt", encoding="utf8") if l[0] not in "#\n"]); break
-    if not F: return None, wear, grain
+    if not F: return None, wear, grain, loose
     with open(tmp, "w", encoding="utf8", newline="\n") as f:
         for c in sorted({l[0] for _, v in F.values() for l in v}):
             k = 0
             for w, v in F.values():
                 v = [l for l in v if l[0] == c]
                 for l in v[:max(1, round(24 * w / sum(x[0] for x in F.values())))]: k += 1; f.write(f"{c} {k} {l[2]}")
-    return tmp, wear, grain
+    return tmp, wear, grain, loose
 def main():
-    a = sys.argv; text, out = a[1], a[2]; own = {"--set", "--net", "--plain", "--hands", "--letters", "--wear", "--grain", "--steps", "--cols", "--look", "--level", "--ground", "--um", "--threads", "--guide"}; g = lambda k, d=None: a[a.index(k) + 1] if k in a else d; rest = []
+    a = sys.argv; text, out = a[1], a[2]; own = {"--set", "--net", "--plain", "--hands", "--letters", "--wear", "--grain", "--steps", "--cols", "--look", "--level", "--ground", "--um", "--threads", "--guide", "--loose"}; g = lambda k, d=None: a[a.index(k) + 1] if k in a else d; rest = []
     for i in range(3, len(a) - 1, 2):
         if a[i] not in own: rest += a[i:i + 2]
-    S, N = os.environ["SCRIPT"], os.environ.get("INK2D"); style = g("--style", "plain"); seed = int(g("--seed", "1")); d = out + ".lay"; th = g("--threads", "4"); L, wear, grain = scribe(style, g("--hands", "data/text/hands.tsv"), g("--letters"), out + ".scribe"); wear = float(g("--wear", wear)); grain = float(g("--grain", grain))
+    S, N = os.environ["SCRIPT"], os.environ.get("INK2D"); style = g("--style", "plain"); seed = int(g("--seed", "1")); d = out + ".lay"; th = g("--threads", "4"); L, wear, grain, loose = scribe(style, g("--hands", "data/text/hands.tsv"), g("--letters"), out + ".scribe"); wear = float(g("--wear", wear)); grain = float(g("--grain", grain)); loose = float(g("--loose", loose))
     subprocess.run([S, "lay", text, d, *rest, *(["--hands", g("--hands")] if "--hands" in a else []), *(["--letters", L] if L else [])], check=True)
     if L: os.remove(L)
     mm = [float(v) for v in next(l for l in open(d + "/strip.txt", encoding="utf8") if l.startswith("mm ")).split()[1:]]; x0 = 0
@@ -51,7 +52,7 @@ def main():
         q.tofile(ln); s.tofile(out + ".str"); M = np.memmap(ln, "u1", "r", shape=(h, w)); T = np.memmap(out + ".str", "u1", "r", shape=(h, w)); V = 1024; W = 8192; A = list(range(0, max(1, w - V), W - V)); look = g("--look", style)
         for n, i in enumerate(A):
             e = min(w, i + W) if i != A[-1] else w; t = [out + x for x in (".a", ".b", ".c")]; np.ascontiguousarray(M[:, i:e]).tofile(t[0]); np.ascontiguousarray(T[:, i:e]).tofile(t[1])
-            subprocess.run([N, "draw", t[0], str(h), str(e - i), t[2], "--net", g("--net"), "--set", g("--set"), "--style", look, "--strength", t[1], "--seed", str(seed), "--steps", g("--steps", "16"), "--org", f"0,{ox + i}", "--threads", th, *(["--ground", g("--ground")] if "--ground" in a else []), *(["--guide", g("--guide")] if "--guide" in a else [])], check=True)
+            subprocess.run([N, "draw", t[0], str(h), str(e - i), t[2], "--net", g("--net"), "--set", g("--set"), "--style", look, "--strength", t[1], "--seed", str(seed), "--steps", g("--steps", "16"), "--org", f"0,{ox + i}", "--threads", th, *(["--ground", g("--ground")] if "--ground" in a else []), *(["--guide", g("--guide")] if "--guide" in a else []), "--loose", str(loose)], check=True)
             m = np.fromfile(t[2], "u1").reshape(h, e - i); l = 0 if n == 0 else V // 2; r = e - i if i == A[-1] else e - i - V // 2; Z = nd.zoom((m.astype("f4") - 1) / 254, 2, order=3, mode="nearest", grid_mode=True)[:, 2 * l:2 * r]; ink[:, 2 * (i + l):2 * (i + r)] = 1 + np.round(254 * np.clip(Z, 0, 1)); [os.remove(x) for x in t]
         del T; os.remove(out + ".str")
     ink.flush(); del ink; os.remove(ln)
@@ -61,5 +62,5 @@ def main():
             v = l.rstrip("\n").split("\t")
             if n and not (float(v[7]) >= x0 and float(v[9]) <= x0 + mm[1]): continue
             f.write("\t".join(v[:7] + (["%.1f" % ((float(c) - (x0 if k in (0, 2) else 0)) / U * 2) for k, c in enumerate(v[7:11])] if n else v[7:11]) + v[11:]) + "\n")
-    open(out + ".txt", "w", encoding="utf8", newline="\n").write(f"made-up writing: no real scroll says this\num 18.724\nn {2 * h} {2 * w}\nhand {style}\nlike {g('--look', style)}\ntext {os.path.basename(text)}\nseed {seed}\nwear {wear}\ngrain {grain}\nnet {os.path.basename(g('--net', '-'))}\n"); [os.remove(f"{d}/{x}") for x in os.listdir(d)]; os.rmdir(d); print(out, 2 * h, 2 * w)
+    open(out + ".txt", "w", encoding="utf8", newline="\n").write(f"made-up writing: no real scroll says this\num 18.724\nn {2 * h} {2 * w}\nhand {style}\nlike {g('--look', style)}\ntext {os.path.basename(text)}\nseed {seed}\nwear {wear}\ngrain {grain}\nloose {loose}\nnet {os.path.basename(g('--net', '-'))}\n"); [os.remove(f"{d}/{x}") for x in os.listdir(d)]; os.rmdir(d); print(out, 2 * h, 2 * w)
 if __name__ == "__main__": main()

@@ -27,7 +27,12 @@ draws without a net. SCRIPT and INK2D name the two programs; run it from the rep
 All our ink maps were made by the same ink nets, so their grain is nearly the same in every scroll. What differs from scroll to scroll is the size and shape of letters, their spacing, the distance of lines, and how much is lost. So a style is a line of measures, a set of letters, and, last
 and least, a sample for the net.
 
-**Measures** are checked on pages of our own with known measures (tests/text.sh): lines come back within .02 mm, slant within 3 degrees, columns and gaps of prose within 2 mm. Letter height reads .5 mm too large on drawn pages, always, and is corrected for that.
+**Measures** are checked on pages of our own with known measures (tests/text.sh): lines come back within .02 mm, slant within 3 degrees, columns and gaps of prose within 2 mm. Letter height reads .5 mm too large on drawn pages, always, and is corrected for that. A line distance counts
+only where two ways of finding it agree. Four scrolls gave some 10 mm with letters under 2 mm high; that is taken for every second line and halved, which is an assumption (`line:half` in the table).
+
+**Width, spacing, wear and how fine the wear is** are searched for together (`fit.py`): pages are drawn until six measures agree with the real map's. Tried on two pages of ours whose dials were known, the pages found are alike within 4 and 5 %, but the dials are not all the same: width 1.49 for 1.45 and 1.16 for 1, gap .92 for .75 and .29 for .35, wear .06 for .25 and .33 for .45. Loose writing and lost ink look
+alike. So a fitted page looks like the scroll, but its wear is not a measurement of how much
+ink a scroll has lost.
 
 **What did not work, and is not used:**
 
