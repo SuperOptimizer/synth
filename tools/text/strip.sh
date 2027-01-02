@@ -31,10 +31,10 @@ set -- $("$B/strip$X" plan "$d" $cols); h=$1 w=$2 ox=$3 x0=$4 mm=$5; H=$((2 * h)
 rm -f "$out.ink"
 # shellcheck disable=SC2086
 "$B/strip$X" wear "$out.ln" "$h" "$w" "$out.str" --wear "$wear" --grain "$grain" --seed "$seed" --level "$level" ${plain:+--plain "$out.pen,$out.ink"}
-if [ -z "$plain" ]; then   # the net draws 30 cm at a time; neighbours share 1024 pixels and are cut in the middle, where both are the same
-  C=8192 V=1024 a=0
+if [ -z "$plain" ]; then   # the net draws 30 cm at a time; neighbours share 1024 pixels (four windows of a wider net) and are cut in the middle, where both are the same
+  C=8192 V=1024 a=0; set -- $(head -c 200 "$net" | tr -d "\000" | sed -n "s/^window [0-9]* //p") 256; [ "$1" -le 256 ] || { V=$((4 * $1)) C=$((V + 8192)); }   # a net with a wide window: what the edge does reaches further
   while :; do
-    b=$((a + C)) last=; [ $((a + C - V)) -lt $((w - V)) ] || { b=$w; last=1; }
+    b=$((a + C)) last=; [ $((a + C)) -lt $w ] || { b=$w; last=1; }
     l=$((a ? V / 2 : 0)) r=$((b - a - V / 2)); [ -z "$last" ] || r=$((b - a))
     "$B/strip$X" cut "$out.ln" "$h" "$w" "$a" "$b" "$out.a"; "$B/strip$X" cut "$out.str" "$h" "$w" "$a" "$b" "$out.b"
     # shellcheck disable=SC2086
