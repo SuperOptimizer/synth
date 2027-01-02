@@ -82,7 +82,7 @@ Later, if a judge becomes a loss in the painter's training, another judge scores
 
 **A number for long threads** (group `lines`, same hour, before it had seen a made window). The old ones looked at exactly the same row further on; real threads drift sideways. Now the profile across 48 pixels is sought again .5, 1, 2 and 4 mm on, at the best shift sideways, less what such a search finds beside it where nothing is shared; and ridges are followed step by step until they fade. Mark: threads along rows cut every 2 mm and moved by 8 to 24 pixels (`+cut:214`) must be found by this group alone at .80 or more. Threads along columns must then not show it more than the coding does.
 
-**What came of it** (1 January 2027, 23:27 CST; 12 to 16 windows a scroll, 14 scrolls):
+**What came of it** (1 January 2027, 23:26 CST; 12 to 16 windows a scroll, 14 scrolls):
 | control | unpaired | in pairs |
 |---|---|---|
 | through `sheet make` against not through it, both coded with the outer layers empty | .520 +- .026 | .571; every number of structure exactly .500, the same bytes: the rest is the noise put on the greys |
